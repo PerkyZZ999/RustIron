@@ -2,7 +2,8 @@
 // Console User Accounts & Roles management (/users) powered by Better Auth.
 import { AnswerLine, SimpleHeader } from "@/components/console/simple";
 import { consoleRequest, failureText, type ConsoleReply } from "./console-request";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   AlertCircle,
   ArrowLeft,

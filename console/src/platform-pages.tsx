@@ -2,7 +2,7 @@
 // docs/mockup/screens/ to Astryx + scoped CSS (Apps/EmDash, Host Diagnoses,
 // Host Updates, Domains, Migration). No view here writes to or changes the host.
 import { APP_TABS, type AppTab } from "./app-tabs";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   ArrowLeft,
   ChevronDown,

@@ -1,6 +1,6 @@
 // W714 (pass 33, fix 7): the findings chip, the owner badge, and the Host
 // Overview's open-findings panel. The Overview loads this, not the platform pages.
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import { CircleAlert, CircleCheck, CircleHelp, CircleX } from "lucide-react";
 
 import { isRealHost, useData } from "./data";

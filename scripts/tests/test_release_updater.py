@@ -138,6 +138,8 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
 
         # Inspect console.tar.gz inside bundle to guarantee node_modules, .sqlite, and .env were excluded.
         with bundler.verified_bundle_dir(bundle, self.allowed_signers, "rustiron-release") as info:
+            # W804: the installer accepts only a 0700 staging root.
+            self.assertEqual(stat.S_IMODE(Path(info["management_root"]).stat().st_mode), 0o700)
             with tarfile.open(info["console_archive"], "r:gz") as ctar:
                 names = ctar.getnames()
             self.assertIn("src/server.ts", names)
@@ -282,6 +284,31 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
         # Non-HTTPS URL is refused fail-closed.
         with self.assertRaisesRegex(updater.UpdaterError, "https://"):
             updater.fetch_https_bounded("http://insecure.example.test/releases.json", 1024)
+
+    def test_reported_path_reads_the_helpers_key_value_lines(self):
+        # W804: the helpers print `key=/path`; a bare last line is not a path.
+        self.assertEqual(updater.reported_path("x\nhost_job_root=/a/b\n", "host_job_root"), Path("/a/b"))
+        self.assertEqual(updater.reported_path("install_root=/r\n", "install_root"), Path("/r"))
+        with self.assertRaises(updater.UpdaterError):
+            updater.reported_path("/a/b\n", "host_job_root")
+
+    def test_unprivileged_job_stage_is_readable_without_the_checkout(self):
+        # W804: `nobody` must read the staging scripts and profile, not the source tree.
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            work.mkdir(mode=0o700)
+            profile = Path(tmp) / "secret-home" / "profile.toml"
+            profile.parent.mkdir(mode=0o700)
+            profile.write_text("[restic]\n")
+            script, copied = updater.prepare_unprivileged_job_stage(work, profile)
+            self.assertEqual(stat.S_IMODE(work.stat().st_mode), 0o711)
+            for f in (script, copied, script.parent.parent / "scripts/release/release_manifest.py"):
+                self.assertTrue(f.is_file())
+                self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o644)
+                self.assertTrue(f.is_relative_to(work))
+            self.assertEqual(copied.read_text(), "[restic]\n")
+            # stage-job-tools.py finds the manifest helper next to its own copy.
+            self.assertTrue((script.resolve().parent.parent / "scripts/release/release_manifest.py").is_file())
 
     def test_console_atomic_swap_preserves_node_modules_and_rolls_back_cleanly(self):
         # Installed console v0.1.0 with existing node_modules and .live observation.

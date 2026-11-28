@@ -188,7 +188,34 @@ function describeViolation(violation: Violation) {
   return `${violation.id} (${violation.impact}) ${targets}${contrast}`;
 }
 
+/**
+ * Owner report (2026-11-28): two site tabs lit at once. The router marks a link
+ * "current page" when the address is under it, so a link with aria-current="page"
+ * must point at this exact address. The sidebar may keep a section lit on its
+ * sub-pages.
+ */
+function staleCurrentLinks(): string[] {
+  const here = location.pathname + location.search;
+  const current = [...document.querySelectorAll<HTMLAnchorElement>('a[aria-current="page"]')];
+  const sidebar = current.filter((a) => a.closest('nav[aria-label="Primary"]'));
+  const stale = current
+    .filter((a) => !a.closest('nav[aria-label="Primary"]'))
+    .filter((a) => new URL(a.href).pathname + new URL(a.href).search !== here)
+    .map((a) => `"${(a.textContent ?? "").trim()}" → ${new URL(a.href).pathname}`);
+  // The logo and Overview both link to "/": count the sections, not the links.
+  const sections = new Set(sidebar.map((a) => new URL(a.href).pathname));
+  if (sections.size > 1)
+    stale.push(`${sections.size} sidebar sections (${[...sections].join(", ")})`);
+  return stale;
+}
+
+async function checkCurrentLinks(page: Page, label: string) {
+  const stale = await page.evaluate(staleCurrentLinks);
+  if (stale.length > 0) failures.push(`${label}: marked current but not here: ${stale.join(", ")}`);
+}
+
 async function checkPage(page: Page, label: string) {
+  await checkCurrentLinks(page, label);
   const h1 = await page.locator("h1").count();
   if (h1 !== 1) failures.push(`${label}: expected one h1, found ${h1}`);
   const overflow = await page.evaluate(overflowCulprits);
@@ -217,7 +244,13 @@ async function checkReducedMotion(page: Page) {
   checks += 1;
   await page.goto(`${server.url}`);
   await page.locator("h1").waitFor();
-  await page.locator('[role="meter"]').first().waitFor();
+  try {
+    await page.locator('[role="meter"]').first().waitFor();
+  } catch {
+    const seen = (await page.locator("main").innerText()).slice(0, 300).replace(/\s+/g, " ");
+    failures.push(`reduced motion: no meter on / (page shows: ${seen})`);
+    return;
+  }
   await page.waitForTimeout(100);
   const meters = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('[role="meter"] [data-slot="meter-indicator"]')].map(

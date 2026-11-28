@@ -2,7 +2,7 @@
 // (Mailboxes CRUD, Aliases & Forwarders, Per-Site Outbound Relay, and MX/SPF/DKIM/DMARC DNS).
 import { AnswerLine, SimpleHeader } from "@/components/console/simple";
 import { consoleRequest, failureText } from "./console-request";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   AlertCircle,
   Check,

@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 RustIron is experimental pre-release software. No version below is a supported production release.
 
-## [Unreleased]
+## [0.3.0] — 2026-11-28
 
 ### Added
 
@@ -29,12 +29,15 @@ RustIron is experimental pre-release software. No version below is a supported p
 - **Lists for a few entries or hundreds.** Websites, Domains, Apps, Databases, Backups, and Operations are lists with problems first. Search and sorting appear once a list has more than 8 entries, and pages once it is longer than one page; Settings → Rows per page now defaults to 50.
 - **Choose several entries at once.** On Websites and Backups (back up now, test a restore) and Apps (restart), check the entries and pick an action: the Console shows one `rustiron plan create` command per entry to review and sign offline, then submit on the Plans page. Nothing changes from the browser, and removal is never offered in bulk.
 - **"Websites" and "Backups".** The Sites and Recovery pages are now called Websites and Backups in the sidebar, the titles, the breadcrumbs, and the search. Addresses are unchanged.
+- **Plans say what they do and how risky they are.** New plan, Review & sign, and a plan's page start with one sentence about the change, a risk word set by the kind of change (Low: back up, test a restore; Medium: restart an app, change a setting or password, deploy an app; High: create a website, a real restore, anything that reloads the web server for every website), who is affected, and what happens if it fails. "Check it, then sign on your computer" is always open and says not to sign from the page or an AI agent's summary; the settings, steps, and plan identity fold away under "Details".
 - Shorter guide titles and summaries, simpler category names, and guides grouped by category.
 - **Guides for lists and bulk actions.** The Console tour, "Make changes from the Console", "Websites & apps in the Console", and "Backups in the Console" explain long lists, choosing several entries, and the Websites and Backups names.
 - New Console screenshots in the README.
 
 ### Fixed
 
+- **One current tab at a time.** On a website's sub-pages, its Overview tab was also shown as current, and so were breadcrumb and "back to the list" links on every sub-page (also for screen readers). Links are now current only for their exact page. An unknown app tab in the address opens Overview.
+- **The one-command updater works on a real host.** `rustiron-updater.py apply` lets the `nobody` user read the job-tool staging scripts and profile, works in root-owned `/var/lib/rustiron-updater` instead of `/tmp`, gives the unpacked product folder the mode the installer requires, and reads its helpers' output correctly.
 - **The details drawer opens above the top bar.** On desktop its title and close button were hidden under the top bar.
 - **No scrollbar beside the Console's tab rows.** Recovery, a domain's details, and an app's details showed a small vertical scrollbar at the end of their tab row.
 - **Site list and site inspect work on a fresh server.** Without an imported inventory, the CLI and the MCP server now list the sites RustIron created or adopted, read from the executor journal (`inventory.source: executor_journal`), instead of answering "dependency unavailable".

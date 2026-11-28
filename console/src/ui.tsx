@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import { Check, ChevronRight, Copy, type LucideIcon, ServerOff, Trash2 } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useState } from "react";
 

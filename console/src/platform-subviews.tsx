@@ -1,7 +1,7 @@
 // W605 (P29 Slice 2): Read-only console subviews ported from docs/mockup/screens/
 // (Sites inspector, Recovery schedules & backup store, Domain overview & PowerDNS
 // records). Strictly read-only: no host mutation or backend write endpoints.
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Globe, Layers, Lock } from "lucide-react";
 import { useState } from "react";
 

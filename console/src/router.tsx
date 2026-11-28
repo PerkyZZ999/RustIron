@@ -3,10 +3,10 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
-  Link,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import { SearchX } from "lucide-react";
 
 import { type AppTab, APP_TABS } from "./app-tabs";
@@ -186,7 +186,9 @@ const appDetailRoute = createRoute({
   },
   component: function AppDetailRoute() {
     const { appId } = appDetailRoute.useParams();
-    const { tab = "overview" } = appDetailRoute.useSearch();
+    // An unknown ?tab= opens Overview (the router's loose link match used to hide this).
+    const search = appDetailRoute.useSearch();
+    const tab = APP_TABS.find((key) => key === search.tab) ?? "overview";
     return <AppDetailPage appId={appId} tab={tab} />;
   },
 });

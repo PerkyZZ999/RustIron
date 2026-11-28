@@ -12,7 +12,7 @@ import {
   SMALL_LIST,
   usePaged,
 } from "@/components/console/list";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   ChevronDown,
   Database,

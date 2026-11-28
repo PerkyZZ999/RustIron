@@ -3,7 +3,7 @@
  * the answer line, health tiles that open the details drawer, a quiet
  * disclosure for technical facts, and a short attention list.
  */
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   ChevronDown,
   CircleCheck,

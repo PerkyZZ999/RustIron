@@ -1,5 +1,5 @@
 // W649: Integrated RustIron Documentation & Knowledge Base views (/help and /help/$slug).
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   ArrowLeft,
   ArrowRight,

@@ -1,4 +1,5 @@
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   Activity,
   ArrowLeftRight,

@@ -3,7 +3,7 @@ import { AnswerLine, SimpleHeader } from "@/components/console/simple";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { toastManager } from "@/components/ui/toast";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   ListChecks,
   type LucideIcon,
@@ -237,7 +237,7 @@ function SettingsAbout({ live, host }: { live: boolean; host: ObservedHost | nul
       </div>
       <dl className="kv">
         <dt>Console</dt>
-        <dd>{live ? "0.2.0 · read-only" : "0.2.0 · fixture preview, read-only"}</dd>
+        <dd>{live ? "0.3.0 · read-only" : "0.3.0 · fixture preview, read-only"}</dd>
         {host ? (
           <>
             <dt>Host</dt>

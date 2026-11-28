@@ -21,7 +21,7 @@ Orchestrate **WordPress**, full-stack **Node.js 22** / **Bun 1.4** / static SPA 
 </p>
 
 <p>
-  <a href="#whats-new-in-v011">What's New</a> ·
+  <a href="#whats-new-in-v03">What's New</a> ·
   <a href="#console-admin-panel">Screenshots</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#key-features">Key Features</a> ·
@@ -40,17 +40,16 @@ Orchestrate **WordPress**, full-stack **Node.js 22** / **Bun 1.4** / static SPA 
 
 ---
 
-## What's New in v0.2
+## What's New in v0.3
 
 | Area | What changed |
 | :--- | :--- |
-| **Second factor for Admins** | Admin accounts need a TOTP code from an authenticator app at each sign-in, with ten one-use recovery codes stored encrypted. The setup shows a scannable QR code; a host-shell command resets a lost factor ([Runbook 38](docs/operator/38-CONSOLE-PRODUCTION-DEPLOYMENT.md)). |
-| **Sign-in limits** | Failed sign-ins are limited per address, per account, and in total, with clear wait messages and no account lockout. The SSH tunnel is never paused. |
-| **Honest live data** | A Console without a live source shows "Unavailable" with the cause and what to check, never sample data. Pages no longer flash sample content while the first observation loads. |
-| **Live data path** | The install wizard runs the Console as the coordinator's user and ships a 30-second observation feed, so a fresh host shows its real state. |
-| **Safer updates** | The product updater creates new product and state folders that an older install lacks, so hosts installed before v0.1.1 update cleanly, and rolls them back. |
-| **Console polish** | Confirmations before deleting accounts and forwarders, mail rules against forwarding loops and hidden mailboxes, field-level form messages, deep links that survive sign-in, and commands shown only for valid wizard input. |
-| **Quality** | Whole-project architecture and code-review passes, plus a two-stage QA run (exploratory testing and Bombadil property-based fuzzing) whose 25 findings are all fixed. |
+| **A simpler Console** | Every page opens with one sentence on how things are, with technical details folded away. Tiles, meters, and charts animate gently and stop when you ask for reduced motion. |
+| **Lists for a few entries or hundreds** | Websites, Domains, Apps, Databases, Backups, and Operations list problems first. Search, sorting, and pages appear as a list grows; 50 rows per page by default. |
+| **Choose several at once** | Back up or test a restore of several websites, or restart several apps: the Console writes one signed-plan command per entry for you to review and sign offline. Nothing changes from the browser. |
+| **Plans you can read** | Each plan says what it will do, a risk word set by the kind of change, who is affected, and what happens if it fails. "Check it, then sign on your computer" is always open. |
+| **AI agents over MCP** | `rustiron-mcp` ships with the product and connects over SSH through a fixed `sudoers` rule. New read-only tools (host summary, certificates, backups, diagnoses), unsigned plan drafts, the guides as resources, ready-made prompts, and MCP `2025-06-18`. |
+| **Guides** | Docs & KB in Markdown, shared with [docs.rustiron.app](https://docs.rustiron.app): guides for the Console, for AI agents, and the RustIron agent skill. |
 
 Earlier versions and the full notes for each release are in the [Changelog](CHANGELOG.md).
 
@@ -230,10 +229,10 @@ For AlmaLinux 10 hosts, RustIron ships an interactive setup wizard, a signed rel
 sudo python3 packaging/rustiron-install-wizard.py
 
 # Pack & sign a unified release bundle (off-host signing workstation, namespace rustiron-release-v1)
-python3 scripts/release/bundle_release.py pack   --version 0.2.0   --stage-dir /path/to/staged-release   --out-dir /path/to/dist   --console-dir console   --signing-key ~/.ssh/rustiron_release_ed25519
+python3 scripts/release/bundle_release.py pack   --version 0.3.0   --stage-dir /path/to/staged-release   --out-dir /path/to/dist   --console-dir console   --signing-key ~/.ssh/rustiron_release_ed25519
 
 # Verify and atomically apply a signed bundle on the host (with automatic rollback on failure)
-sudo python3 packaging/rustiron-updater.py apply   --bundle rustiron-0.2.0-almalinux10-x86_64.tar.gz   --release-signers /etc/rustiron/release-allowed-signers   --release-signer-id release_signer
+sudo python3 packaging/rustiron-updater.py apply   --bundle rustiron-0.3.0-almalinux10-x86_64.tar.gz   --release-signers /etc/rustiron/release-allowed-signers   --release-signer-id release_signer
 ```
 
 See [Packaging & Installer Guide](packaging/README.md), [Release Bundler Guide](scripts/release/README.md), [Runbook 16: Product Update](docs/operator/16-PRODUCT-UPDATE.md), and [Runbook 38: Console Production Deployment](docs/operator/38-CONSOLE-PRODUCTION-DEPLOYMENT.md).

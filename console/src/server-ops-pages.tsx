@@ -2,7 +2,7 @@
 // Scheduled Jobs & Timers (/host/cron), and Redacted Server Logs Viewer (/host/logs).
 import { AnswerLine, SimpleHeader, type Tone } from "@/components/console/simple";
 import { consoleRequest } from "./console-request";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   Clock,
   Download,

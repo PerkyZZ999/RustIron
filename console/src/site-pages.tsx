@@ -1,6 +1,6 @@
 // W714 (pass 33, fix 7): Site list and per-site pages. Split from `pages.tsx`.
 import { AnswerLine, SimpleHeader, type Tone } from "@/components/console/simple";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   BookOpen,
   ChevronDown,

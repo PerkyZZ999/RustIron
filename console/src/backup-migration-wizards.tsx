@@ -1,6 +1,6 @@
 // W632 (P29 Slice 12): Interactive Backup Now, Backup Schedule Creator,
 // Guided Site Restore Wizard, CyberPanel Import Wizard, and WordPress -> EmDash CMS Wizard.
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   ArrowLeftRight,
   CalendarClock,

@@ -10,7 +10,7 @@ import {
 } from "@/components/console/simple";
 import { TrendChart, TrendLegend } from "@/components/console/trend-chart";
 import { ActivityIcon, ClockIcon, CpuIcon, DatabaseIcon } from "lucide-animated";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   ListChecks,
   Globe,

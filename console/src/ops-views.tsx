@@ -2,7 +2,7 @@
 // (Host Alerts P05/D-083, Host Firewall CP08/D-095, Outbound Mail Relay P07/D-071,
 // and Site Maintenance P13/D-100). Strictly read-only; mutates nothing.
 import { AnswerLine, SimpleHeader, type Tone } from "@/components/console/simple";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   Bell,
   CircleCheck,

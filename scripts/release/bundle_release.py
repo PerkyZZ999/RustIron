@@ -448,8 +448,11 @@ def verified_bundle_dir(
             raise BundleError("invalid channel in release.json")
 
         mgmt_dir = tmp_dir / "management"
-        if not mgmt_dir.is_dir():
+        if not mgmt_dir.is_dir() or mgmt_dir.is_symlink():
             raise BundleError("bundle missing management/ directory")
+        # W804: the installer accepts only a 0700 staging root, the shape
+        # stage-product.sh makes; the archive does not carry that mode.
+        os.chmod(mgmt_dir, 0o700)
         # Verify inner management/SHA256SUMS + management/SHA256SUMS.sig!
         sums_path = mgmt_dir / "SHA256SUMS"
         sums_sig = mgmt_dir / "SHA256SUMS.sig"

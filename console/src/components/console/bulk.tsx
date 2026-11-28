@@ -4,7 +4,7 @@
 // one `rustiron plan create` command per chosen entry (each verb names one
 // site), to review and sign offline and submit on the Plans page. Removal is
 // never offered in bulk.
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";

@@ -62,9 +62,13 @@ test("a plan shows its steps and approval without any way to sign or export", as
   });
   render(<RouterProvider router={router} />);
   expect(
-    await screen.findByRole("heading", { level: 1, name: /config activation for shop.lab.test/ }),
+    await screen.findByRole("heading", { level: 1, name: "Config activation: shop.lab.test" }),
   ).toBeTruthy();
-  expect(screen.getAllByRole("row").length).toBe(7);
+  expect(screen.getByText("High risk")).toBeTruthy();
+  expect(screen.getByText("All websites on this server")).toBeTruthy();
+  expect(screen.queryAllByRole("row").length).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
+  expect((await screen.findAllByRole("row")).length).toBe(7);
   expect(screen.getByText("Signature verified")).toBeTruthy();
   expect(
     (screen.getByRole("button", { name: /Export signed plan/ }) as HTMLButtonElement).disabled,
@@ -97,10 +101,17 @@ test("the new plan workflow validates bounded inputs, carries draft to review, a
 
   await act(() => router.navigate({ to: "/plans/new/review" }));
   expect(
-    await screen.findByRole("heading", { level: 1, name: "Review plan before approval" }),
+    await screen.findByRole("heading", { level: 1, name: "Site provision: new.example.test" }),
   ).toBeTruthy();
-  expect(screen.getAllByText(/site_provision/).length).toBeGreaterThan(0);
+  // v0.3 item 60: risk word by kind, plain summary, and the never-folded check-and-sign step.
+  expect(screen.getByText("High risk")).toBeTruthy();
+  expect(screen.getByText(/Creates the website new.example.test/)).toBeTruthy();
+  expect(screen.getByText(/Don't sign based on this page or an AI agent's summary/)).toBeTruthy();
+  expect(screen.getByText(/rustiron plan review-file/)).toBeTruthy();
   expect(screen.getByText(/ssh-keygen -Y sign -n rustiron-plan-v1/)).toBeTruthy();
+  expect(screen.queryAllByText(/site_provision/).length).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
+  expect((await screen.findAllByText(/site_provision/)).length).toBeGreaterThan(0);
   const discard = screen.getByRole("button", { name: "Discard draft" }) as HTMLButtonElement;
   expect(discard.disabled).toBe(false);
   fireEvent.click(discard);

@@ -372,11 +372,64 @@ def _resolve_bundle_path(
     return bpath, spath, release["bundle_sha256"]
 
 
+def reported_path(stdout: str, key: str) -> Path:
+    """W804: stage-job-tools.py and assemble-install-root.py print `key=/path`."""
+    for line in reversed(stdout.strip().splitlines()):
+        if line.startswith(f"{key}="):
+            return Path(line.removeprefix(f"{key}="))
+    raise UpdaterError(f"helper did not report {key}")
+
+
+HOST_WORK_PARENT = Path("/var/lib/rustiron-updater")
+
+
+def trusted_work_parent(root: Path) -> Path | None:
+    """W804: on the real host, work in a root-owned folder, never in /tmp.
+
+    `assemble-install-root.py` refuses a destination under a group- or
+    world-writable parent such as /tmp (found in the W804 lab rehearsal).
+    """
+    if root != Path("/") or os.geteuid() != 0:
+        return None
+    HOST_WORK_PARENT.mkdir(mode=0o711, exist_ok=True)
+    info = HOST_WORK_PARENT.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0:
+        raise UpdaterError(f"untrusted updater work folder {HOST_WORK_PARENT}")
+    os.chmod(HOST_WORK_PARENT, 0o711)
+    return HOST_WORK_PARENT
+
+
+def prepare_unprivileged_job_stage(work_dir: Path, job_profile: Path) -> tuple[Path, Path]:
+    """W804: let `nobody` run the job-tool staging.
+
+    The source checkout and the profile usually sit in root-only folders, and
+    the work folder is 0700, so `nobody` could read neither (found in the W804
+    lab rehearsal). Copy the two stdlib-only scripts and the profile into a
+    root-owned, world-readable folder, and let `nobody` traverse the work
+    folder (0711: no listing; every other file in it stays 0600 or 0700).
+    """
+    area = work_dir / "job-tools"
+    (area / "packaging").mkdir(parents=True, mode=0o755)
+    (area / "scripts" / "release").mkdir(parents=True, mode=0o755)
+    for d in (area, area / "packaging", area / "scripts", area / "scripts" / "release"):
+        os.chmod(d, 0o755)
+    script = area / "packaging" / "stage-job-tools.py"
+    shutil.copyfile(HERE / "stage-job-tools.py", script)
+    shutil.copyfile(HERE.parent / "scripts" / "release" / "release_manifest.py",
+                    area / "scripts" / "release" / "release_manifest.py")
+    profile = area / "job-profile.toml"
+    shutil.copyfile(job_profile, profile)
+    for f in (script, area / "scripts" / "release" / "release_manifest.py", profile):
+        os.chmod(f, 0o644)
+    os.chmod(work_dir, 0o711)
+    return script, profile
+
+
 def _execute_plan_or_apply(args, do_apply: bool) -> dict:
     if args.root == Path("/") and os.geteuid() != 0:
         raise UpdaterError(f"{'apply' if do_apply else 'plan'} on / requires root")
 
-    work_dir = Path(tempfile.mkdtemp(prefix="rustiron-updater-work-"))
+    work_dir = Path(tempfile.mkdtemp(prefix="rustiron-updater-work-", dir=trusted_work_parent(args.root)))
     os.chmod(work_dir, 0o700)
     try:
         bundle_path, sig_path, expected_sha = _resolve_bundle_path(args, work_dir)
@@ -416,16 +469,18 @@ def _execute_plan_or_apply(args, do_apply: bool) -> dict:
             # Stage host job tools as an unprivileged user if running as root on a real host.
             job_cmd = ["python3", str(HERE / "stage-job-tools.py"), str(args.job_profile), str(job_parent)]
             if args.root == Path("/") and os.geteuid() == 0:
+                script, profile = prepare_unprivileged_job_stage(work_dir, args.job_profile)
                 os.chown(job_parent, 65534, 65534)
-                job_cmd = ["/usr/sbin/runuser", "-u", "nobody", "--", *job_cmd]
+                job_cmd = ["/usr/sbin/runuser", "-u", "nobody", "--",
+                           "python3", str(script), str(profile), str(job_parent)]
             job_proc = run_cmd(job_cmd, capture=True)
-            host_job_root = Path(job_proc.stdout.strip().splitlines()[-1])
+            host_job_root = reported_path(job_proc.stdout, "host_job_root")
 
             asm_proc = run_cmd([
                 "python3", str(HERE / "assemble-install-root.py"),
                 str(mgmt_root), str(host_job_root), str(args.job_profile), str(root_parent),
             ], capture=True)
-            install_root = Path(asm_proc.stdout.strip().splitlines()[-1])
+            install_root = reported_path(asm_proc.stdout, "install_root")
 
             upd_cmd = [
                 "python3", str(HERE / "update-product.py"),

@@ -2,20 +2,9 @@
 // offline SSHSIG handoff workflow (replaces static mockup screens on /plans/new
 // and /plans/new/review while preserving D-004/D-005/D-098 separate custody).
 import { Button } from "@/components/ui/button";
-import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  ChevronDown,
-  FileCode,
-  Globe,
-  RefreshCw,
-  ShieldCheck,
-  Terminal,
-  TriangleAlert,
-} from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
+import { AlertCircle, ArrowLeft, ArrowRight, Check, KeyRound } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -35,8 +24,16 @@ import {
   buildSiteCredentialRotateCmd,
   buildSiteProvisionCmd,
   type CredentialRotateTarget,
-  INSPECT_AND_SIGN_STEPS,
+  REVIEW_AND_SIGN_STEPS,
 } from "./cli-commands";
+import {
+  CheckBeforeSigning,
+  PlanFacts,
+  type Risk,
+  RiskWord,
+  riskAnswerTone,
+} from "@/components/console/plan-parts";
+import { AnswerLine, QuietDetails, SimpleHeader } from "@/components/console/simple";
 import { hostLabel, useData } from "./data";
 import { CopyButton, Crumbs, Glyph, Page, TableScroll } from "./ui";
 import { SeparateCustodyApplyPanel } from "./write-panel";
@@ -148,6 +145,11 @@ function usePlanDraft(): DraftContextValue {
 
 type ComputedPlanMeta = {
   verb: string;
+  /** Owner decision 4: set by the kind of change, never guessed. */
+  risk: Risk;
+  riskWhy: string;
+  /** One plain sentence: what will change. */
+  summary: string;
   title: string;
   targetLabel: string;
   olsReload: boolean;
@@ -178,6 +180,9 @@ function configMeta({
 }: PlanMetaInput): ComputedPlanMeta {
   return {
     verb: "config_activate",
+    risk: "high",
+    riskWhy: "It reloads the web server for every website.",
+    summary: `Turns on new settings for ${safeHost}, then reloads the web server for every website.`,
     title: "Config activation",
     targetLabel: safeHost,
     olsReload: true,
@@ -218,6 +223,11 @@ function backupMeta({
   const frozen = draft.backupMode === "frozen";
   return {
     verb: "backup_capture",
+    risk: "low",
+    riskWhy: frozen
+      ? "It only reads the website, which pauses for up to 10 seconds."
+      : "It only reads the website.",
+    summary: `Takes an encrypted backup of ${safeHost} and locks it in the backup store.`,
     title: "Backup capture",
     targetLabel: safeHost,
     olsReload: false,
@@ -248,6 +258,9 @@ function backupMeta({
 function probeMeta({ draft, safeSite, safeHost, hostId, reason }: PlanMetaInput): ComputedPlanMeta {
   return {
     verb: "restore_probe",
+    risk: "low",
+    riskWhy: "It restores into a separate place, not over the website.",
+    summary: `Restores a backup of ${safeHost} into a separate place and checks that it works.`,
     title: "Recovery probe",
     targetLabel: safeHost,
     olsReload: false,
@@ -281,6 +294,9 @@ function provisionMeta({ draft, hostId, reason }: PlanMetaInput): ComputedPlanMe
   const quota = draft.quotaMib || "2048";
   return {
     verb: "site_provision",
+    risk: "high",
+    riskWhy: "It creates a new website and its database.",
+    summary: `Creates the website ${newHost} with its own account and database. It is not served until you activate it.`,
     title: "Site provision",
     targetLabel: newHost,
     olsReload: false,
@@ -322,6 +338,9 @@ function credentialMeta({
   const isAppTarget = draft.credentialTarget !== "mariadb_user_password";
   return {
     verb: "site_credential_rotate",
+    risk: "medium",
+    riskWhy: "It changes this website's database password and restarts it briefly.",
+    summary: `Changes the database password of ${safeHost}. The new password is made on the server and never shown.`,
     title: "Database credential rotation",
     targetLabel: safeHost,
     olsReload: false,
@@ -362,6 +381,9 @@ function appMeta({ draft, safeSite, safeHost, hostId, reason }: PlanMetaInput): 
   const isV2 = draft.appBlueGreen || draft.appRuntime === "static_v1";
   return {
     verb: "app_deploy",
+    risk: "medium",
+    riskWhy: "It changes which release of this one app runs.",
+    summary: `Deploys release ${rel} of the app ${safeHost}.`,
     title: "Modern app deploy",
     targetLabel: safeHost,
     olsReload: false,
@@ -778,45 +800,69 @@ function ActionInputs({
   );
 }
 
-export function PlanNew() {
+const actionRisk: Record<PlanAction, Risk> = {
+  config: "high",
+  backup: "low",
+  probe: "low",
+  provision: "high",
+  credential: "medium",
+  app: "medium",
+};
+
+/** Resolves the draft against the current data, shared by both plan pages. */
+function usePlanMeta() {
   const data = useData();
-  const { draft, patchDraft } = usePlanDraft();
+  const plan = usePlanDraft();
+  const { draft } = plan;
   const firstSite = data.sites[0];
-  const resolvedSiteId = draft.siteId || firstSite?.id || "";
-  const resolvedHostname =
-    data.sites.find((s) => s.id === resolvedSiteId)?.domain ||
-    draft.hostname ||
-    firstSite?.domain ||
-    "";
+  const siteId = draft.siteId || firstSite?.id || "";
+  const hostname =
+    data.sites.find((s) => s.id === siteId)?.domain || draft.hostname || firstSite?.domain || "";
   const hostId = hostLabel(data.source);
   const meta = useMemo(
-    () => buildPlanMeta(draft, resolvedSiteId, resolvedHostname, hostId, data.sites.length),
-    [draft, resolvedSiteId, resolvedHostname, hostId, data.sites.length],
+    () => buildPlanMeta(draft, siteId, hostname, hostId, data.sites.length),
+    [draft, siteId, hostname, hostId, data.sites.length],
   );
+  return { ...plan, meta, siteId, hostname, hostId };
+}
+
+function MetaFacts({ meta }: { meta: ComputedPlanMeta }) {
+  return (
+    <PlanFacts
+      risk={meta.risk}
+      riskWhy={meta.riskWhy}
+      everyone={meta.olsReload}
+      target={meta.targetLabel}
+      ifFails={meta.rollback}
+    />
+  );
+}
+
+export function PlanNew() {
+  const { draft, patchDraft, meta, siteId, hostname } = usePlanMeta();
   const { workersErr, quotaErr } = validateDraft(draft);
   const hasValidationError = Boolean(workersErr || quotaErr);
 
   return (
     <Page live>
       <Crumbs items={[{ href: "/operations", label: "Operations" }, { label: "New plan" }]} />
-      <div className="page-head">
-        <div>
-          <h1>New plan</h1>
-          <p className="sub">
-            Choose an approved operation and its bounded inputs. Nothing changes until you review
-            the blast radius and sign the grant offline with your operator key.
-          </p>
-        </div>
-      </div>
+      <SimpleHeader
+        title="New plan"
+        answer={
+          <AnswerLine tone="ok">
+            Choose what to change. You check and sign every plan on your own computer before
+            anything happens.
+          </AnswerLine>
+        }
+      />
       <PlanSteps current={1} />
       <div className="grid g-main-side">
         <div className="stack">
           <fieldset className="panel">
             <div className="panel-head">
               <legend>
-                <h2>Action</h2>
+                <h2>What to change</h2>
               </legend>
-              <span className="meta">Approved catalogue · {planActionList.length} actions</span>
             </div>
             <div className="grid g2 tight">
               {planActionList.map(([id, title, detail]) => (
@@ -835,13 +881,14 @@ export function PlanNew() {
                   <span className="rc-dot" aria-hidden="true" />
                   <strong>{title}</strong>
                   <span className="cap">{detail}</span>
+                  <RiskWord risk={actionRisk[id]} />
                 </label>
               ))}
             </div>
           </fieldset>
           <ActionInputs
             draft={draft}
-            siteId={resolvedSiteId}
+            siteId={siteId}
             patch={patchDraft}
             workersErr={workersErr}
             quotaErr={quotaErr}
@@ -858,7 +905,7 @@ export function PlanNew() {
               <Link
                 className="btn primary"
                 to="/plans/new/review"
-                onClick={() => patchDraft({ siteId: resolvedSiteId, hostname: resolvedHostname })}
+                onClick={() => patchDraft({ siteId, hostname })}
               >
                 Continue to review
                 <Glyph icon={ArrowRight} />
@@ -869,44 +916,12 @@ export function PlanNew() {
         <aside className="stack">
           <section className="panel">
             <div className="panel-head">
-              <h2>Impact &amp; blast radius</h2>
-              <span className={meta.olsReload ? "pill warn" : "pill ok"}>
-                {meta.olsReload ? "All-site OLS reload" : "Single-site scope"}
-              </span>
+              <h2>What this plan does</h2>
             </div>
-            <ul className="list">
-              <li>
-                <Glyph icon={Globe} className="list-muted" />
-                <span className="grow">
-                  <span className="t">{meta.targetLabel}</span>
-                  <span className="s">Verb: {meta.verb}</span>
-                </span>
-              </li>
-              <li>
-                <Glyph
-                  icon={meta.olsReload ? RefreshCw : ShieldCheck}
-                  className={meta.olsReload ? "list-warn" : "list-ok"}
-                />
-                <span className="grow">
-                  <span className="t">
-                    {meta.olsReload
-                      ? `All ${data.sites.length} registered sites`
-                      : "Neighbors untouched"}
-                  </span>
-                  <span className="s">{meta.downtime}</span>
-                </span>
-              </li>
-            </ul>
-            <p className="cap" style={{ marginTop: 12 }}>
-              Rollback boundary: {meta.rollback}
+            <p className="muted" style={{ marginBottom: 12 }}>
+              {meta.summary}
             </p>
-          </section>
-          <section className="panel">
-            <div className="panel-head">
-              <h2>CLI plan command</h2>
-              <CopyButton text={meta.cliCommand} label="Copy plan create command" />
-            </div>
-            <pre className="code signed-bytes">{meta.cliCommand}</pre>
+            <MetaFacts meta={meta} />
           </section>
         </aside>
       </div>
@@ -915,22 +930,9 @@ export function PlanNew() {
 }
 
 export function PlanReview() {
-  const data = useData();
   const navigate = useNavigate();
-  const { draft, resetDraft } = usePlanDraft();
-  const firstSite = data.sites[0];
-  const resolvedSiteId = draft.siteId || firstSite?.id || "";
-  const resolvedHostname =
-    data.sites.find((s) => s.id === resolvedSiteId)?.domain ||
-    draft.hostname ||
-    firstSite?.domain ||
-    "";
-  const hostId = hostLabel(data.source);
-  const meta = useMemo(
-    () => buildPlanMeta(draft, resolvedSiteId, resolvedHostname, hostId, data.sites.length),
-    [draft, resolvedSiteId, resolvedHostname, hostId, data.sites.length],
-  );
-  const signCmd = `${meta.cliCommand}\n${INSPECT_AND_SIGN_STEPS}`;
+  const { resetDraft, meta, hostId } = usePlanMeta();
+  const signCmd = `${meta.cliCommand}\n${REVIEW_AND_SIGN_STEPS}`;
 
   return (
     <Page live>
@@ -941,38 +943,42 @@ export function PlanReview() {
           { label: "Review & sign" },
         ]}
       />
-      <div className="page-head">
-        <div>
-          <h1>Review plan before approval</h1>
-          <p className="sub">
-            {meta.title} for <span className="mono">{meta.targetLabel}</span> on{" "}
-            <span className="mono">{hostId}</span> · separate-custody offline SSHSIG approval
-          </p>
-        </div>
-      </div>
+      <SimpleHeader
+        title={`${meta.title}: ${meta.targetLabel}`}
+        answer={<AnswerLine tone={riskAnswerTone(meta.risk)}>{meta.summary}</AnswerLine>}
+      />
       <PlanSteps current={2} />
-      {meta.olsReload ? (
-        <div className="attention" role="alert">
-          <Glyph icon={TriangleAlert} />
-          <div className="att-body">
-            <strong>Global effect: every served site reloads.</strong> This updates one site’s
-            configuration, and the graceful OpenLiteSpeed reload and probe cover all{" "}
-            {data.sites.length} registered site(s).
-          </div>
-        </div>
-      ) : null}
-      <div className="grid g-main-side">
-        <div className="stack">
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Planned parameters</h2>
-              <span className="mono cap">{meta.verb}</span>
+      <div className="stack" style={{ maxWidth: 880 }}>
+        <MetaFacts meta={meta} />
+        <section className="panel" aria-labelledby="sign-title">
+          <div className="panel-head">
+            <div className="row" style={{ gap: 8 }}>
+              <Glyph icon={KeyRound} />
+              <h2 id="sign-title">Check it, then sign on your computer</h2>
             </div>
-            <TableScroll label="Planned parameters">
+            <CopyButton text={signCmd} label="Copy the plan and signing commands" />
+          </div>
+          <CheckBeforeSigning />
+          <p className="muted" style={{ margin: "12px 0 8px" }}>
+            Run these on the computer that holds your signing key (server{" "}
+            <span className="mono">{hostId}</span>), then load the signed files below:
+          </p>
+          <pre className="code signed-bytes">{signCmd}</pre>
+          <p className="cap" style={{ marginTop: 8 }}>
+            The Console never holds or creates a signing key.
+          </p>
+        </section>
+        <SeparateCustodyApplyPanel />
+        <QuietDetails
+          title="Details"
+          summary={`${meta.changes.length} settings · downtime and data · the draft plan`}
+        >
+          <div className="stack">
+            <TableScroll label="Planned settings">
               <table className="data">
                 <thead>
                   <tr>
-                    <th scope="col">Field</th>
+                    <th scope="col">Setting</th>
                     <th scope="col">Value</th>
                   </tr>
                 </thead>
@@ -986,68 +992,34 @@ export function PlanReview() {
                 </tbody>
               </table>
             </TableScroll>
-          </section>
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Consequences &amp; rollback</h2>
-            </div>
             <dl className="kv">
-              <dt>Downtime exposure</dt>
+              <dt>Action</dt>
+              <dd className="mono">{meta.verb}</dd>
+              <dt>Downtime</dt>
               <dd>{meta.downtime}</dd>
-              <dt>Data-loss exposure</dt>
+              <dt>Data</dt>
               <dd>{meta.dataLoss}</dd>
-              <dt>Failure / rollback</dt>
-              <dd>{meta.rollback}</dd>
               <dt>Uncertain outcome</dt>
-              <dd>No automatic silent retry; blocked resources require explicit reconciliation.</dd>
+              <dd>Never retried on its own; a blocked resource needs an explicit reconcile.</dd>
             </dl>
-          </section>
-          <details className="disclose">
-            <summary>
-              <Glyph icon={FileCode} />
-              <span>Draft parameters JSON (pre-canonicalization)</span>
-              <Glyph icon={ChevronDown} className="chev" />
-            </summary>
-            <div className="d-body">
-              <pre className="code signed-bytes">{JSON.stringify(meta.draftJson, null, 2)}</pre>
-            </div>
-          </details>
-          <SeparateCustodyApplyPanel />
-        </div>
-        <aside className="stack">
-          <section className="panel">
-            <div className="panel-head">
-              <div className="row" style={{ gap: 8 }}>
-                <Glyph icon={Terminal} />
-                <h2>Sign offline with your key</h2>
-              </div>
-              <CopyButton text={signCmd} label="Copy offline signing commands" />
-            </div>
-            <p className="muted" style={{ marginBottom: 8 }}>
-              Run on your workstation that holds the operator SSH key, then load or paste the
-              generated files in the panel on the left:
-            </p>
-            <pre className="code signed-bytes">{signCmd}</pre>
-            <p className="cap" style={{ marginTop: 8 }}>
-              The browser and Console server never store or create signing keys.
-            </p>
-          </section>
-          <div className="row" style={{ gap: 8 }}>
-            <Link className="btn" to="/plans/new">
-              <Glyph icon={ArrowLeft} />
-              Edit inputs
-            </Link>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                resetDraft();
-                void navigate({ to: "/plans/new" });
-              }}
-            >
-              Discard draft
-            </Button>
+            <pre className="code signed-bytes">{JSON.stringify(meta.draftJson, null, 2)}</pre>
           </div>
-        </aside>
+        </QuietDetails>
+        <div className="row" style={{ gap: 8 }}>
+          <Link className="btn" to="/plans/new">
+            <Glyph icon={ArrowLeft} />
+            Edit inputs
+          </Link>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              resetDraft();
+              void navigate({ to: "/plans/new" });
+            }}
+          >
+            Discard draft
+          </Button>
+        </div>
       </div>
     </Page>
   );

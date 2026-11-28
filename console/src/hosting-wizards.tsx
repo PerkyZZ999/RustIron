@@ -2,7 +2,7 @@
 // Create Website (/sites/new), Add Domain & DNS Zone (/domains/new),
 // Interactive DNS Record Manager (Create/Edit/Delete RRsets on /domains/:hostname/dns),
 // and SSL/TLS Certificate Manager panel.
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   AlertCircle,
   ArrowLeft,

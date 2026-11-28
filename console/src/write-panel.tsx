@@ -5,7 +5,7 @@
 // plan_apply frames when RUSTIRON_CONSOLE_WRITE_WORKFLOWS=1.
 import { consoleRequest } from "./console-request";
 import { Button } from "@/components/ui/button";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   CircleAlert,
   CircleCheck,

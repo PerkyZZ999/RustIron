@@ -1,5 +1,5 @@
 // W714 (pass 33, fix 7): Parts that more than one page area uses. Split from `pages.tsx`.
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import { CircleCheck, CircleDashed, CircleMinus, CircleX } from "lucide-react";
 import { isRealHost, useData } from "./data";
 import { type RecoveryState } from "./fixture";

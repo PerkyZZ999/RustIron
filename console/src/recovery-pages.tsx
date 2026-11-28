@@ -20,7 +20,7 @@ import {
 } from "@/components/console/list";
 import { buildProductBackupCaptureCmd, buildProductRestoreProbeCmd } from "./cli-commands";
 import { Button } from "@/components/ui/button";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/console/link";
 import {
   BookOpen,
   ChevronDown,
