@@ -224,7 +224,15 @@ export function BulkBar({
               </span>
               <CopyButton text={commands} label={`Copy the ${count} plan commands`} />
             </div>
-            <pre className="code signed-bytes">{REVIEW_AND_SIGN_STEPS}</pre>
+            <div
+              className="overflow-auto"
+              role="region"
+              aria-label="Review and sign steps"
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scroll regions must be keyboard reachable
+              tabIndex={0}
+            >
+              <pre className="code signed-bytes">{REVIEW_AND_SIGN_STEPS}</pre>
+            </div>
           </div>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="ghost" />}>Close</AlertDialogClose>

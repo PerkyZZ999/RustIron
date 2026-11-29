@@ -2297,6 +2297,8 @@
     flex-direction: column;
     gap: 28px;
     padding: 24px 28px;
+    /* Long paths such as /etc/rustiron-tls/<account>/live/ wrap on phones. */
+    overflow-wrap: anywhere;
   }
   .kb-section {
     display: flex;
