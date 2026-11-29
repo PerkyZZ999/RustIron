@@ -11,7 +11,7 @@ import { SearchX } from "lucide-react";
 
 import { type AppTab, APP_TABS } from "./app-tabs";
 import { Shell } from "./shell";
-import { EmptyState, Page } from "./ui";
+import { EmptyState, Page, PageSkeleton } from "./ui";
 
 // W707 (follow-up 32): each page module loads with its first route, so the
 // first load holds only the shell and the page it opens.
@@ -67,6 +67,9 @@ const StatesPage = lazyRouteComponent(loadSettingsPages, "StatesPage");
 const loadPlanWorkflow = () => import("./plan-workflow");
 const PlanNew = lazyRouteComponent(loadPlanWorkflow, "PlanNew");
 const PlanReview = lazyRouteComponent(loadPlanWorkflow, "PlanReview");
+const PlanSubmit = lazyRouteComponent(() => import("./plan-submit"), "PlanSubmit");
+const AgentDraftPage = lazyRouteComponent(() => import("./agent-drafts"), "AgentDraftPage");
+const ActivityPage = lazyRouteComponent(() => import("./activity-page"), "ActivityPage");
 
 const loadPlatformPages = () => import("./platform-pages");
 const AppDetailPage = lazyRouteComponent(loadPlatformPages, "AppDetailPage");
@@ -322,6 +325,27 @@ const planReviewRoute = createRoute({
   component: PlanReview,
 });
 
+const planSubmitRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/plans/submit",
+  component: PlanSubmit,
+});
+
+const activityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/activity",
+  component: ActivityPage,
+});
+
+const agentDraftRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/plans/drafts/$draftId",
+  component: function AgentDraftRoute() {
+    const { draftId } = agentDraftRoute.useParams();
+    return <AgentDraftPage draftId={draftId} />;
+  },
+});
+
 const planRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/plans/$planId",
@@ -438,6 +462,9 @@ const routeTree = rootRoute.addChildren([
   operationRoute,
   planNewRoute,
   planReviewRoute,
+  planSubmitRoute,
+  agentDraftRoute,
+  activityRoute,
   planRoute,
   recoveryRoute,
   recoverySchedulesRoute,
@@ -506,11 +533,20 @@ function NotFoundPage() {
   );
 }
 
+// Item 97: a page whose code is still loading after 150 ms shows its frame
+// (kept 300 ms so it does not flash) instead of a blank area.
+export const pendingPage = {
+  defaultPendingComponent: PageSkeleton,
+  defaultPendingMs: 150,
+  defaultPendingMinMs: 300,
+};
+
 const router = createRouter({
   routeTree,
   // W707: a page's module starts loading when a link to it is hovered or focused.
   defaultPreload: "intent",
   defaultViewTransition: { types: routeTransitionTypes },
+  ...pendingPage,
 });
 
 declare module "@tanstack/react-router" {

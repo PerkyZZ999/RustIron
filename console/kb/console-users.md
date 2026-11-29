@@ -38,6 +38,16 @@ sudo -u rustiron-coordinator env RUSTIRON_CONSOLE_AUTH_DB=/var/lib/rustiron-cons
   /usr/local/bin/bun run --cwd /opt/rustiron/console reset-second-factor owner@example.com
 ```
 
+## Activity {#activity}
+
+The Activity page, under Safety, shows who did what on this server, newest first. Admins and Operators see all of it. Viewers see the changes only, because sign-ins carry email and network addresses. The Console keeps its sign-in log for 90 days. Download CSV saves the rows you see. Each change shows when the server admitted it; one recorded before v0.4 shows when its backup started or when its signed approval opened.
+
+It lists:
+
+- each change, who sent it, and the key that signed it, as the server checked it;
+- each sign-in step (password and code), failed attempts with the address they came from, and user changes such as a new role;
+- when an AI agent session started and from which account, and the drafts agents proposed. A start that sudo refuses is not recorded, because sudo does not log it.
+
 ## Settings {#settings}
 
 Settings holds your own Console preferences, such as the theme and the default chart range; they are stored in your browser. It also shows, read-only, the server's profile and the keys that are allowed to approve changes. Server security settings are never changed from here.

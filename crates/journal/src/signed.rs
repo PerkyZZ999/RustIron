@@ -13,7 +13,7 @@
 //! signature, keys and secrets are never stored here.
 
 use rusqlite::{Transaction, params};
-use rustiron_contracts::{CanonicalObject, Id, approval::Sha256Digest};
+use rustiron_contracts::{CanonicalObject, Id, Timestamp, approval::Sha256Digest};
 use sha2::{Digest, Sha256};
 
 use crate::{FixtureJournal, JournalError, storage};
@@ -124,6 +124,7 @@ pub(crate) fn insert(
     transaction: &Transaction<'_>,
     operation_id: &Id,
     checked: Option<&Checked>,
+    now: Timestamp,
 ) -> Result<(), JournalError> {
     let Some(checked) = checked else {
         return Ok(());
@@ -150,13 +151,20 @@ pub(crate) fn insert(
             params![
                 operation_id.as_str(),
                 checked.plan_sha256,
-                signed.plan.len() as i64,
+                signed.plan.len(),
                 checked.grant_sha256,
-                signed.grant.len() as i64,
+                signed.grant.len(),
                 signed.issuer.as_str(),
                 signed.signer_policy_epoch.as_str(),
                 VERIFICATION,
             ],
+        )
+        .map_err(storage::unavailable)?;
+    // W836: when it was admitted, by the journal's checked clock.
+    transaction
+        .execute(
+            "INSERT INTO admission_times VALUES(?1,?2)",
+            params![operation_id.as_str(), now.get()],
         )
         .map_err(storage::unavailable)?;
     Ok(())

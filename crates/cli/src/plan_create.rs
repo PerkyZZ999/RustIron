@@ -1220,6 +1220,220 @@ fn diagnostic(line: String) {
     }
 }
 
+/// W821 (v0.4 item 90): limitations default for the plan types below.
+fn limitations_or(given: Vec<String>, default: &str) -> Vec<String> {
+    if given.is_empty() {
+        vec![default.to_owned()]
+    } else {
+        given
+    }
+}
+
+/// Build an offline `site_quota` plan (D-088).
+#[derive(clap::Args)]
+pub(crate) struct SiteQuotaArgs {
+    #[command(flatten)]
+    common: AppCommon,
+    #[arg(long)]
+    block_hard_kib: u64,
+    #[arg(long)]
+    inode_hard: u64,
+}
+
+pub(crate) fn site_quota(request: SiteQuotaArgs) -> ExitCode {
+    let draft = request.common.header.draft(1, serde_json::json!({
+        "verb": "site_quota",
+        "site_id": request.common.site_id,
+        "quota_limits": {"block_hard_kib": request.block_hard_kib, "inode_hard": request.inode_hard},
+        "expected_effects": {"sets_quota": true, "changes_files": false,
+                             "traffic_activation": false, "network_access": false},
+        "risk_class": "lab_only",
+        "valid_from": request.common.valid_from,
+        "expires_at": request.common.expires_at,
+        "limitations": limitations_or(request.common.limitation, "operator-requested quota change"),
+    }));
+    emit_canonical(&draft)
+}
+
+/// Build an offline `certificate_issue` plan (P02).
+#[derive(clap::Args)]
+pub(crate) struct CertificateIssueArgs {
+    #[command(flatten)]
+    common: AppCommon,
+    #[arg(long)]
+    hostname: String,
+}
+
+pub(crate) fn certificate_issue(request: CertificateIssueArgs) -> ExitCode {
+    let draft = request.common.header.draft(1, serde_json::json!({
+        "verb": "certificate_issue",
+        "site_id": request.common.site_id,
+        "hostname": request.hostname,
+        "expected_effects": {"creates_challenge_webroot": true, "contacts_enrolled_ca": true,
+                             "installs_certificate": true, "traffic_activation": false,
+                             "dns_change": false},
+        "risk_class": "lab_only",
+        "valid_from": request.common.valid_from,
+        "expires_at": request.common.expires_at,
+        "limitations": limitations_or(request.common.limitation, "operator-requested certificate issue"),
+    }));
+    emit_canonical(&draft)
+}
+
+/// Build an offline `site_update` plan (D-084 plugins and themes, D-086 core).
+#[derive(clap::Args)]
+pub(crate) struct SiteUpdateArgs {
+    #[command(flatten)]
+    common: AppCommon,
+    #[arg(long)]
+    recipe_digest: String,
+    /// The verified capture taken before the update (its database is the rollback).
+    #[arg(long)]
+    capture_operation_id: String,
+    /// One `KIND:SLUG:FROM:TO` per component (KIND is `core`, `plugin`, or `theme`).
+    #[arg(long, required = true)]
+    component: Vec<String>,
+}
+
+pub(crate) fn site_update(request: SiteUpdateArgs) -> ExitCode {
+    let mut components = Vec::new();
+    for spec in &request.component {
+        let [kind, slug, from, to] = spec.split(':').collect::<Vec<_>>()[..] else {
+            return fail(ErrorCode::InvalidRequest.exit_code(), "INVALID_COMPONENT");
+        };
+        components.push(serde_json::json!(
+            {"kind": kind, "slug": slug, "from_version": from, "to_version": to}));
+    }
+    let draft = request.common.header.draft(1, serde_json::json!({
+        "verb": "site_update",
+        "site_id": request.common.site_id,
+        "recipe_digest": request.recipe_digest,
+        "capture_operation_id": request.capture_operation_id,
+        "components": components,
+        "expected_effects": {"changes_site_code": true, "restores_site_database_on_failure": true,
+                             "deletes_backups": false, "traffic_activation": false,
+                             "network_access": false},
+        "risk_class": "lab_only",
+        "valid_from": request.common.valid_from,
+        "expires_at": request.common.expires_at,
+        "limitations": limitations_or(request.common.limitation, "operator-requested WordPress update"),
+    }));
+    emit_canonical(&draft)
+}
+
+/// The recorded capture a restore or clone reads (shared fields).
+#[derive(clap::Args)]
+pub(crate) struct CaptureSource {
+    #[arg(long)]
+    capture_operation_id: String,
+    #[arg(long)]
+    snapshot_id: String,
+    #[arg(long)]
+    manifest_sha256: String,
+    #[arg(long)]
+    destination_id: String,
+    #[arg(long)]
+    destination_policy_digest: String,
+    #[arg(long)]
+    repository_id: String,
+}
+
+impl CaptureSource {
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "capture_operation_id": self.capture_operation_id,
+            "snapshot_id": self.snapshot_id,
+            "manifest_sha256": self.manifest_sha256,
+            "destination_id": self.destination_id,
+            "destination_policy_digest": self.destination_policy_digest,
+            "repository_id": self.repository_id,
+        })
+    }
+}
+
+/// Build an offline `site_restore` plan (CP03).
+#[derive(clap::Args)]
+pub(crate) struct SiteRestoreArgs {
+    #[command(flatten)]
+    common: AppCommon,
+    #[arg(long)]
+    hostname: String,
+    /// `database` or `files_and_database`.
+    #[arg(long)]
+    scope: String,
+    #[command(flatten)]
+    source: CaptureSource,
+    /// The capture taken just before the restore, kept as the way back.
+    #[arg(long)]
+    safety_capture_operation_id: String,
+}
+
+pub(crate) fn site_restore(request: SiteRestoreArgs) -> ExitCode {
+    let draft = request.common.header.draft(
+        1,
+        serde_json::json!({
+            "verb": "site_restore",
+            "site_id": request.common.site_id,
+            "hostname": request.hostname,
+            "scope": request.scope,
+            "source": request.source.json(),
+            "safety_capture_operation_id": request.safety_capture_operation_id,
+            "expected_effects": {"fetches_snapshot": true, "replaces_database": true,
+                                 "replaces_files": request.scope == "files_and_database",
+                                 "deletes_backups": false, "traffic_activation": false},
+            "risk_class": "lab_only",
+            "valid_from": request.common.valid_from,
+            "expires_at": request.common.expires_at,
+            "limitations": limitations_or(request.common.limitation, "operator-requested restore"),
+        }),
+    );
+    emit_canonical(&draft)
+}
+
+/// Build an offline `site_clone` plan (CP02): a staging copy from a capture.
+#[derive(clap::Args)]
+pub(crate) struct SiteCloneArgs {
+    #[command(flatten)]
+    header: PlanHeader,
+    #[arg(long)]
+    source_site_id: String,
+    #[arg(long)]
+    source_hostname: String,
+    #[command(flatten)]
+    source: CaptureSource,
+    #[arg(long)]
+    target_site_id: String,
+    #[arg(long)]
+    target_hostname: String,
+    #[arg(long)]
+    valid_from: u64,
+    #[arg(long)]
+    expires_at: u64,
+    #[arg(long)]
+    limitation: Vec<String>,
+}
+
+pub(crate) fn site_clone(request: SiteCloneArgs) -> ExitCode {
+    let mut source = request.source.json();
+    source["site_id"] = request.source_site_id.into();
+    source["hostname"] = request.source_hostname.into();
+    let draft = request.header.draft(
+        1,
+        serde_json::json!({
+            "verb": "site_clone",
+            "source": source,
+            "target": {"site_id": request.target_site_id, "hostname": request.target_hostname},
+            "expected_effects": {"fetches_snapshot": true, "creates_staging_site": true,
+                                 "modifies_source": false, "traffic_activation": false},
+            "risk_class": "lab_only",
+            "valid_from": request.valid_from,
+            "expires_at": request.expires_at,
+            "limitations": limitations_or(request.limitation, "operator-requested staging clone"),
+        }),
+    );
+    emit_canonical(&draft)
+}
+
 fn emit_canonical(draft: &serde_json::Value) -> ExitCode {
     let Ok(prepared) = PreparedPlan::decode(draft.to_string().as_bytes()) else {
         return fail(ErrorCode::InvalidRequest.exit_code(), "INVALID_PLAN");
@@ -1433,6 +1647,31 @@ pub(crate) enum CreateCommand {
         #[command(flatten)]
         app: AppLifecycleArgs,
     },
+    /// D-088: prepare a signed quota change for one site.
+    SiteQuota {
+        #[command(flatten)]
+        quota: SiteQuotaArgs,
+    },
+    /// P02: prepare a signed certificate issue or renewal for one site's host name.
+    CertificateIssue {
+        #[command(flatten)]
+        certificate: CertificateIssueArgs,
+    },
+    /// D-084/D-086: prepare a signed WordPress core, plugin, or theme update.
+    SiteUpdate {
+        #[command(flatten)]
+        update: Box<SiteUpdateArgs>,
+    },
+    /// CP03: prepare a signed restore of one site from a recorded capture.
+    SiteRestore {
+        #[command(flatten)]
+        restore: Box<SiteRestoreArgs>,
+    },
+    /// CP02: prepare a signed staging clone of one site from a recorded capture.
+    SiteClone {
+        #[command(flatten)]
+        clone: Box<SiteCloneArgs>,
+    },
     /// D-100: prepare a signed per-site MariaDB credential rotation plan (zero secrets in plan).
     SiteCredentialRotate {
         #[command(flatten)]
@@ -1592,6 +1831,11 @@ pub(crate) fn run(command: CreateCommand) -> ExitCode {
         CreateCommand::AppProvision { app } => app_provision(*app),
         CreateCommand::AppDeploy { app } => app_deploy(*app),
         CreateCommand::AppLifecycle { app } => app_lifecycle(app),
+        CreateCommand::SiteQuota { quota } => site_quota(quota),
+        CreateCommand::CertificateIssue { certificate } => certificate_issue(certificate),
+        CreateCommand::SiteUpdate { update } => site_update(*update),
+        CreateCommand::SiteRestore { restore } => site_restore(*restore),
+        CreateCommand::SiteClone { clone } => site_clone(*clone),
         CreateCommand::SiteCredentialRotate { rotate } => site_credential_rotate(rotate),
     }
 }

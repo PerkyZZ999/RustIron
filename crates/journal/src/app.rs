@@ -800,8 +800,8 @@ impl FixtureJournal {
                     generation.operation_id.as_str(),
                     generation.ingress_mode.as_str(),
                     generation.config_sha256.as_str(),
-                    generation.site_count as i64,
-                    generation.created_at.get() as i64,
+                    generation.site_count,
+                    generation.created_at.get(),
                 ],
             )
             .map_err(storage::unavailable)?;
@@ -872,8 +872,8 @@ impl FixtureJournal {
                     params![
                         generation.operation_id.as_str(),
                         generation.ingress_mode.as_str(),
-                        generation.site_count as i64,
-                        generation.created_at.get() as i64,
+                        generation.site_count,
+                        generation.created_at.get(),
                         generation.generation_id.as_str(),
                     ],
                 )
@@ -887,8 +887,8 @@ impl FixtureJournal {
                         generation.operation_id.as_str(),
                         generation.ingress_mode.as_str(),
                         generation.config_sha256.as_str(),
-                        generation.site_count as i64,
-                        generation.created_at.get() as i64,
+                        generation.site_count,
+                        generation.created_at.get(),
                     ],
                 )
                 .map_err(storage::unavailable)?;
@@ -1062,8 +1062,8 @@ impl FixtureJournal {
                     intent.runtime.as_str(),
                     intent.artifact_sha256.as_str(),
                     intent.manifest_sha256.as_str(),
-                    intent.file_count as i64,
-                    intent.total_bytes as i64,
+                    intent.file_count,
+                    intent.total_bytes,
                     intent.migration_entrypoint.as_deref(),
                     intent.capture_operation_id.as_ref().map(Id::as_str),
                     intent.health_path,
@@ -1072,11 +1072,11 @@ impl FixtureJournal {
                     intent.nonce.as_str(),
                     intent.plan_digest.as_str(),
                     intent.grant_digest.as_str(),
-                    intent.expires_at.get() as i64,
+                    intent.expires_at.get(),
                 ],
             )
             .map_err(storage::unavailable)?;
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         let recorded =
             load_release(&transaction, &intent.operation_id)?.ok_or(JournalError::Unavailable)?;
@@ -1268,11 +1268,11 @@ impl FixtureJournal {
                     intent.nonce.as_str(),
                     intent.plan_digest.as_str(),
                     intent.grant_digest.as_str(),
-                    intent.expires_at.get() as i64,
+                    intent.expires_at.get(),
                 ],
             )
             .map_err(storage::unavailable)?;
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         let recorded =
             load_lifecycle(&transaction, &intent.operation_id)?.ok_or(JournalError::Unavailable)?;
@@ -1359,9 +1359,9 @@ pub(crate) fn insert(
             facts.worker_entrypoint.as_deref(),
             facts.health_path,
             env_keys,
-            facts.memory_max_mib as i64,
-            facts.tasks_max as i64,
-            facts.quota_mib as i64,
+            facts.memory_max_mib,
+            facts.tasks_max,
+            facts.quota_mib,
         ],
     )
     .map_err(storage::unavailable)?;

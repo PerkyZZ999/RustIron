@@ -1,6 +1,6 @@
 // W714 (pass 33, fix 7): Operations list, operation detail, and plan detail pages. Split from `pages.tsx`.
 import { PlanFacts } from "@/components/console/plan-parts";
-import { AnswerLine, QuietDetails, SimpleHeader } from "@/components/console/simple";
+import { AnswerLine, QuietDetails, SimpleHeader, type Tone } from "@/components/console/simple";
 import {
   FilterChips,
   ListArea,
@@ -27,6 +27,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Fragment, useState } from "react";
+import { AgentDraftsPanel, useAgentDrafts } from "./agent-drafts";
 import { useData } from "./data";
 import type { OperationRow } from "./fixture";
 import { LiveOperationEvidenceBar } from "./live-coordinator";
@@ -49,18 +50,39 @@ function operationCounts(rows: { outcome: string }[]) {
 }
 
 /** W790 (v0.3 item 60): "What has changed recently?" without calling pending work done. */
-function OperationsAnswer({ data }: { data: ReturnType<typeof useData> }) {
+/** W829 (item 99): waiting agent drafts need the owner, so the answer says so. */
+function draftsSentence(drafts: number): string {
+  if (drafts === 0) return "";
+  const what = drafts === 1 ? "draft from an AI agent waits" : "drafts from AI agents wait";
+  return ` ${drafts} ${what} for your signature.`;
+}
+
+function answerTone(bad: boolean, parts: number, drafts: number): Tone {
+  if (bad) return "err";
+  if (parts > 0) return "unknown";
+  return drafts > 0 ? "warn" : "ok";
+}
+
+function OperationsAnswer({ data, drafts }: { data: ReturnType<typeof useData>; drafts: number }) {
   if (data.source.kind === "loading") {
     return <AnswerLine tone="unknown">Checking this server…</AnswerLine>;
   }
+  const waiting = draftsSentence(drafts);
   const rows = data.operations;
-  if (rows.length === 0) return <AnswerLine tone="unknown">No changes recorded yet.</AnswerLine>;
+  if (rows.length === 0) {
+    return (
+      <AnswerLine tone={drafts > 0 ? "warn" : "unknown"}>
+        {waiting.trim() || "No changes recorded yet."}
+      </AnswerLine>
+    );
+  }
   const { attention, failed, parts } = operationCounts(rows);
   const total = `${rows.length} recorded ${rows.length === 1 ? "change" : "changes"}`;
-  if (parts.length === 0) return <AnswerLine tone="ok">{total}, none waiting on you.</AnswerLine>;
+  const base = parts.length > 0 ? `${total}: ${parts.join(", ")}.` : `${total}.`;
+  const tone = answerTone(attention > 0 || failed > 0, parts.length, drafts);
   return (
-    <AnswerLine tone={attention > 0 || failed > 0 ? "err" : "unknown"}>
-      {total}: {parts.join(", ")}.
+    <AnswerLine tone={tone}>
+      {tone === "ok" ? `${total}, none waiting on you.` : `${base}${waiting}`}
     </AnswerLine>
   );
 }
@@ -179,15 +201,20 @@ function OperationsList({ rows }: { rows: OperationRow[] }) {
 
 export function OperationsPage() {
   const data = useData();
+  const { drafts, now } = useAgentDrafts();
   return (
     <Page live>
       <div className="page-head">
-        <SimpleHeader title="Operations" answer={<OperationsAnswer data={data} />} />
+        <SimpleHeader
+          title="Operations"
+          answer={<OperationsAnswer data={data} drafts={drafts.length} />}
+        />
         <Link className="btn primary sm" to="/plans/new">
           <Glyph icon={Plus} />
           New plan
         </Link>
       </div>
+      <AgentDraftsPanel drafts={drafts} now={now} />
       <OperationsList rows={data.operations} />
     </Page>
   );

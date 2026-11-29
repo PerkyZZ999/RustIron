@@ -29,6 +29,7 @@ import { useState } from "react";
 import {
   buildConfigActivateCmd,
   buildManualVerbPlanNote,
+  buildSiteUpdateCmd,
   buildSiteCredentialRotateCmd,
   buildSiteEjectCmd,
   type CredentialRotateTarget,
@@ -39,7 +40,7 @@ import { isRealHost, useData } from "./data";
 import { type AppRecord, fixtureApps, liveApps } from "./platform-data";
 import { InspectorPanel, useDrawerSelection } from "./inspector";
 import { CopyButton, Crumbs, EmptyState, Glyph, Page } from "./ui";
-import { SeparateCustodyApplyPanel } from "./write-panel";
+import { SubmitSignedFilesPanel } from "./write-panel";
 
 type DatabaseEngineLabel = "MariaDB" | "PostgreSQL 18" | "SQLite";
 
@@ -253,7 +254,7 @@ function DatabaseActionDrawer({
             <Glyph icon={ChevronDown} className="chev" />
           </summary>
           <div className="d-body">
-            <SeparateCustodyApplyPanel />
+            <SubmitSignedFilesPanel />
           </div>
         </details>
       ) : null}
@@ -504,11 +505,7 @@ const siteOpCmdMap: Record<SiteOpKind, (p: SiteOpParams) => string> = {
       note: `Requested PHP workers ${p.workers}, cache ${p.cache}`,
     }),
   update: (p) =>
-    buildManualVerbPlanNote({
-      verb: "site_update",
-      runbook: "Runbook 35",
-      summary: `WordPress ${p.updateScope} update for ${p.siteId} (${p.domain})`,
-    }),
+    `# WordPress ${p.updateScope} update for ${p.domain}: one --component KIND:SLUG:FROM:TO per item\n${buildSiteUpdateCmd({ siteId: p.siteId })}`,
   quota: (p) =>
     buildManualVerbPlanNote({
       verb: "site_quota",
@@ -730,7 +727,7 @@ export function SiteActionsConsole({ siteId, domain }: { siteId: string; domain:
           <Glyph icon={ChevronDown} className="chev" />
         </summary>
         <div className="d-body">
-          <SeparateCustodyApplyPanel />
+          <SubmitSignedFilesPanel />
         </div>
       </details>
     </section>

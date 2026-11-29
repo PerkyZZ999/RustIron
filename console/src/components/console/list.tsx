@@ -118,7 +118,7 @@ function ListPager({ paged, noun }: { paged: Paged; noun: string }) {
 }
 
 /** The search box above a list, with a clear button. */
-function ListSearch({
+export function ListSearch({
   label,
   value,
   onChange,

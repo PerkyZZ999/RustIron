@@ -52,14 +52,16 @@ impl McpFixture {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        {
-            let mut stdin = child.stdin.take().unwrap();
-            for line in lines {
-                stdin.write_all(line.as_bytes()).unwrap();
-                stdin.write_all(b"\n").unwrap();
-            }
-        }
+        // Write the requests from another thread: with both pipes past their
+        // buffer, writing all input before reading any output deadlocks (W826).
+        let mut stdin = child.stdin.take().unwrap();
+        let input: Vec<u8> = lines
+            .iter()
+            .flat_map(|line| [line.as_bytes(), b"\n"].concat())
+            .collect();
+        let writer = std::thread::spawn(move || stdin.write_all(&input));
         let output = child.wait_with_output().unwrap();
+        writer.join().unwrap().unwrap();
         assert!(
             output.status.success(),
             "rustiron-mcp exited {:?}, stderr={}",
@@ -121,7 +123,7 @@ fn handshake_tools_list_and_no_mutating_methods() {
     assert_eq!(replies[2]["id"], 3);
 
     let tools = replies[2]["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 13);
+    assert_eq!(tools.len(), 14);
     let mut names = Vec::new();
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
@@ -591,4 +593,101 @@ echo '{"schema":"x","observed_at":5,"summary":"warn","repairs":"none","findings"
         call(&fixture.dir.join("missing"))["error"]["code"],
         "DIAGNOSE_NOT_AVAILABLE"
     );
+}
+
+/// W837 (v0.4 item 98, D-110): `rustiron_service_logs` runs the fixed sudo
+/// line for one listed service, redacts and bounds each message, and fails
+/// closed on an unknown service, a refused sudo, or unreadable output.
+#[test]
+fn service_logs_run_one_fixed_line_redacted_and_fail_closed() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = McpFixture::new();
+    let program = |name: &str, body: &str| {
+        let path = fixture.dir.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    };
+    let long = "x".repeat(700);
+    let good = program(
+        "sudo",
+        &format!(
+            r#"[ "$*" = "-n -g systemd-journal /usr/bin/journalctl -u rustiron-caddy.service -r -n 100 -o json --output-fields=PRIORITY,MESSAGE --no-pager -q" ] && [ -z "$HOME" ] || exit 9
+echo '{{"__REALTIME_TIMESTAMP":"1800000000123456","PRIORITY":"3","MESSAGE":"acme failed: token=abc123 for cp02.lab.test\u202e"}}'
+echo '{{"__REALTIME_TIMESTAMP":"1799999999000000","PRIORITY":"6","MESSAGE":[104,105]}}'
+echo '{{"__REALTIME_TIMESTAMP":"1799999998000000","PRIORITY":"6","MESSAGE":"{long}"}}'"#
+        ),
+    );
+    let refused = program("refused", "exit 1");
+    let garbage = program("garbage", "echo not-json");
+    let call = |path: &Path, arguments: Value| -> Value {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rustiron-mcp"))
+            .arg("--logs-program")
+            .arg(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"rustiron_service_logs","arguments":arguments}});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(format!("{request}\n").as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        let line = String::from_utf8(output.stdout).unwrap();
+        serde_json::from_str::<Value>(line.lines().next().unwrap()).unwrap()
+    };
+    let result = |reply: Value| reply["result"]["structuredContent"]["result"].clone();
+    let logs = result(call(&good, json!({"service": "caddy"})));
+    assert_eq!(logs["unit"], "rustiron-caddy.service");
+    assert_eq!(logs["order"], "newest first");
+    let entries = logs["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0]["at"], 1_800_000_000);
+    assert_eq!(entries[0]["priority"], "error");
+    assert_eq!(
+        entries[0]["message"],
+        "acme failed: token=[REDACTED] for cp02.lab.test\\u{202e}"
+    );
+    assert_eq!(entries[1]["message"], "hi");
+    assert_eq!(entries[2]["message"].as_str().unwrap().len(), 600);
+    assert_eq!(logs["redacted_entries"], 1);
+    assert_eq!(
+        result(call(&good, json!({"service": "caddy", "lines": 1})))["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let code = |reply: Value| result(reply)["error"]["code"].clone();
+    assert_eq!(
+        code(call(&good, json!({"service": "mariadb"}))),
+        "UNKNOWN_SERVICE"
+    );
+    assert_eq!(
+        code(call(&good, json!({"service": "caddy", "lines": 0}))),
+        "INVALID_LINES"
+    );
+    assert_eq!(
+        code(call(&refused, json!({"service": "caddy"}))),
+        "LOGS_NOT_AVAILABLE"
+    );
+    assert_eq!(
+        code(call(&garbage, json!({"service": "caddy"}))),
+        "LOGS_NOT_AVAILABLE"
+    );
+    assert_eq!(
+        code(call(
+            &fixture.dir.join("missing"),
+            json!({"service": "caddy"})
+        )),
+        "LOGS_NOT_AVAILABLE"
+    );
+    // A unit name is not an argument: only the listed keys exist.
+    let reply = call(&good, json!({"service": "caddy", "unit": "sshd.service"}));
+    assert_eq!(reply["error"]["message"], "INVALID_TOOL_ARGUMENTS");
 }

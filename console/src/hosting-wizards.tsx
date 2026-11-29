@@ -36,7 +36,7 @@ import {
 } from "./cli-commands";
 import { useData } from "./data";
 import { CopyButton, Crumbs, Glyph, Page, TableScroll } from "./ui";
-import { SeparateCustodyApplyPanel } from "./write-panel";
+import { SubmitSignedFilesPanel } from "./write-panel";
 
 type WebsiteKind = "wordpress" | "emdash" | "app" | "proxy";
 
@@ -101,7 +101,7 @@ function SignedApplyDisclosure({ title }: { title: string }) {
         <Glyph icon={ChevronDown} className="chev" />
       </summary>
       <div className="d-body">
-        <SeparateCustodyApplyPanel />
+        <SubmitSignedFilesPanel />
       </div>
     </details>
   );

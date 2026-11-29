@@ -9,8 +9,10 @@
 //! `s3:GetObjectRetention`, which the per-site policy does not grant.
 use sha2::{Digest, Sha256};
 
-/// The shortest default retention a capture accepts (D-010: 30 days).
-pub(crate) const MIN_DAYS: u64 = 30;
+/// The shortest default retention a capture accepts: the enrolled destination's floor
+/// (W817: one value with the contract, 7 days since the D-079 revision of 2026-11-28;
+/// 30 stays the recommended default).
+pub(crate) const MIN_DAYS: u64 = rustiron_contracts::approval::MIN_RETENTION_DAYS as u64;
 const REGION: &str = "us-east-1";
 
 fn plain(text: &str) -> bool {
@@ -233,9 +235,10 @@ mod tests {
 
     #[test]
     fn the_runner_accepts_only_a_pass_line_at_the_minimum() {
+        assert!(verified(&format!("{}\n", pass_line(MIN_DAYS))));
         assert!(verified(&format!("{}\n", pass_line(30))));
         assert!(verified(&format!("{}\n", pass_line(365))));
-        assert!(!verified(&format!("{}\n", pass_line(29))));
+        assert!(!verified(&format!("{}\n", pass_line(MIN_DAYS - 1))));
         assert!(!verified(""));
         assert!(!verified("{\"lock\":\"GOVERNANCE\",\"days\":30}\n"));
         assert!(!verified(&format!("{0}\n{0}\n", pass_line(30))));

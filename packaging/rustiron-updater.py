@@ -37,6 +37,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -105,6 +106,68 @@ def fetch_https_bounded(url: str, max_bytes: int, timeout: int = 60) -> bytes:
         raise UpdaterError(f"failed to fetch {url}: {error}") from None
 
 
+JOURNAL = Path("var/lib/rustiron/executor/fixture-journal.sqlite")
+
+
+CONSOLE_UNIT = Path("etc/systemd/system/rustiron-console.service")
+OLD_CONSOLE_START = "ExecStart=/usr/local/bin/bun run src/server.ts"
+NEW_CONSOLE_START = "ExecStart=/usr/local/bin/bun src/server.ts"
+
+
+def fix_console_unit(root: Path = Path("/")) -> bool:
+    """W814 (item 74): replace the one old ExecStart line, nothing else.
+
+    `bun run src/server.ts` makes the server create /tmp/bun-node-* links that
+    systemd is not allowed to delete from the unit's PrivateTmp on a host
+    without Node.js (2 AVC per restart, W804). Returns True when it changed.
+    """
+    path = root / CONSOLE_UNIT
+    if not path.is_file() or path.is_symlink():
+        return False
+    text = path.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    if OLD_CONSOLE_START not in lines:
+        return False
+    fixed = "\n".join(NEW_CONSOLE_START if line == OLD_CONSOLE_START else line for line in lines)
+    mode = stat.S_IMODE(path.stat().st_mode)
+    bundler.write_atomic(path, fixed.encode("utf-8"), mode)
+    return True
+
+
+def copy_journal(source: Path, out: Path) -> None:
+    """W814: a consistent copy through SQLite's backup API (includes the WAL), mode 0400."""
+    src = sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True, timeout=30)
+    try:
+        dst = sqlite3.connect(out)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    os.chmod(out, 0o400)
+
+
+def read_journal_schema(target: Path = Path("/")) -> int | None:
+    """W814 (item 72): the journal's own schema version, read only.
+
+    A host installed before v0.3 has no release-version.json, so without this
+    the updater could not see that a release raises the schema (W804 lab: v32).
+    """
+    path = target / JOURNAL
+    if not path.is_file() or path.is_symlink():
+        return None
+    try:
+        con = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=5)
+        try:
+            version = con.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+    return version if isinstance(version, int) and version > 0 else None
+
+
 def read_installed_status(target: Path = Path("/")) -> dict:
     """Read-only summary of installed RustIron payload, version record, and rollback points."""
     record_path = target / product_updater.RECORD
@@ -147,7 +210,8 @@ def read_installed_status(target: Path = Path("/")) -> dict:
         "version": version_doc.get("version") if version_doc else None,
         "git_commit": version_doc.get("git_commit") if version_doc else None,
         "channel": version_doc.get("channel") if version_doc else None,
-        "journal_schema_version": version_doc.get("journal_schema_version") if version_doc else None,
+        "journal_schema_version": read_journal_schema(target)
+        or (version_doc.get("journal_schema_version") if version_doc else None),
         "updated_at": version_doc.get("updated_at") if version_doc else None,
         "payload_files": len(install_record.get("payload", {})) if install_record else 0,
         "release_signature": install_record.get("release_signature") if install_record else None,
@@ -490,7 +554,20 @@ def _execute_plan_or_apply(args, do_apply: bool) -> dict:
             ]
             if do_apply:
                 upd_cmd.append("--apply")
-            upd_proc = run_cmd(upd_cmd, capture=True)
+            migrate_now = do_apply and migration_needed and args.migrate_journal and args.root == Path("/")
+            if migrate_now:
+                # W814 (item 73): the new executor cannot start on the old journal.
+                upd_cmd.append("--leave-stopped")
+            try:
+                upd_proc = run_cmd(upd_cmd, capture=True)
+            except UpdaterError as error:
+                if not do_apply:
+                    raise
+                raise UpdaterError(
+                    f"{error}\nPARTIAL: the product step did not finish, so the Console and the journal "
+                    "were not updated. Fix the cause shown above, then run the same apply again: "
+                    "files already replaced are skipped and the rest is finished."
+                ) from None
             print(upd_proc.stdout, end="")
 
             update_folder = None
@@ -523,6 +600,11 @@ def _execute_plan_or_apply(args, do_apply: bool) -> dict:
                         run_cmd(["/usr/local/bin/bun", "install", "--frozen-lockfile", "--cwd", str(args.console_dir)])
                     if shutil.which("/usr/local/bin/bun") and (args.console_dir / "scripts/build.ts").is_file():
                         run_cmd(["/usr/local/bin/bun", "run", "--cwd", str(args.console_dir), "build"])
+                    if fix_console_unit(args.root):
+                        print(f"CHANGED /{CONSOLE_UNIT}: {NEW_CONSOLE_START}", flush=True)
+                        if args.root == Path("/"):
+                            run_cmd(["/usr/sbin/restorecon", f"/{CONSOLE_UNIT}"])
+                            run_cmd(["/usr/bin/systemctl", "daemon-reload"])
                     if args.root == Path("/"):
                         run_cmd(["/usr/bin/systemctl", "restart", "rustiron-console.service"])
                 else:
@@ -532,20 +614,21 @@ def _execute_plan_or_apply(args, do_apply: bool) -> dict:
                         "console_archive_sha256": meta["console_archive_sha256"],
                     }
 
-            if do_apply and migration_needed and args.migrate_journal and args.root == Path("/"):
-                run_cmd(["/usr/bin/systemctl", "stop", "rustiron-coordinator", "rustiron-executor", "rustiron-admin-helper"])
-                jpath = Path("/var/lib/rustiron/executor/fixture-journal.sqlite")
+            if migrate_now:
+                units = ["rustiron-coordinator", "rustiron-executor", "rustiron-admin-helper"]
+                run_cmd(["/usr/bin/systemctl", "stop", *units])
+                jpath = Path("/") / JOURNAL
                 if update_folder and jpath.is_file() and not jpath.is_symlink():
-                    fd = os.open(jpath, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-                    with os.fdopen(fd, "rb") as src_fh:
-                        bundler.write_atomic(
-                            Path(update_folder) / "fixture-journal.before-migrate.sqlite",
-                            src_fh.read(),
-                            0o400,
-                        )
+                    copy_journal(jpath, Path(update_folder) / "fixture-journal.before-migrate.sqlite")
                 run_cmd(["/usr/libexec/rustiron/rustiron-executor", "migrate"])
                 run_cmd(["/usr/sbin/restorecon", "-R", "/var/lib/rustiron"])
-                run_cmd(["/usr/bin/systemctl", "start", "rustiron-admin-helper", "rustiron-executor", "rustiron-coordinator"])
+                try:
+                    product_updater.start_units(units)
+                except ValueError as error:
+                    raise UpdaterError(
+                        f"{error} after the journal migration. The journal before the migration is "
+                        f"in {update_folder}/fixture-journal.before-migrate.sqlite (Runbook 16)."
+                    ) from None
 
             if do_apply:
                 record_installed_version(args.root, meta, info["bundle_sha256"], update_folder)

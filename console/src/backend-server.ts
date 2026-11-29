@@ -8,6 +8,7 @@ import {
   type CoordinatorErrorCode,
   type CoordinatorResult,
   coordinatorDoctor,
+  coordinatorDraftList,
   coordinatorEvidenceExport,
   coordinatorOperationStatus,
   coordinatorSiteInspect,
@@ -476,6 +477,9 @@ export function createReadOnlyBackendHandlers(config: BackendConfig) {
     }),
     coordinatorDoctor: guard(config, async () =>
       mapCoordinatorResult(await coordinatorDoctor(config.coordinatorSocket)),
+    ),
+    coordinatorDrafts: guard(config, async () =>
+      mapCoordinatorResult(await coordinatorDraftList(config.coordinatorSocket)),
     ),
     coordinatorSites: guard(config, async (request) => {
       const url = new URL(request.url);

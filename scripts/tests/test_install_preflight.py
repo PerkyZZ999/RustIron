@@ -3,6 +3,9 @@
 import hashlib
 import importlib.util
 import os
+import re
+import subprocess
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
@@ -24,11 +27,29 @@ ASSEMBLE_SPEC.loader.exec_module(assembler)
 class InstallerPreflightTests(unittest.TestCase):
     def test_the_sudoers_rule_allows_only_rustiron_mcp_for_the_agents_group(self):
         # W777: one rule, for the group, with the exact argument list and no wildcard.
+        # W837 (D-110): one more, for the coordinator user's journal reads of six units.
         packaging = SCRIPT.parent
-        rules = [line for line in (packaging / "sudoers.d/rustiron-mcp").read_text().splitlines()
-                 if line and not line.startswith("#")]
-        self.assertEqual(rules, ["%rustiron-agents ALL=(rustiron-coordinator) NOPASSWD: "
-                                 "/usr/libexec/rustiron/rustiron-mcp --socket /run/rustiron-coordinator/control.sock"])
+        text = (packaging / "sudoers.d/rustiron-mcp").read_text().replace("\\\n", "")
+        rules = [line for line in text.splitlines() if line and not line.startswith("#")]
+        self.assertEqual(rules[0], "%rustiron-agents ALL=(rustiron-coordinator) NOPASSWD: "
+                                   "/usr/libexec/rustiron/rustiron-mcp --socket /run/rustiron-coordinator/control.sock")
+        self.assertEqual(rules[2], "rustiron-coordinator ALL=(:systemd-journal) NOPASSWD: RUSTIRON_SERVICE_LOGS")
+        alias, commands = rules[1].split(" = ", 1)
+        self.assertEqual(alias, "Cmnd_Alias RUSTIRON_SERVICE_LOGS")
+        commands = re.split(r"(?<!\\),\s+", commands)
+        self.assertEqual(len(rules), 3)
+        self.assertEqual(len(commands), 6)
+        for command in commands:
+            self.assertRegex(command, r"^/usr/bin/journalctl -u rustiron-[a-z-]+\.service -r -n 100 -o json "
+                                      r"--output-fields\\=PRIORITY\\,MESSAGE --no-pager -q$")
+        self.assertNotIn("rustiron-console", text)
+        self.assertNotIn("*", text)
+        # A sudoers syntax error stops every sudo on the host, so check it where visudo exists.
+        visudo = shutil.which("visudo") or ("/usr/sbin/visudo" if os.path.exists("/usr/sbin/visudo") else None)
+        if visudo:
+            checked = subprocess.run([visudo, "-cf", str(packaging / "sudoers.d/rustiron-mcp")],
+                                     capture_output=True, text=True, check=False)
+            self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
         self.assertEqual(preflight.MANAGEMENT_FILES[preflight.SUDOERS_DROPIN], 0o440)
         self.assertIn("usr/libexec/rustiron/rustiron-mcp", preflight.EXECUTABLES)
         sysusers = (packaging / "sysusers.d/rustiron-coordinator.conf").read_text()
@@ -169,6 +190,7 @@ class InstallerPreflightTests(unittest.TestCase):
         (self.root / preflight.SITES_ROOT).symlink_to(self.root / "elsewhere")
         self.assertIn("existing path /srv/sites", self.sites_conflicts())
 
+    @unittest.skipUnless((Path(__file__).resolve().parents[2] / "lab/s10/lshttpd.service.d/50-rustiron-killmode.conf").is_file(), "internal lab record, not in the public repository")
     def test_management_inventory_ships_the_ols_killmode_dropin(self):
         # W364: W245 made KillMode=mixed for lshttpd a product requirement.
         # W361 saw package workers outlive a compensation stop (KillMode=none).

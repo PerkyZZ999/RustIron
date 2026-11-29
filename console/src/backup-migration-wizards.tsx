@@ -26,7 +26,7 @@ import {
 } from "./cli-commands";
 import { useData } from "./data";
 import { CopyButton, Glyph } from "./ui";
-import { SeparateCustodyApplyPanel } from "./write-panel";
+import { SubmitSignedFilesPanel } from "./write-panel";
 
 type BackupActionTab = "capture" | "probe" | "restore";
 
@@ -192,7 +192,7 @@ export function BackupRestoreActionsPanel() {
           <Glyph icon={ChevronDown} className="chev" />
         </summary>
         <div className="d-body">
-          <SeparateCustodyApplyPanel />
+          <SubmitSignedFilesPanel />
         </div>
       </details>
     </section>
@@ -303,7 +303,7 @@ export function BackupScheduleWizard() {
           <Glyph icon={ChevronDown} className="chev" />
         </summary>
         <div className="d-body">
-          <SeparateCustodyApplyPanel />
+          <SubmitSignedFilesPanel />
         </div>
       </details>
     </section>
@@ -493,7 +493,7 @@ export function MigrationWizardsPanel() {
           <Glyph icon={ChevronDown} className="chev" />
         </summary>
         <div className="d-body">
-          <SeparateCustodyApplyPanel />
+          <SubmitSignedFilesPanel />
         </div>
       </details>
     </section>

@@ -13,9 +13,10 @@ use sha2::{Digest, Sha256};
 const KEYGEN: &str = "/usr/bin/ssh-keygen";
 const NAMESPACE: &str = "rustiron-plan-v1";
 const VECTORS: &str = include_str!("../../contracts/tests/fixtures/product-backup-vectors.json");
-const PROJECTION: &str = include_str!("../../../docs/validation/S10-W307/projection.json");
+const PROJECTION: &str =
+    include_str!("../../../crates/contracts/tests/fixtures/destination-projection.json");
 const PROJECTION_DIGEST: &str =
-    include_str!("../../../docs/validation/S10-W307/projection-digest.txt");
+    include_str!("../../../crates/contracts/tests/fixtures/destination-projection-digest.txt");
 
 struct ReviewFixture(PathBuf);
 

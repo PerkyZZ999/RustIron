@@ -34,6 +34,8 @@ const SAMPLE = new Set([
   "/plans/plan_3HV8RA",
   "/plans/new",
   "/plans/new/review",
+  "/plans/submit",
+  "/plans/drafts/df741da9a0d1965a3d8b2c0f3bd50d5b905b1afb0598a1adb44fe32765605863",
   "/states",
   "/help",
 ]);
@@ -47,6 +49,7 @@ const routes = [
   `/sites/${site}/operations`,
   `/sites/${site}/recovery`,
   "/operations",
+  "/activity",
   `/operations/${op}`,
   "/recovery",
   `/recovery/artifacts/${snap}`,

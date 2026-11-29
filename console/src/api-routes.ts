@@ -19,11 +19,13 @@ export type ApiBackends = {
     | "mutateUser"
     | "revokeOtherSessions"
     | "requireSession"
+    | "signInEvents"
   >;
   readOnly: ReturnType<typeof createReadOnlyBackendHandlers>;
   write: ReturnType<typeof createWriteBackendHandlers>;
   mail: ReturnType<typeof createMailBackend>;
   hostLogs: Handler;
+  agentSessions: Handler;
 };
 
 const WRITERS: ConsoleRole[] = ["admin", "operator"];
@@ -34,7 +36,7 @@ const WRITERS: ConsoleRole[] = ["admin", "operator"];
  * In production the observation and mail state also need the first Admin.
  */
 export function consoleApiRoutes(backends: ApiBackends, options: { production: boolean }) {
-  const { auth, readOnly, write, mail, hostLogs } = backends;
+  const { auth, readOnly, write, mail, hostLogs, agentSessions } = backends;
 
   function protect(handler: Handler, roles?: ConsoleRole[], requireInitialized = true): Handler {
     return async (req) => {
@@ -59,6 +61,9 @@ export function consoleApiRoutes(backends: ApiBackends, options: { production: b
     "/api/accounts/users": auth.usersCollection,
     "/api/accounts/users/:userId": auth.mutateUser,
     "/api/accounts/sessions/revoke-others": auth.revokeOtherSessions,
+    // v0.4 item 96 (owner): sign-ins carry emails and addresses, so Viewers do not see them.
+    "/api/activity/sign-ins": protect(auth.signInEvents, WRITERS),
+    "/api/activity/agent-sessions": protect(agentSessions, WRITERS),
     "/api/mail/state": protect(mail.getState, undefined, options.production),
     "/api/mail/export": protect(mail.exportBundle),
     "/api/mail/mailboxes": protect(mail.mailboxesCollection, WRITERS),
@@ -72,6 +77,7 @@ export function consoleApiRoutes(backends: ApiBackends, options: { production: b
     "/api/coordinator/live": protect(readOnly.coordinatorLive),
     "/api/coordinator/doctor": protect(readOnly.coordinatorDoctor),
     "/api/coordinator/sites": protect(readOnly.coordinatorSites),
+    "/api/coordinator/drafts": protect(readOnly.coordinatorDrafts),
     "/api/coordinator/sites/:siteId": protect(readOnly.coordinatorSiteInspect),
     "/api/coordinator/operations/:operationId": protect(readOnly.coordinatorOperationStatus),
     "/api/coordinator/evidence/:operationId": protect(readOnly.coordinatorEvidenceExport),

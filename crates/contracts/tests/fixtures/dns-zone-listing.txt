@@ -1,0 +1,14 @@
+*.w566.test. 3600 IN A 203.0.113.20
+_dmarc.w566.test. 3600 IN TXT "v=DMARC1; p=none"
+_sip._tcp.w566.test. 3600 IN SRV 10 5 5060 sip.w566.test.
+mail.w566.test. 3600 IN A 203.0.113.25
+selector1._domainkey.w566.test. 3600 IN CNAME selector1-w566-test._domainkey.example.onmicrosoft.com.
+w566.test. 3600 IN A 203.0.113.10
+w566.test. 3600 IN AAAA 2001:db8::10
+w566.test. 3600 IN CAA 0 issue "letsencrypt.org"
+w566.test. 3600 IN MX 10 mail.w566.test.
+w566.test. 3600 IN MX 20 backup-mx.example.net.
+w566.test. 3600 IN NS ns.old-provider.example.
+w566.test. 3600 IN SOA ns.old-provider.example. admin.old-provider.example. 2026112101 7200 1800 1209600 300
+w566.test. 3600 IN TXT "v=spf1 mx ~all"
+www.w566.test. 300 IN CNAME w566.test.

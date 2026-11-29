@@ -202,6 +202,10 @@ struct PolicyRecord {
     fetch_credential_profile: CredentialProfile,
 }
 
+/// The shortest COMPLIANCE lock an enrolled destination may declare (D-079 revision 2026-11-28).
+/// The capture job's bucket check uses the same floor (`executor::manifest::lock::MIN_DAYS`).
+pub const MIN_RETENTION_DAYS: u16 = 7;
+
 impl PolicyRecord {
     fn validate(&self) -> Result<(), ApprovalError> {
         if self.schema_version != 2 {
@@ -209,7 +213,8 @@ impl PolicyRecord {
         }
         if self.destination_id.as_str() == LAB_DESTINATION
             || self.transport_id != "s3_https_ipv4_v1"
-            || !(30..=3650).contains(&self.retention_days)
+            // W815 (owner, 2026-11-28): 7 days is the floor; 30 stays the recommended default.
+            || !(MIN_RETENTION_DAYS..=3650).contains(&self.retention_days)
         {
             return Err(ApprovalError::InvalidMessage);
         }

@@ -55,7 +55,7 @@ D-027 names the capabilities that the store needs. Refuse a store that does not 
 | Endpoint | One IPv4 address and one TCP port. Port 443 by default. A private address needs an enrolled off-host route | The projection validator refuses loopback, link-local, multicast, and reserved addresses |
 | CA | A PEM CA bundle that the operator pins. The server certificate has the endpoint address in its SAN | The projection holds the SHA-256 of the exact CA bytes. Each action compares the installed file with it |
 | Versioning | Bucket versioning is `Enabled` | The capture `lock` action reads `GetBucketVersioning` before and after the write |
-| Object Lock | The default retention is COMPLIANCE for at least `retention_days` (30–3650) | The capture `lock` action reads `GetObjectLockConfiguration` before and after the write |
+| Object Lock | The default retention is COMPLIANCE for at least `retention_days` (7–3650; 30 or more recommended) | The capture `lock` action reads `GetObjectLockConfiguration` before and after the write |
 | Object retention | The capture principal can read `GetObjectRetention` in its own prefix | The `lock` postcheck reads the retention of each object that the capture wrote |
 | Per-site principals | One capture, one fetch, and one init principal for each site. No principal is shared between sites or phases | The projection holds each principal ID and the digest of its reviewed policy. The backend review proves the scope |
 | Identity write denial | The capture principal cannot write or delete `config` or `keys/*` of its prefix. An explicit Deny overrides the prefix Allow | The backend authority check (W365) |

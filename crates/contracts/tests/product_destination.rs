@@ -6,12 +6,14 @@ use rustiron_contracts::approval::{
 };
 use serde_json::{Value, json};
 
-const PROJECTION: &str = include_str!("../../../docs/validation/S10-W307/projection.json");
-const DIGEST: &str = include_str!("../../../docs/validation/S10-W307/projection-digest.txt");
+const PROJECTION: &str =
+    include_str!("../../../crates/contracts/tests/fixtures/destination-projection.json");
+const DIGEST: &str =
+    include_str!("../../../crates/contracts/tests/fixtures/destination-projection-digest.txt");
 const PORT_PROJECTION: &str =
-    include_str!("../../../docs/validation/S10-W352/projection-port.json");
+    include_str!("../../../crates/contracts/tests/fixtures/destination-projection-port.json");
 const PORT_DIGEST: &str =
-    include_str!("../../../docs/validation/S10-W352/projection-port-digest.txt");
+    include_str!("../../../crates/contracts/tests/fixtures/destination-projection-port-digest.txt");
 
 fn projection() -> Value {
     serde_json::from_str(PROJECTION).unwrap()
@@ -153,6 +155,7 @@ fn destination_digest_binds_every_variable_enrollment_field() {
     for (field, replacement) in [
         ("/destination_id", json!("other_destination")),
         ("/retention_days", json!(3650)),
+        ("/retention_days", json!(7)),
         ("/transport/store_id", json!("other_store")),
         ("/transport/endpoint_ipv4", json!("10.1.2.255")),
         ("/transport/region", json!("fixture-2")),
@@ -224,7 +227,7 @@ fn destination_rejects_open_shape_and_invalid_effect_parameters() {
         ("/transport/egress_profile", json!("any")),
         ("/transport/retention_mode", json!("governance")),
         ("/transport/ca_sha256", json!("A".repeat(64))),
-        ("/retention_days", json!(29)),
+        ("/retention_days", json!(6)),
         ("/retention_days", json!(3651)),
         ("/capture_credential_profile/scope", json!("site_fetch_v1")),
         ("/fetch_credential_profile/credential_slot", json!("aws")),

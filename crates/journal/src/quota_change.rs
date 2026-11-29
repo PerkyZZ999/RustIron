@@ -252,13 +252,13 @@ impl FixtureJournal {
                     intent.nonce.as_str(),
                     intent.plan_digest.as_str(),
                     intent.grant_digest.as_str(),
-                    intent.block_hard_kib as i64,
-                    intent.inode_hard as i64,
-                    intent.expires_at.get() as i64,
+                    intent.block_hard_kib,
+                    intent.inode_hard,
+                    intent.expires_at.get(),
                 ],
             )
             .map_err(storage::unavailable)?;
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         transaction.commit().map_err(storage::unavailable)?;
         Ok(Admitted::New(QuotaChange {

@@ -191,6 +191,9 @@ pub struct ObservedAdmission {
     /// The stored signed bytes and signer facts; absent for an admission
     /// recorded before v20.
     pub signed: Option<ObservedSigned>,
+    /// W836: when it was admitted (Unix seconds, the journal's checked
+    /// clock); absent for an admission recorded before v46.
+    pub admitted_at: Option<i64>,
 }
 
 /// W396: the signed bytes of one admission as stored.
@@ -626,8 +629,9 @@ fn admissions(c: &Connection) -> Result<Vec<ObservedAdmission>, JournalError> {
     let mut statement = c
         .prepare(&format!(
             "SELECT i.operation_id,i.source,i.plan_digest,i.grant_digest,a.plan_sha256,a.plan_bytes,p.canonical,\
-             a.grant_sha256,a.grant_bytes,g.canonical,a.issuer,a.signer_policy_epoch,a.verification \
+             a.grant_sha256,a.grant_bytes,g.canonical,a.issuer,a.signer_policy_epoch,a.verification,t.admitted_at \
              FROM ({}) i LEFT JOIN admission_signatures a ON a.operation_id=i.operation_id \
+             LEFT JOIN admission_times t ON t.operation_id=i.operation_id \
              LEFT JOIN signed_objects p ON p.sha256=a.plan_sha256 \
              LEFT JOIN signed_objects g ON g.sha256=a.grant_sha256 ORDER BY i.source, i.operation_id",
             crate::signed::INTENTS
@@ -661,6 +665,7 @@ fn admissions(c: &Connection) -> Result<Vec<ObservedAdmission>, JournalError> {
                 plan_digest: r.get(2)?,
                 grant_digest: r.get(3)?,
                 signed,
+                admitted_at: r.get(13)?,
             })
         })
         .map_err(u)?

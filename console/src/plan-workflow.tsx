@@ -36,7 +36,7 @@ import {
 import { AnswerLine, QuietDetails, SimpleHeader } from "@/components/console/simple";
 import { hostLabel, useData } from "./data";
 import { CopyButton, Crumbs, Glyph, Page, TableScroll } from "./ui";
-import { SeparateCustodyApplyPanel } from "./write-panel";
+import { SubmitSignedFilesPanel } from "./write-panel";
 
 type PlanAction = "config" | "backup" | "probe" | "provision" | "credential" | "app";
 
@@ -182,7 +182,8 @@ function configMeta({
     verb: "config_activate",
     risk: "high",
     riskWhy: "It reloads the web server for every website.",
-    summary: `Turns on new settings for ${safeHost}, then reloads the web server for every website.`,
+    // W819 (item 75): a generation serves only the sites it names.
+    summary: `Turns on new settings for ${safeHost}, then reloads the web server for every website. The web server then serves only the sites this plan names: a website it leaves out stops being served, so check with your operator first if this server's sites were not set up through RustIron generations.`,
     title: "Config activation",
     targetLabel: safeHost,
     olsReload: true,
@@ -912,6 +913,10 @@ export function PlanNew() {
               </Link>
             )}
           </div>
+          <Link className="radio-card" to="/plans/submit">
+            <strong>Already signed a plan?</strong>
+            <span className="cap">Submit plan.json, grant.json, and your signature</span>
+          </Link>
         </div>
         <aside className="stack">
           <section className="panel">
@@ -961,14 +966,14 @@ export function PlanReview() {
           <CheckBeforeSigning />
           <p className="muted" style={{ margin: "12px 0 8px" }}>
             Run these on the computer that holds your signing key (server{" "}
-            <span className="mono">{hostId}</span>), then load the signed files below:
+            <span className="mono">{hostId}</span>), then submit the signed files below:
           </p>
           <pre className="code signed-bytes">{signCmd}</pre>
           <p className="cap" style={{ marginTop: 8 }}>
             The Console never holds or creates a signing key.
           </p>
         </section>
-        <SeparateCustodyApplyPanel />
+        <SubmitSignedFilesPanel />
         <QuietDetails
           title="Details"
           summary={`${meta.changes.length} settings · downtime and data · the draft plan`}

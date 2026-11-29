@@ -5,6 +5,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 RustIron is experimental pre-release software. No version below is a supported production release.
 
+## [Unreleased]
+
+### Fixed
+
+- **Checks on every pull request.** A GitHub Actions workflow runs the Rust, Python, and Console checks from `CONTRIBUTING.md`, and the public repository now builds and passes its tests on its own.
+- **AI agents can read RustIron's service logs.** On your server, `rustiron_service_logs` returns the newest log lines of one RustIron service (executor, coordinator, admin helper, Caddy, site cron, or scheduled backups), with known secret shapes hidden and each line cut to 600 characters. The agent's account gets no access to other services' logs: the shipped `sudoers` rule allows one exact `journalctl` command per service.
+- **Updating an older host.** `rustiron-updater.py` reads the journal's schema version itself, so a host installed before v0.3 is asked for `--migrate-journal` instead of being left with a stopped executor. With that flag it now leaves the services stopped, copies the journal safely, migrates it, and starts them. A failed product step says what is left and that running `apply` again finishes it.
+- **Five more plan types from the CLI and for AI agents.** `rustiron plan create` (and `rustiron_plan_draft`) now builds `site-update` (WordPress core, plugins, themes), `certificate-issue`, `site-quota`, `site-restore`, and `site-clone`, all checked by the closed plan contracts.
+- **Every change records when it was admitted.** The journal (schema 46) keeps the time the server admitted each signed change, and the Activity page shows it. Updating a server asks for `--migrate-journal`.
+- **An Activity page shows who did what.** Under Safety: each change and the key that signed it, sign-ins (including failed ones and where they came from), user changes, and AI agent sessions and drafts. Admins and Operators see everything; Viewers see the changes. The Console keeps its sign-in log for 90 days.
+- **AI agents can leave a draft for you.** On your server, an agent can propose a change with `rustiron_plan_propose`. The draft appears on the Operations page under "Drafts from AI agents", with the agent's reason and its risk word; you download its exact plan, check it, sign it, and submit it. The server keeps at most 16 unsigned drafts, each until its plan expires, and never acts on them.
+- **`rustiron plan grant` makes the grant for a plan.** Before, only lab scripts could make the `grant.json` you sign. The new command reads your plan, checks the grant the way the server will, and writes it; you still sign it yourself.
+- **Submit a signed plan in three steps.** The new "Submit a signed plan" page takes plan.json, grant.json, and your signature, shows the server's check before anything changes, and then follows the change. If the answer is lost, "Ask the server again" can never start the change twice.
+- **Update WordPress and renew HTTPS for several sites at once.** On Websites, "Update WordPress" shows one signed-plan command per chosen website; on Domains, you can now choose several domains, and "Renew HTTPS" shows one per hostname. Nothing changes until you sign and submit each plan.
+- **No blank page while a page loads.** On a slow first load, a Console page now shows its frame until it is ready.
+- **Config activation warns before it stops serving a site.** Every review of a `config-activate` plan says the web server then serves only the sites it names; on a host, the AI agent draft tool lists the managed sites the draft leaves out.
+- **A shorter backup lock is allowed.** A backup destination may now lock backups for 7 days or more (was 30), in both the enrollment check and the backup job, which now share one value. 30 days stays the recommended default.
+- **No SELinux denials when the Console restarts.** The Console service starts with `bun src/server.ts`; the updater changes that one line on existing hosts.
+
 ## [0.3.0] — 2026-11-28
 
 ### Added
@@ -111,6 +130,7 @@ First public pre-release.
 - Console Admin Panel built with React 19, strict TypeScript, Bun, Tailwind CSS v4, and Coss UI. It has a full-screen Better Auth sign-in, strict CSP and HSTS headers, 43 routes, and built-in documentation.
 - AlmaLinux 10 installation wizard, signed release bundler, updater with rollback, SELinux policy modules, and public technical and operator documentation.
 
+[0.3.0]: https://github.com/PerkyZZ999/RustIron/commit/c1b390b
 [0.2.0]: https://github.com/PerkyZZ999/RustIron/commit/09f43bc
 [0.1.1]: https://github.com/PerkyZZ999/RustIron/commit/f551f4f
 [0.1.0]: https://github.com/PerkyZZ999/RustIron/commit/443e904

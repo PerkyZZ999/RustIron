@@ -63,7 +63,9 @@ const DAY: i64 = 86_400;
 /// The SigV4 clock bound the retention decision allows.
 const SKEW: i64 = 15 * 60;
 /// The lab retention floor (D-010).
-const FLOOR_DAYS: u64 = 30;
+// W817: the D-079 revision of 2026-11-28 lowered the floor to 7 days. Kept as
+// an independent copy so the oracle does not read the product's constant.
+const FLOOR_DAYS: u64 = 7;
 
 fn one(body: &[u8]) -> Option<Element> {
     let documents = s3::batch(&[body, MARKER.as_bytes()].concat(), 1)?;
@@ -236,6 +238,9 @@ pub fn s3_object_lock(input: &[u8]) -> bool {
     let enrolled = u16::try_from(days).unwrap_or(u16::MAX);
     for enrolled in [
         1,
+        6,
+        7,
+        8,
         29,
         30,
         31,

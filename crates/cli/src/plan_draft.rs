@@ -181,6 +181,83 @@ mod tests {
     }
 
     #[test]
+    fn the_v0_4_plan_types_draft_through_the_closed_decoders() {
+        // W821 (item 90): each new `plan create` verb is a draft verb too, and
+        // what it builds passes `PreparedPlan::decode` (emit_canonical).
+        let header = json!({
+            "plan-id": "plan_draft_2", "host-id": "host_lab", "host-epoch": "epoch_1",
+            "profile-digest": "a".repeat(64), "requester": "agent_1",
+            "valid-from": 1000, "expires-at": 2000,
+        });
+        let with = |extra: Value| {
+            let mut all = flags(header.clone());
+            all.extend(flags(extra));
+            all
+        };
+        let source = json!({
+            "capture-operation-id": "op_cap_1", "snapshot-id": "1".repeat(64),
+            "manifest-sha256": "2".repeat(64), "destination-id": "store_1",
+            "destination-policy-digest": "3".repeat(64), "repository-id": "4".repeat(64),
+        });
+        let cases = [
+            (
+                "site-quota",
+                with(
+                    json!({"site-id": "blog7", "block-hard-kib": 1_048_576, "inode-hard": 200_000}),
+                ),
+                "site_quota",
+            ),
+            (
+                "certificate-issue",
+                with(json!({"site-id": "blog7", "hostname": "blog7.example.test"})),
+                "certificate_issue",
+            ),
+            (
+                "site-update",
+                with(json!({"site-id": "blog7", "recipe-digest": "d".repeat(64),
+                "capture-operation-id": "op_cap_1", "component": ["plugin:akismet:5.3:5.4"]})),
+                "site_update",
+            ),
+            (
+                "site-restore",
+                with({
+                    let mut extra =
+                        flags(json!({"site-id": "blog7", "hostname": "blog7.example.test",
+                    "scope": "database", "safety-capture-operation-id": "op_cap_2"}));
+                    extra.extend(flags(source.clone()));
+                    Value::Object(extra)
+                }),
+                "site_restore",
+            ),
+            (
+                "site-clone",
+                with({
+                    let mut extra = flags(
+                        json!({"source-site-id": "blog7", "source-hostname": "blog7.example.test",
+                    "target-site-id": "blog7stage", "target-hostname": "stage.blog7.example.test"}),
+                    );
+                    extra.extend(flags(source));
+                    Value::Object(extra)
+                }),
+                "site_clone",
+            ),
+        ];
+        for (verb, args, wire) in cases {
+            assert!(verbs().contains(&verb.to_owned()), "{verb} is a draft verb");
+            let plan = draft(verb, &args).unwrap_or_else(|e| panic!("{verb}: {}", e.code));
+            let text = String::from_utf8(plan).unwrap();
+            assert!(
+                text.contains(&format!("\"verb\":\"{wire}\"")),
+                "{verb}: {text}"
+            );
+        }
+        // A component that is not KIND:SLUG:FROM:TO is refused.
+        let bad = with(json!({"site-id": "blog7", "recipe-digest": "d".repeat(64),
+            "capture-operation-id": "op_cap_1", "component": ["plugin:akismet"]}));
+        assert!(draft("site-update", &bad).is_err());
+    }
+
+    #[test]
     fn values_cannot_become_flags_and_bad_input_is_refused() {
         // A value that looks like a flag stays the value of its own flag.
         let mut sneaky = provision();

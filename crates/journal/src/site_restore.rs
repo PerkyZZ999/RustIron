@@ -678,7 +678,7 @@ impl FixtureJournal {
                     intent.nonce.as_str(),
                     intent.plan_digest.as_str(),
                     intent.grant_digest.as_str(),
-                    intent.expires_at.get() as i64,
+                    intent.expires_at.get(),
                 ],
             )
             .map_err(storage::unavailable)?;
@@ -688,7 +688,7 @@ impl FixtureJournal {
                 [intent.operation_id.as_str()],
             )
             .map_err(storage::unavailable)?;
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         let recorded = reload(&transaction, &intent.operation_id)?;
         transaction.commit().map_err(storage::unavailable)?;
@@ -722,8 +722,8 @@ impl FixtureJournal {
                 "INSERT INTO restore_steps VALUES(?1,?2,?3,?4,'intent')",
                 params![
                     operation_id.as_str(),
-                    (restore.attempts.len() - 1) as i64,
-                    position as i64,
+                    (restore.attempts.len() - 1),
+                    position,
                     step.as_str()
                 ],
             )
@@ -766,7 +766,7 @@ impl FixtureJournal {
                     if done { "done" } else { "failed" },
                     operation_id.as_str(),
                     index,
-                    (attempt.steps.len() - 1) as i64
+                    (attempt.steps.len() - 1)
                 ],
             )
             .map_err(storage::unavailable)?;
@@ -856,11 +856,7 @@ impl FixtureJournal {
         transaction
             .execute(
                 "INSERT INTO restore_attempts VALUES(?1,?2,?3,'intent')",
-                params![
-                    operation_id.as_str(),
-                    restore.attempts.len() as i64,
-                    from.as_str()
-                ],
+                params![operation_id.as_str(), restore.attempts.len(), from.as_str()],
             )
             .map_err(storage::unavailable)?;
         let recorded = reload(&transaction, operation_id)?;

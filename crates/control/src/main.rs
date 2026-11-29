@@ -374,6 +374,12 @@ fn run(args: Args) -> Result<(), ErrorCode> {
         .map(InventoryStore::open)
         .transpose()?;
     let mut coordinator = rustiron_control::Coordinator::new(store);
+    // W828 (D-109): the draft inbox lives in the coordinator's own state.
+    if let Some(dir) = args.state_dir.as_deref() {
+        coordinator = coordinator.with_drafts(rustiron_control::drafts::DraftInbox::open(
+            &dir.join("drafts"),
+        )?);
+    }
     if let Some(path) = args.executor_socket {
         coordinator = coordinator
             .with_executor(rustiron_control::executor_transport::ExecutorTransport::new(path)?);

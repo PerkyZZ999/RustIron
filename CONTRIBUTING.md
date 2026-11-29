@@ -36,6 +36,8 @@ bun run --cwd console check:browser
 git diff --check
 ```
 
+GitHub Actions runs the same checks on every pull request (`.github/workflows/ci.yml`), except `git diff --check`.
+
 ## Security issues
 
 Do not open public issues for security vulnerabilities. Follow [SECURITY.md](SECURITY.md).

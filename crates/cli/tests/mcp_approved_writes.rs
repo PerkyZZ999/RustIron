@@ -48,14 +48,16 @@ impl Fixture {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        {
-            let mut stdin = child.stdin.take().unwrap();
-            for line in lines {
-                stdin.write_all(line.as_bytes()).unwrap();
-                stdin.write_all(b"\n").unwrap();
-            }
-        }
+        // Write the requests from another thread: with both pipes past their
+        // buffer, writing all input before reading any output deadlocks (W826).
+        let mut stdin = child.stdin.take().unwrap();
+        let input: Vec<u8> = lines
+            .iter()
+            .flat_map(|line| [line.as_bytes(), b"\n"].concat())
+            .collect();
+        let writer = std::thread::spawn(move || stdin.write_all(&input));
         let output = child.wait_with_output().unwrap();
+        writer.join().unwrap().unwrap();
         assert!(
             output.status.success(),
             "rustiron-mcp exited {:?}, stderr={}",
@@ -255,7 +257,7 @@ fn enforces_tiers_no_self_approval_no_blanket_no_budget_expansion_expiry_and_liv
         ],
     );
 
-    assert_eq!(replies[0]["result"]["tools"].as_array().unwrap().len(), 14);
+    assert_eq!(replies[0]["result"]["tools"].as_array().unwrap().len(), 16);
     assert_eq!(
         replies[1]["result"]["structuredContent"]["result"]["error"]["code"],
         "TIER_ESCALATION_DENIED"

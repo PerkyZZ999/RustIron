@@ -912,11 +912,11 @@ impl FixtureJournal {
         }
         storage::insert(&transaction, intent)?;
         extra(&transaction)?;
-        signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         transaction
             .execute(
                 "UPDATE metadata SET last_time=?1 WHERE singleton=1",
-                [now.get() as i64],
+                [now.get()],
             )
             .map_err(storage::unavailable)?;
         transaction.commit().map_err(storage::unavailable)?;
@@ -1009,7 +1009,7 @@ impl FixtureJournal {
         transaction
             .execute(
                 "UPDATE metadata SET last_time=?1 WHERE singleton=1",
-                [now.get() as i64],
+                [now.get()],
             )
             .map_err(storage::unavailable)?;
         transaction.commit().map_err(storage::unavailable)?;

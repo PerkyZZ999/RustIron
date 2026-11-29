@@ -30,6 +30,7 @@ Roadmap: [P17](../planning/ROADMAP.md#p17--expose-read-only-workstation-local-mc
 | `rustiron_certificate_status` | `ReadCommand::HostSummary`, certificates only | `{}` |
 | `rustiron_backup_status` | `ReadCommand::HostSummary`, newest capture and probe per site | `{ "site_id"?: Id }` |
 | `rustiron_diagnoses` | the fixed `/usr/libexec/rustiron/rustiron-control --host-status --diagnose` (D-107: empty environment, 30 s, 1 MiB) | `{}` |
+| `rustiron_service_logs` | one fixed `sudo -n -g systemd-journal journalctl -u UNIT -r -n 100 -o json …` line per service (D-110: six RustIron units, empty environment, 10 s, 2 MiB, redacted, 600 characters per message) | `{ "service": "executor" \| "coordinator" \| "admin_helper" \| "caddy" \| "site_cron" \| "scheduled_capture", "lines"?: 1..=100 }` |
 | `rustiron_plan_inspect` | `plan_summary::describe` (offline) | `{ "plan_json": string }` |
 | `rustiron_plan_envelope` | `approval::envelope_for_plan` (offline) | `{ "plan_json": string }` |
 | `rustiron_plan_draft` | `plan_create::run` through `plan_draft` (offline, D-105) | `{ "verb": string, "flags"?: object }` |

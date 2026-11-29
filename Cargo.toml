@@ -12,7 +12,7 @@ publish = false
 [workspace.dependencies]
 clap = { version = "=4.6.7", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 rustix = { version = "=1.1.5", features = ["net", "process", "event", "system", "fs", "rand", "thread"] }
-rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled"] }
+rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled", "fallible_uint"] }
 rustiron-core = { path = "crates/core", version = "=0.3.0" }
 rustiron-contracts = { path = "crates/contracts", version = "=0.3.0" }
 rustiron-control = { path = "crates/control", version = "=0.3.0" }

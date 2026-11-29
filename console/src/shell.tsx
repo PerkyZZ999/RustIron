@@ -34,6 +34,7 @@ import {
   Users,
   X,
   type LucideIcon,
+  ScrollText,
 } from "lucide-react";
 import {
   createContext,
@@ -100,6 +101,7 @@ const navGroups: { heading?: string; items: NavItem[] }[] = [
     items: [
       { to: "/recovery", label: "Backups", icon: History, match: "prefix" },
       { to: "/operations", label: "Operations", icon: Activity, match: "prefix" },
+      { to: "/activity", label: "Activity", icon: ScrollText, match: "prefix" },
     ],
   },
   {
@@ -144,6 +146,7 @@ const segmentLabels: Record<string, string> = {
  * shows as written. shell.test checks this list against the routes.
  */
 export const ROUTE_WORDS = new Set([
+  "activity",
   "alerts",
   "apps",
   "artifacts",
@@ -152,6 +155,7 @@ export const ROUTE_WORDS = new Set([
   "databases",
   "diagnoses",
   "dns",
+  "drafts",
   "domains",
   "emdash",
   "evidence",
@@ -176,6 +180,7 @@ export const ROUTE_WORDS = new Set([
   "sites",
   "states",
   "store",
+  "submit",
   "updates",
   "users",
 ]);

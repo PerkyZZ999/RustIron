@@ -290,11 +290,11 @@ impl FixtureJournal {
                     intent.plan_digest.as_str(),
                     intent.grant_digest.as_str(),
                     i64::from(intent.record_sets),
-                    intent.expires_at.get() as i64,
+                    intent.expires_at.get(),
                 ],
             )
             .map_err(storage::unavailable)?;
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         transaction.commit().map_err(storage::unavailable)?;
         Ok(Admitted::New(DnsImport {
@@ -647,7 +647,7 @@ impl FixtureJournal {
                     intent.nonce.as_str(),
                     intent.plan_digest.as_str(),
                     intent.grant_digest.as_str(),
-                    intent.expires_at.get() as i64,
+                    intent.expires_at.get(),
                 ],
             )
             .map_err(storage::unavailable)?;
@@ -657,7 +657,7 @@ impl FixtureJournal {
                     "INSERT INTO dns_change_sets VALUES(?1,?2,?3,?4,?5,?6,NULL)",
                     params![
                         intent.operation_id.as_str(),
-                        position as i64,
+                        position,
                         set.owner,
                         set.kind.as_str(),
                         expected_text(&set.expected),
@@ -666,7 +666,7 @@ impl FixtureJournal {
                 )
                 .map_err(storage::unavailable)?;
         }
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         let (recorded, _, _) = load_change(&transaction, intent.operation_id.as_str())?
             .ok_or(JournalError::Unavailable)?;
@@ -698,7 +698,7 @@ impl FixtureJournal {
             transaction
                 .execute(
                     "UPDATE dns_change_sets SET after=?1 WHERE operation_id=?2 AND position=?3",
-                    params![text, operation_id.as_str(), position as i64],
+                    params![text, operation_id.as_str(), position],
                 )
                 .map_err(storage::unavailable)?;
         }

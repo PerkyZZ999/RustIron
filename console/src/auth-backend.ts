@@ -11,6 +11,8 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { getMigrations } from "better-auth/db/migration";
 import { z } from "zod";
 
+import { createSignInLog, KEEP_DAYS } from "./sign-in-log";
+
 import {
   checkD090Request,
   checkSameOriginMutation,
@@ -300,6 +302,8 @@ function accessRefusal(
 export function createConsoleAuthBackend(options: AuthBackendOptions) {
   const dbPath = options.dbPath ?? defaultAuthDbPath();
   const db = openAuthDatabase(dbPath);
+  // v0.4 item 96: who signed in, from where, and user changes, for the Activity page.
+  const signInLog = createSignInLog(db);
   const secret = loadOrCreateSecret(dbPath, options.secret);
   const setupTokenPath = `${dbPath}.setup-token`;
   const setupToken =
@@ -510,6 +514,13 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
       db.query("UPDATE user SET role = 'admin' WHERE id = ?").run(created.user.id);
     }
     failedSetupAttempts.length = 0;
+    signInLog.record({
+      kind: "setup",
+      ok: true,
+      account: parsed.email,
+      address: "",
+      detail: "admin",
+    });
     if (!options.setupToken) rmSync(setupTokenPath, { force: true });
     const headers = new Headers(signUpRes.headers);
     headers.set("cache-control", "no-store");
@@ -548,6 +559,16 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
     }
   }
 
+  /** A code check names no account; a successful one returns the user it signed in. */
+  async function responseEmail(res: Response): Promise<string> {
+    const body: unknown = await res
+      .clone()
+      .json()
+      .catch(() => null);
+    const email = (body as { user?: { email?: unknown } } | null)?.user?.email;
+    return typeof email === "string" ? email.slice(0, MAX_ACCOUNT_KEY) : "";
+  }
+
   /** The account a sign-in names, for its slowdown; null when the body has none. */
   async function signInAccount(req: Request): Promise<string | null> {
     const body: unknown = await req
@@ -584,20 +605,47 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
     return Number.isFinite(contentLength) && contentLength > MAX_AUTH_BODY_BYTES;
   }
 
+  /** v0.4 item 96: one sign-in step in the sign-in log; other answers are not attempts. */
+  async function logSignIn(
+    res: Response,
+    step: "password" | "code",
+    account: string | null,
+    address: string,
+  ): Promise<void> {
+    if (res.status === 429) {
+      // Better Auth's own limit refused it; the log says so like the Console's.
+      signInLog.record({ kind: "rate_limited", ok: false, account: account ?? "", address });
+      return;
+    }
+    if (!res.ok && res.status !== 401 && res.status !== 400) return;
+    const named = account ?? (res.ok ? await responseEmail(res) : "");
+    signInLog.record({ kind: step, ok: res.ok, account: named, address });
+  }
+
   /** W694: a sign-in, after the address, account, and global limits allow it. */
   async function signIn(
     req: Request,
     client: { address: string; tunnel: boolean },
+    step: "password" | "code",
   ): Promise<Response> {
     // Read the account from a clone first: the forwarded request takes over the body.
     const account = await signInAccount(req);
     const forwarded = withClientHeader(req, client.address);
     const verdict = signInLimiter.check(client.address, account, client.tunnel, Date.now());
-    if (verdict.kind === "refuse") return refuseSignIn(verdict.reason, verdict.retryAfterSeconds);
+    if (verdict.kind === "refuse") {
+      signInLog.record({
+        kind: "rate_limited",
+        ok: false,
+        account: account ?? "",
+        address: client.address,
+      });
+      return refuseSignIn(verdict.reason, verdict.retryAfterSeconds);
+    }
     if (verdict.delayMs > 0) await Bun.sleep(verdict.delayMs);
     const res = await auth.handler(forwarded);
     const failed = res.status === 401 || res.status === 400;
     if (failed || res.ok) signInLimiter.record(client.address, account, failed, Date.now());
+    await logSignIn(res, step, account, client.address);
     return res;
   }
 
@@ -616,7 +664,10 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
     if (refusal) return refusal;
     const isSignIn = isSignInAttempt(req.method, pathname);
     const client = clientAddress(req.headers, server?.requestIP(req)?.address ?? null);
-    if (isSignIn) return withD090Headers(await signIn(req, client));
+    if (isSignIn) {
+      const step = isCodeCheck(req.method, pathname) ? "code" : "password";
+      return withD090Headers(await signIn(req, client, step));
+    }
     return withD090Headers(await auth.handler(withClientHeader(req, client.address)));
   }
 
@@ -677,6 +728,14 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
       db.query("UPDATE user SET role = ? WHERE id = ?").run(parsed.role, created.user.id);
       db.query("DELETE FROM session WHERE userId = ?").run(created.user.id);
     }
+    signInLog.record({
+      kind: "user_added",
+      ok: true,
+      account: parsed.email,
+      address: "",
+      by: authCheck.session.user.email,
+      detail: parsed.role,
+    });
     return jsonReply(201, {
       ok: true,
       user: { id: created.user?.id, name: parsed.name, email: parsed.email, role: parsed.role },
@@ -687,7 +746,8 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
 
   async function patchUserRole(
     req: Request,
-    target: { id: string; role: string },
+    target: { id: string; role: string; email: string },
+    actorEmail: string,
   ): Promise<Response> {
     const payload = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
     if (payload instanceof Response) return payload;
@@ -712,10 +772,22 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
     });
     const refusal = applyRole();
     if (refusal) return refusal;
+    signInLog.record({
+      kind: "role_changed",
+      ok: true,
+      account: target.email,
+      address: "",
+      by: actorEmail,
+      detail: `${parseRole(target.role)} to ${nextRole}`,
+    });
     return jsonReply(200, { ok: true, id: target.id, role: nextRole });
   }
 
-  function deleteUserAccount(target: { id: string; role: string }, actorUserId: string): Response {
+  function deleteUserAccount(
+    target: { id: string; role: string; email: string },
+    actor: { id: string; email: string },
+  ): Response {
+    const actorUserId = actor.id;
     if (target.id === actorUserId) {
       return jsonReply(409, {
         error: "CANNOT_DELETE_SELF",
@@ -736,6 +808,14 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
     });
     const refusal = removeUser();
     if (refusal) return refusal;
+    signInLog.record({
+      kind: "user_removed",
+      ok: true,
+      account: target.email,
+      address: "",
+      by: actor.email,
+      detail: parseRole(target.role),
+    });
     return jsonReply(200, { ok: true, deleted: target.id });
   }
 
@@ -744,13 +824,15 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
     if ("error" in authCheck) return authCheck.error;
     const userId = parseUserId(req.url);
     if (!userId) return jsonReply(400, { error: "INVALID_USER_ID" });
-    const target = db.query("SELECT id, role FROM user WHERE id = ?").get(userId) as {
+    const target = db.query("SELECT id, role, email FROM user WHERE id = ?").get(userId) as {
       id: string;
       role: string;
+      email: string;
     } | null;
     if (!target) return jsonReply(404, { error: "USER_NOT_FOUND" });
-    if (req.method === "PATCH") return patchUserRole(req, target);
-    if (req.method === "DELETE") return deleteUserAccount(target, authCheck.session.user.id);
+    const actor = authCheck.session.user;
+    if (req.method === "PATCH") return patchUserRole(req, target, actor.email);
+    if (req.method === "DELETE") return deleteUserAccount(target, actor);
     return jsonReply(405, { error: "METHOD_NOT_ALLOWED" });
   }
 
@@ -768,6 +850,14 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
     return jsonReply(200, { ok: true });
   }
 
+  /** v0.4 item 96: the kept sign-in log; the route allows Admins and Operators only. */
+  function signInEvents(req: Request): Response {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      return jsonReply(405, { error: "METHOD_NOT_ALLOWED" });
+    }
+    return jsonReply(200, { keep_days: KEEP_DAYS, events: signInLog.list() });
+  }
+
   async function usersCollection(req: Request): Promise<Response> {
     if (req.method === "GET" || req.method === "HEAD") return listUsers(req);
     if (req.method === "POST") return createUser(req);
@@ -782,6 +872,7 @@ export function createConsoleAuthBackend(options: AuthBackendOptions) {
     mutateUser,
     revokeOtherSessions,
     requireSession,
+    signInEvents,
     close: () => db.close(),
   };
 }

@@ -11,6 +11,7 @@ mod destination_digest;
 mod export_plan;
 mod file_input;
 mod plan_create;
+mod plan_grant;
 mod plan_store;
 mod retention_plan;
 mod review_file;
@@ -229,6 +230,8 @@ enum PlanCommand {
     },
     /// Review all fields of a closed plan file offline.
     ReviewFile { path: PathBuf },
+    /// Write the unsigned grant for one closed plan. This does not sign or submit it.
+    Grant(plan_grant::GrantArgs),
     /// Validate an HTTPS S3 destination projection and compute its offline digest.
     DestinationDigest { path: PathBuf },
     /// Store the canonical bytes of one validated plan. This does not sign or submit it.
@@ -459,6 +462,7 @@ fn main() -> ExitCode {
             return match *command {
                 PlanCommand::Create { command } => plan_create::run(command),
                 PlanCommand::ReviewFile { path } => review_file::run(&path, args.output),
+                PlanCommand::Grant(grant) => plan_grant::run(&grant),
                 PlanCommand::DestinationDigest { path } => {
                     destination_digest::run(&path, args.output)
                 }

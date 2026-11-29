@@ -16,10 +16,12 @@ RustIron is built so that an AI agent, such as Claude, can help you run your ser
 - check the server's health, see which sites are quarantined or ejected, and list the server's problems with what to do about each;
 - see which HTTPS certificates expire soon, and when each site was last backed up and restore-tested;
 - list your sites and look at one in detail;
+- on your server, read the recent log lines of RustIron's own services (executor, coordinator, admin helper, Caddy, site cron, and scheduled backups), with passwords, tokens, and keys hidden. It cannot read the logs of other services, such as MariaDB, mail, or the Console;
 - follow a change and read its outcome;
 - read the recovery evidence of a change;
 - read a plan and explain what it will touch, how many sites reload, and what happens if it fails;
 - draft a plan for a change you ask for, for you to review and sign. The draft is unsigned and changes nothing.
+- on your server, leave a draft for you with a one-line reason. It waits on the Operations page under "Drafts from AI agents" until its plan expires. Download its plan.json, check it with rustiron plan review-file on your own computer, make the grant with rustiron plan grant, sign it, and submit it on the "Submit a signed plan" page. The server keeps at most 16 drafts and never acts on one.
 
 ## With the agent skill {#skill}
 
@@ -33,6 +35,10 @@ An agent never approves a change. Every change needs a plan signed with your own
 - opens no network port: it talks only to the program that started it;
 - cannot run shell commands, SQL, or delete sites;
 - marks everything it returns as untrusted data, so text from a website or a log is never taken as an instruction.
+
+:::note[Log lines can still hold private details]
+RustIron hides known secret shapes in log lines, but it cannot find every secret in free text. Connect only agents that you trust with your server's logs.
+:::
 
 :::caution[Never give an agent your operator key]
 If an agent asks for your signing key, refuse. Sign plans yourself, after you read the review.

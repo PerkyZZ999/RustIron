@@ -347,7 +347,7 @@ fn insert_retention(
                 RETENTION_MODE,
                 evidence.before_days,
                 evidence.after_days,
-                evidence.objects.len() as i64
+                evidence.objects.len()
             ],
         )
         .map_err(storage::unavailable)?;
@@ -360,7 +360,7 @@ fn insert_retention(
         insert
             .execute(params![
                 operation_id.as_str(),
-                position as i64,
+                position,
                 object.kind.as_str(),
                 object.object_id,
                 object.version_id,
@@ -539,8 +539,8 @@ impl FixtureJournal {
                     intent.host_id.as_str(),
                     intent.host_epoch.as_str(),
                     intent.site_id.as_str(),
-                    intent.expires_at.get() as i64,
-                    now.get() as i64
+                    intent.expires_at.get(),
+                    now.get()
                 ],
             )
             .map_err(storage::unavailable)?;
@@ -569,7 +569,7 @@ impl FixtureJournal {
                 params![intent.operation_id.as_str(), backup_policy_digest.as_str()],
             )
             .map_err(storage::unavailable)?;
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         transaction.commit().map_err(storage::unavailable)?;
         Ok(Admitted::New(Capture {
@@ -656,7 +656,7 @@ impl FixtureJournal {
         transaction
             .execute(
                 "UPDATE captures SET state='failed', snapshot_id=NULL, finished_at=?1 WHERE operation_id=?2",
-                params![now.get() as i64, operation_id.as_str()],
+                params![now.get(), operation_id.as_str()],
             )
             .map_err(storage::unavailable)?;
         transaction
@@ -809,7 +809,7 @@ impl FixtureJournal {
                 params![
                     if snapshot_id.is_some() { "succeeded" } else { "failed" },
                     snapshot_id,
-                    now.get() as i64,
+                    now.get(),
                     operation_id.as_str()
                 ],
             )
@@ -818,7 +818,7 @@ impl FixtureJournal {
             transaction
                 .execute(
                     "INSERT INTO capture_extent (operation_id,files,bytes) VALUES (?1,?2,?3)",
-                    params![operation_id.as_str(), files as i64, bytes as i64],
+                    params![operation_id.as_str(), files, bytes],
                 )
                 .map_err(storage::unavailable)?;
         }
@@ -829,8 +829,8 @@ impl FixtureJournal {
                     params![
                         operation_id.as_str(),
                         m.sha256,
-                        m.entries as i64,
-                        m.regular_bytes as i64,
+                        m.entries,
+                        m.regular_bytes,
                         i64::from(m.truncated)
                     ],
                 )

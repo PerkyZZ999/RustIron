@@ -14,7 +14,7 @@ SPEC = importlib.util.spec_from_file_location("dns_zone_sets", ROOT / "packaging
 tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tool)
 
-ZONE = (ROOT / "docs/validation/S10-W566/lab/zone.txt").read_text()
+ZONE = (ROOT / "crates/contracts/tests/fixtures/dns-zone-listing.txt").read_text()
 # `pdnsutil zone list` output: an $ORIGIN line and tab-separated fields, unsorted.
 LISTING = "$ORIGIN .\n" + "".join(
     "\t".join(line.split(" ", 4)) + "\n" for line in reversed(ZONE.splitlines()))

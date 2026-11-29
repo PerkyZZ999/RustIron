@@ -282,7 +282,7 @@ fn read_sites(
 ) -> Result<Vec<ReportedSite>, ErrorCode> {
     let mut statement=connection.prepare("SELECT site_id,name,generation FROM sites ORDER BY site_id COLLATE BINARY LIMIT ?1 OFFSET ?2").map_err(unavailable)?;
     let raw = statement
-        .query_map(params![limit as i64, offset as i64], raw_site)
+        .query_map(params![limit, offset], raw_site)
         .map_err(unavailable)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(unavailable)?;

@@ -87,7 +87,7 @@ fn dns_import_binds_exact_zone_bytes_for_offline_review() {
     use rustiron_contracts::approval::DnsImportPlan;
 
     let zone = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/validation/S10-W566/lab/zone.txt");
+        .join("../../crates/contracts/tests/fixtures/dns-zone-listing.txt");
     let output = create_dns("dns-zone-import", "--zone-file", &zone);
     assert!(output.status.success(), "{output:?}");
     let plan = DnsImportPlan::decode(&output.stdout).unwrap();
@@ -169,7 +169,7 @@ fn dns_builders_refuse_invalid_input_without_plan_bytes() {
 #[test]
 fn destination_digest_validates_the_projection_offline_and_redacts_invalid_input() {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/validation/S10-W307/projection.json");
+        .join("../../crates/contracts/tests/fixtures/destination-projection.json");
     let temp = Temp::new();
     let invoke = |path: &std::path::Path| {
         Command::new(env!("CARGO_BIN_EXE_rustiron"))
@@ -187,7 +187,7 @@ fn destination_digest_validates_the_projection_offline_and_redacts_invalid_input
         serde_json::from_slice::<Value>(&success.stdout).unwrap(),
         json!({
             "destination_id": "offsite_fixture",
-            "destination_policy_digest": include_str!("../../../docs/validation/S10-W307/projection-digest.txt").trim_end(),
+            "destination_policy_digest": include_str!("../../../crates/contracts/tests/fixtures/destination-projection-digest.txt").trim_end(),
         })
     );
 

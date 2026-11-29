@@ -1,5 +1,6 @@
 //! W234 (B05): the product coordinator unit keeps the W191 lab unit's
 //! confinement and adds only product identity and paths.
+#![cfg(rustiron_lab_records)]
 const PRODUCT: &str = include_str!("../../../packaging/systemd/rustiron-coordinator.service");
 const LAB: &str = include_str!("../../../lab/s10/rustiron-s10-lab-coordinator.service");
 const SYSUSERS: &str = include_str!("../../../packaging/sysusers.d/rustiron-coordinator.conf");

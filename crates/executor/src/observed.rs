@@ -48,6 +48,7 @@ pub(crate) fn admissions(admissions: &[ObservedAdmission]) -> Value {
                 "plan_digest": admission.plan_digest,
                 "grant_digest": admission.grant_digest,
                 "signed": signed,
+                "admitted_at": admission.admitted_at,
             })
         })
         .collect()

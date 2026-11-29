@@ -32,6 +32,7 @@ Prefer the MCP tools when they are available. They are read-only. See [reference
 | One site | `rustiron_site_inspect` | `rustiron site inspect <site_id>` |
 | Site states and problems | `rustiron_host_summary` | `rustiron host summary` |
 | Host problems and what to do | `rustiron_diagnoses` | `rustiron-control --host-status --diagnose` |
+| Why a RustIron service failed | `rustiron_service_logs` | the Console's Logs page |
 | Certificate expiry | `rustiron_certificate_status` | `rustiron host summary` |
 | Last backup and restore test | `rustiron_backup_status` | `rustiron host summary` |
 | Outcome of a change | `rustiron_operation_status` | `rustiron operation status <operation_id>` |
@@ -71,7 +72,7 @@ If a host tool answers `COORDINATOR_NOT_CONFIGURED`, the MCP server runs without
 ### Prepare a change
 
 1. Agree with the user on the verb and its inputs. `rustiron_plan_draft_help` lists the verbs, and with a verb, its flags. Never guess a host ID, epoch, profile digest, or recipe digest: ask the user for them.
-2. Call `rustiron_plan_draft` with the verb and flags. It returns the unsigned plan, its fields, and its blast radius, built by the same code as `rustiron plan create`. Without the MCP server, give the exact `rustiron plan create ...` command instead.
+2. Call `rustiron_plan_draft` with the verb and flags. It returns the unsigned plan, its fields, and its blast radius, built by the same code as `rustiron plan create`. Without the MCP server, give the exact `rustiron plan create ...` command instead. On the server itself, `rustiron_plan_propose` also leaves the draft in the Console for the owner, with a one-line reason.
 3. Show the user every field and the envelope, and say plainly that the plan is unsigned and that the values are their assertions, not checks of the server. Review it with "Review a plan".
-4. The user signs the plan and its grant offline with their operator key (https://docs.rustiron.app/signing-and-plans/), then applies it with `rustiron plan apply-file`, or in the Console.
+4. The user makes the grant with `rustiron plan grant` and signs it offline with their operator key (https://docs.rustiron.app/signing-and-plans/), then applies it with `rustiron plan apply-file`, or in the Console.
 5. Follow it with "Follow a change".

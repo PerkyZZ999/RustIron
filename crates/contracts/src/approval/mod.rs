@@ -68,6 +68,7 @@ pub use credential_rotate::{
     check_credential_rotate_binding,
 };
 pub use delete::{DeleteBindingContext, DeleteGrant, DeletePlan, check_delete_binding};
+pub use destination::MIN_RETENTION_DAYS;
 pub use destination::{
     MAX_PRODUCT_BACKUP_CA_BYTES, MAX_PRODUCT_BACKUP_POLICY_BYTES, MAX_PRODUCT_BACKUP_SECRET_BYTES,
     ProductBackupCredential, ProductBackupPolicy, ProductBackupSite,

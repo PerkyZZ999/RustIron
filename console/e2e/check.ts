@@ -16,6 +16,7 @@ import {
   D090_CSP,
 } from "../src/backend-server";
 import { isObservation, type Observation } from "../src/live";
+import { createAgentSessionsHandler } from "../src/agent-sessions";
 import { createHostLogsHandler } from "../src/logs-backend";
 import { createMailBackend } from "../src/mail-backend";
 import { observationRoute } from "../src/observation-route";
@@ -76,10 +77,13 @@ const routes = [
   "/migration",
   "/migration/emdash/wxr_emdash_01",
   "/operations",
+  "/activity",
   `/operations/${operationId}`,
   "/plans/plan_3HV8RA",
   "/plans/new",
   "/plans/new/review",
+  "/plans/submit",
+  "/plans/drafts/df741da9a0d1965a3d8b2c0f3bd50d5b905b1afb0598a1adb44fe32765605863",
   "/recovery",
   "/recovery/schedules",
   "/recovery/store",
@@ -142,6 +146,10 @@ const server = Bun.serve({
         write: writeApi,
         mail: mailApi,
         hostLogs: hostLogsHandler,
+        agentSessions: createAgentSessionsHandler({
+          getAllowedHosts: () => serverHosts,
+          disableSpawn: true,
+        }),
       },
       { production: false },
     ),
@@ -275,23 +283,44 @@ async function checkReducedMotion(page: Page) {
 /**
  * Item 64: choosing several websites opens the bar and the plan-command dialog;
  * both pass axe and the page does not scroll sideways, in each theme and width.
+ * Item 91: the same for "Renew HTTPS" on Domains.
  */
-/** Chooses the first two websites (fixture or live) and opens "Back up now"; false if fewer than two. */
-async function openBulkDialog(page: Page, label: string): Promise<boolean> {
-  await page.goto(`${server.url}sites`);
+const bulkDialogs = [
+  {
+    path: "sites",
+    action: "Back up now",
+    heading: "Back up 2 websites now?",
+    shows: (text: string) => text.includes("> ./plan-2.json"),
+    problem: "the dialog does not show one plan per website",
+  },
+  {
+    path: "domains",
+    action: "Renew HTTPS",
+    heading: "Renew HTTPS for 2 domains?",
+    shows: (text: string) => (text.match(/plan create certificate-issue /g) ?? []).length === 2,
+    problem: "the dialog does not show one certificate plan per domain",
+  },
+] as const;
+
+/** Chooses the first two entries (fixture or live) and opens the action; false if fewer than two. */
+async function openBulkDialog(
+  page: Page,
+  label: string,
+  dialog: (typeof bulkDialogs)[number],
+): Promise<boolean> {
+  await page.goto(`${server.url}${dialog.path}`);
   await page.locator("h1").waitFor();
   const rows = page.locator('[role="checkbox"][aria-label^="Choose "]');
   await page.waitForTimeout(300);
   if ((await rows.count()) < 2) return false;
   await rows.nth(0).click();
   await rows.nth(1).click();
-  await page.getByRole("button", { name: "Back up now" }).click();
-  await page.getByRole("heading", { name: "Back up 2 websites now?" }).waitFor();
+  await page.getByRole("button", { name: dialog.action }).click();
+  await page.getByRole("heading", { name: dialog.heading }).waitFor();
   // Let the dialog finish fading in, so contrast is measured on its final colors.
   await page.waitForTimeout(400);
   const text = (await page.locator("pre").first().textContent()) ?? "";
-  if (!text.includes("> ./plan-2.json"))
-    failures.push(`${label}: the dialog does not show one plan per website`);
+  if (!dialog.shows(text)) failures.push(`${label}: ${dialog.problem}`);
   return true;
 }
 
@@ -307,9 +336,12 @@ async function checkBulkDialogIn(
   });
   try {
     const page = await context.newPage();
-    if (await openBulkDialog(page, label)) {
-      await checkPage(page, label);
-      checks += 1;
+    for (const dialog of bulkDialogs) {
+      const named = `${label} ${dialog.path}`;
+      if (await openBulkDialog(page, named, dialog)) {
+        await checkPage(page, named);
+        checks += 1;
+      }
     }
   } catch (error) {
     failures.push(`${label}: ${String(error).split("\n")[0]}`);

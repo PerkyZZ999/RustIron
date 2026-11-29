@@ -101,7 +101,7 @@ pub(crate) fn insert(
                 params![
                     operation_id.as_str(),
                     kind,
-                    position as i64,
+                    position,
                     route.prefix,
                     i64::from(route.port)
                 ],

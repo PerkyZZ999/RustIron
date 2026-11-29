@@ -48,7 +48,7 @@ import {
   type Selection,
   useSelection,
 } from "@/components/console/bulk";
-import { buildAppLifecycleCmd } from "./cli-commands";
+import { buildAppLifecycleCmd, buildCertificateIssueCmd } from "./cli-commands";
 import {
   FilterChips,
   ListArea,
@@ -1189,18 +1189,43 @@ function httpsUntil(notAfter: string): string {
     : ` · HTTPS until ${notAfter}`;
 }
 
+/** RustIron renews a managed hostname; an ejected one keeps the operator's HTTPS. */
+const renewable = (d: DomainRecord) => d.siteId !== null && d.renewedBy !== "operator";
+
+/** Renew HTTPS for several domains: one signed `certificate-issue` plan per hostname (item 91). */
+function domainBulkActions(domains: DomainRecord[]): BulkAction[] {
+  return [
+    {
+      label: "Renew HTTPS",
+      question: (n) => `Renew HTTPS for ${n} ${n === 1 ? "domain" : "domains"}?`,
+      command: (hostname) =>
+        buildCertificateIssueCmd({
+          siteId: domains.find((d) => d.hostname === hostname)?.siteId ?? "<site_id>",
+          hostname,
+        }),
+    },
+  ];
+}
+
 function DomainRow({
   dom,
+  selection,
   open,
   onInspect,
 }: {
   dom: DomainRecord;
+  selection: Selection | null;
   open: boolean;
   onInspect: () => void;
 }) {
   const v = domainVerdict(dom);
   return (
     <li className={rowClass}>
+      {selection && renewable(dom) ? (
+        <RowCheck selection={selection} id={dom.hostname} label={dom.hostname} />
+      ) : selection ? (
+        <span className="size-8 shrink-0" />
+      ) : null}
       <div className="min-w-0 flex-1">
         <Link
           className={rowLinkClass}
@@ -1250,6 +1275,8 @@ function DomainsList({
     .sort(domainSorters[sort]);
   const paged = usePaged(visible, `${query}|${filter}|${sort}|${domains.length}`);
   const big = domains.length > SMALL_LIST;
+  const selection = useSelection();
+  const bulk = domains.filter(renewable).length > 1;
   return (
     <div className="flex flex-col gap-4">
       <ListToolbar
@@ -1289,11 +1316,31 @@ function DomainsList({
           setQuery("");
           setFilter("all");
         }}
+        top={
+          <PageCheck
+            enabled={bulk}
+            selection={selection}
+            wholeList={paged.pageCount === 1}
+            pageIds={paged.rows.filter(renewable).map((d) => d.hostname)}
+            noun="domains"
+          />
+        }
+        bottom={
+          <BulkBar
+            selection={selection}
+            matchingIds={visible.filter(renewable).map((d) => d.hostname)}
+            nameOf={(id) => id}
+            noun="domains"
+            one="domain"
+            actions={domainBulkActions(domains)}
+          />
+        }
       >
         {paged.rows.map((dom) => (
           <DomainRow
             key={dom.hostname}
             dom={dom}
+            selection={bulk ? selection : null}
             open={selectedHost === dom.hostname}
             onInspect={() => onInspect(dom.hostname)}
           />

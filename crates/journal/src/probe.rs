@@ -168,8 +168,8 @@ impl FixtureJournal {
                     intent.site_id.as_str(),
                     intent.snapshot_id.as_str(),
                     intent.probe_account,
-                    intent.expires_at.get() as i64,
-                    now.get() as i64
+                    intent.expires_at.get(),
+                    now.get()
                 ],
             )
             .map_err(storage::unavailable)?;
@@ -179,7 +179,7 @@ impl FixtureJournal {
                 params![intent.operation_id.as_str(), backup_policy_digest.as_str()],
             )
             .map_err(storage::unavailable)?;
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         transaction.commit().map_err(storage::unavailable)?;
         Ok(Admitted::New(Probe {
@@ -222,7 +222,7 @@ impl FixtureJournal {
         transaction
             .execute(
                 "UPDATE restore_probes SET state=?1, receipt=?2, finished_at=?3 WHERE operation_id=?4",
-                params![state_text(state), receipt, now.get() as i64, operation_id.as_str()],
+                params![state_text(state), receipt, now.get(), operation_id.as_str()],
             )
             .map_err(storage::unavailable)?;
         transaction.commit().map_err(storage::unavailable)?;

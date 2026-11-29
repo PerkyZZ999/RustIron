@@ -128,7 +128,9 @@ mod tests {
         let site_directory = root.join("credentials/sites/rs_blog9");
         private_dir(&root);
         private_dir(&site_directory);
-        let projection = include_bytes!("../../../../docs/validation/S10-W307/projection.json");
+        let projection = include_bytes!(
+            "../../../../crates/contracts/tests/fixtures/destination-projection.json"
+        );
         private_file(&root.join("backup-destination.json"), projection);
         private_file(&root.join("backup-ca.pem"), b"synthetic CA");
         private_file(&site_directory.join("fetch-aws"), b"synthetic fetch");

@@ -1,5 +1,8 @@
 [profile.default]
 fail-fast = false
+# W826: a hung test fails after 10 minutes instead of stalling the gates.
+slow-timeout = { period = "120s", terminate-after = 5 }
 
 [profile.ci]
 fail-fast = false
+slow-timeout = { period = "120s", terminate-after = 5 }

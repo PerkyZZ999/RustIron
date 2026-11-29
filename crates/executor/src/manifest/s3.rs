@@ -1028,7 +1028,7 @@ mod tests {
             31
         ));
         assert!(
-            !bucket_passes(&versioned, &doc(&lock("COMPLIANCE", "<Days>29</Days>")), 1),
+            !bucket_passes(&versioned, &doc(&lock("COMPLIANCE", "<Days>6</Days>")), 1),
             "never under the floor"
         );
         assert!(!bucket_passes(

@@ -379,7 +379,7 @@ impl FixtureJournal {
                     intent.grant_digest.as_str(),
                     intent.site_id.as_str(),
                     intent.hostname.as_str(),
-                    intent.expires_at.get() as i64,
+                    intent.expires_at.get(),
                 ],
             )
             .map_err(storage::unavailable)?;
@@ -387,7 +387,7 @@ impl FixtureJournal {
             transaction
                 .execute(
                     "INSERT INTO certificate_grants VALUES(?1,?2)",
-                    params![intent.operation_id.as_str(), until.get() as i64],
+                    params![intent.operation_id.as_str(), until.get()],
                 )
                 .map_err(storage::unavailable)?;
         }
@@ -399,7 +399,7 @@ impl FixtureJournal {
                 )
                 .map_err(storage::unavailable)?;
         }
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         transaction.commit().map_err(storage::unavailable)?;
         Ok(Admitted::New(Certificate {
@@ -419,7 +419,7 @@ impl FixtureJournal {
         let changed = match installed {
             Some((sha, not_after)) => self.connection.execute(
                 "UPDATE certificates SET state='installed', certificate_sha256=?1, not_after=?2 WHERE operation_id=?3 AND state='intent'",
-                params![sha.as_str(), not_after.get() as i64, operation_id.as_str()],
+                params![sha.as_str(), not_after.get(), operation_id.as_str()],
             ),
             None => self.connection.execute(
                 "UPDATE certificates SET state='failed' WHERE operation_id=?1 AND state='intent'",
@@ -505,7 +505,7 @@ impl FixtureJournal {
                     "SELECT EXISTS(SELECT 1 FROM certificate_renewals WHERE operation_id=?1 AND started_at>?2)",
                     params![
                         operation.as_str(),
-                        now.get().saturating_sub(RENEW_RETRY_SECONDS) as i64,
+                        now.get().saturating_sub(RENEW_RETRY_SECONDS),
                     ],
                     |row| row.get(0),
                 )
@@ -560,11 +560,7 @@ impl FixtureJournal {
         transaction
             .execute(
                 "INSERT INTO certificate_renewals VALUES(?1,?2,?3,'intent',NULL,NULL)",
-                params![
-                    renewal_id.as_str(),
-                    target.operation_id.as_str(),
-                    now.get() as i64
-                ],
+                params![renewal_id.as_str(), target.operation_id.as_str(), now.get()],
             )
             .map_err(storage::unavailable)?;
         storage::set_clock(&transaction, now)?;
@@ -582,7 +578,7 @@ impl FixtureJournal {
         let changed = match installed {
             Some((sha, not_after)) => self.connection.execute(
                 "UPDATE certificate_renewals SET state='installed', certificate_sha256=?1, not_after=?2 WHERE renewal_id=?3 AND state='intent'",
-                params![sha.as_str(), not_after.get() as i64, renewal_id.as_str()],
+                params![sha.as_str(), not_after.get(), renewal_id.as_str()],
             ),
             None => self.connection.execute(
                 "UPDATE certificate_renewals SET state='failed' WHERE renewal_id=?1 AND state='intent'",

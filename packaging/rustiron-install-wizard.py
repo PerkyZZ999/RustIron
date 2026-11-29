@@ -304,7 +304,9 @@ def render_console_unit(working_dir: str = "/opt/rustiron/console") -> str:
         "SupplementaryGroups=systemd-journal\n"
         f"WorkingDirectory={working_dir}\n"
         "EnvironmentFile=/etc/rustiron-console/env\n"
-        "ExecStart=/usr/local/bin/bun run src/server.ts\n"
+        # W814 (item 74): `bun run` makes the server create /tmp/bun-node-* links that
+        # systemd may not delete from PrivateTmp on a host without Node.js.
+        "ExecStart=/usr/local/bin/bun src/server.ts\n"
         "Restart=on-failure\n"
         "RestartSec=3\n"
         "NoNewPrivileges=yes\n"

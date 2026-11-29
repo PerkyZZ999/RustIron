@@ -160,6 +160,7 @@ fn product_job_credentials_use_a_separate_file_context() {
     );
 }
 
+#[cfg(rustiron_lab_records)]
 #[test]
 fn product_jobs_use_the_capture_entry_context() {
     let lab = include_str!("../../../lab/s07/selinux/rustiron_capture.fc");

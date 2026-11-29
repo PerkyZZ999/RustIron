@@ -81,6 +81,15 @@ function admissionOf(observation: Observation, operationId: string) {
   );
 }
 
+/**
+ * W836 (journal v46): when the executor admitted the operation, by its
+ * checked clock; null for an admission recorded before v46.
+ */
+export function admittedAt(observation: Observation, operationId: string): number | null {
+  const at = admissionOf(observation, operationId)?.admitted_at;
+  return typeof at === "number" && Number.isInteger(at) && at >= 0 ? at : null;
+}
+
 function recordedBytes(
   signed: unknown,
   objects: Record<string, unknown>,

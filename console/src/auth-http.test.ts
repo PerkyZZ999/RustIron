@@ -550,4 +550,43 @@ describe("Console accounts over real Bun HTTP", () => {
     }
     expect(saw429).toBe(true);
   });
+
+  it("records sign-ins, refusals, and user changes in the sign-in log (v0.4 item 96)", () => {
+    const events = backend()
+      .signInEvents(new Request(`${base}/api/activity/sign-ins`))
+      .json() as unknown;
+    return Promise.resolve(events).then((body) => {
+      const { keep_days, events: kept } = body as {
+        keep_days: number;
+        events: { kind: string; ok: boolean; account: string; address: string; by: string }[];
+      };
+      expect(keep_days).toBe(90);
+      const kinds = new Set(kept.map((e) => `${e.kind}:${e.ok}`));
+      for (const expected of [
+        "setup:true",
+        "password:true",
+        "password:false",
+        "code:true",
+        "rate_limited:false",
+        "user_added:true",
+        "role_changed:true",
+        "user_removed:true",
+      ]) {
+        expect(kinds.has(expected)).toBe(true);
+      }
+      // A successful code check names the account even though its body has none.
+      for (const e of kept.filter((k) => k.kind === "code" && k.ok)) {
+        expect(e.account).toEndWith("@example.test");
+      }
+      expect(kept.find((e) => e.kind === "user_added")?.by).toBe(ADMIN.email);
+      expect(kept.find((e) => e.kind === "password")?.address).not.toBe("");
+      // Stored in the Console's own auth database, not in memory.
+      const db = new Database(dbPath, { readonly: true });
+      const count = db.query("SELECT COUNT(*) AS c FROM console_sign_in_log").get() as {
+        c: number;
+      };
+      db.close();
+      expect(count.c).toBe(kept.length);
+    });
+  });
 });

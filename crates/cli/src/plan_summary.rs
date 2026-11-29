@@ -616,6 +616,15 @@ fn describe_body(bytes: &[u8]) -> Option<Description> {
                 "effects",
                 "new OLS generation, reload, all-site probes, restore on failure".to_owned(),
             ),
+            // W819 (v0.4 item 75): the generation replaces what OLS serves.
+            (
+                "warning",
+                "OLS then serves only the sites named above: a managed site that is not \
+                 named stops being served. On a host whose sites were not activated \
+                 through generations (listener operations or proxy routes), check with \
+                 the operator first"
+                    .to_owned(),
+            ),
         ];
         // W368: schema 2 adds one page-cache opt-in.
         if let Some(opt_in) = plan.page_cache() {

@@ -303,11 +303,11 @@ impl FixtureJournal {
                     intent.nonce.as_str(),
                     intent.plan_digest.as_str(),
                     intent.grant_digest.as_str(),
-                    intent.expires_at.get() as i64,
+                    intent.expires_at.get(),
                 ],
             )
             .map_err(storage::unavailable)?;
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         transaction.commit().map_err(storage::unavailable)?;
         Ok(Admitted::New(CredentialRotation {

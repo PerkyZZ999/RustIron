@@ -18,6 +18,7 @@
 mod file_input;
 mod mcp;
 mod mcp_content;
+mod mcp_logs;
 mod plan_create;
 mod plan_draft;
 mod plan_summary;
@@ -58,6 +59,9 @@ struct Args {
     /// The `rustiron-control` that `rustiron_diagnoses` runs (tests only).
     #[arg(long, hide = true, default_value = mcp::DIAGNOSE_PROGRAM)]
     diagnose_program: PathBuf,
+    /// The `sudo` that `rustiron_service_logs` runs (tests only).
+    #[arg(long, hide = true, default_value = mcp_logs::LOGS_PROGRAM)]
+    logs_program: PathBuf,
 }
 
 fn main() -> ExitCode {
@@ -88,6 +92,7 @@ fn main() -> ExitCode {
         max_ols_reloads: args.max_ols_reloads,
         now_override: args.now,
         diagnose_program: args.diagnose_program,
+        logs_program: args.logs_program,
     };
     let stdin = io::stdin();
     let stdout = io::stdout();

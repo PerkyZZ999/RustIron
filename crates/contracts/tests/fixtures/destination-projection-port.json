@@ -1,0 +1,61 @@
+{
+  "schema_version": 2,
+  "destination_id": "offsite_port_fixture",
+  "transport_id": "s3_https_ipv4_v1",
+  "transport": {
+    "store_id": "fixture_store",
+    "endpoint_ipv4": "198.51.100.23",
+    "port": 9443,
+    "region": "fixture-1",
+    "bucket": "rustiron-proof",
+    "repository_root": "sites",
+    "ca_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "egress_profile": "ipv4_tcp_port_v1",
+    "retention_mode": "compliance",
+    "repositories": [
+      {
+        "site_id": "blog13",
+        "repository_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      {
+        "site_id": "blog9",
+        "repository_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    ]
+  },
+  "retention_days": 30,
+  "capture_credential_profile": {
+    "profile_id": "fixture_capture",
+    "scope": "site_capture_v1",
+    "credential_slot": "aws",
+    "principals": [
+      {
+        "site_id": "blog13",
+        "principal_id": "capture_blog13",
+        "authorization_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      {
+        "site_id": "blog9",
+        "principal_id": "capture_blog9",
+        "authorization_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+    ]
+  },
+  "fetch_credential_profile": {
+    "profile_id": "fixture_fetch",
+    "scope": "site_fetch_v1",
+    "credential_slot": "fetch-aws",
+    "principals": [
+      {
+        "site_id": "blog13",
+        "principal_id": "fetch_blog13",
+        "authorization_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      {
+        "site_id": "blog9",
+        "principal_id": "fetch_blog9",
+        "authorization_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ]
+  }
+}

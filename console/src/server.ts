@@ -11,6 +11,7 @@ import {
   createReadOnlyBackendHandlers,
   withD090Headers,
 } from "./backend-server";
+import { createAgentSessionsHandler } from "./agent-sessions";
 import { createHostLogsHandler } from "./logs-backend";
 import { createMailBackend } from "./mail-backend";
 import { createWriteBackendHandlers } from "./write-backend";
@@ -111,6 +112,7 @@ const mailApi = createMailBackend({
   getAllowedHosts: () => hosts,
 });
 const hostLogsHandler = createHostLogsHandler({ getAllowedHosts: () => hosts });
+const agentSessionsHandler = createAgentSessionsHandler({ getAllowedHosts: () => hosts });
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -119,7 +121,14 @@ const server = Bun.serve({
   maxRequestBodySize: 1_048_576,
   routes: {
     ...consoleApiRoutes(
-      { auth: authApi, readOnly: api, write: writeApi, mail: mailApi, hostLogs: hostLogsHandler },
+      {
+        auth: authApi,
+        readOnly: api,
+        write: writeApi,
+        mail: mailApi,
+        hostLogs: hostLogsHandler,
+        agentSessions: agentSessionsHandler,
+      },
       { production: isProd },
     ),
     "/favicon.svg": servePublicAsset("/favicon.svg"),

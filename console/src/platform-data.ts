@@ -75,6 +75,8 @@ export type DomainRecord = {
   hostname: string;
   serves: string;
   siteHref: string | null;
+  /** The managed site behind the hostname (the plan's `--site-id`). */
+  siteId: string | null;
   certificate: "valid" | "renewal_failed" | "expires_soon" | "not_issued";
   certificateLabel: string;
   notAfter: string;
@@ -546,6 +548,7 @@ export const fixtureDomains: DomainRecord[] = [
     hostname: "shop.lab.test",
     serves: "WordPress site",
     siteHref: "/sites/site_8KD2QW",
+    siteId: "site_8KD2QW",
     certificate: "renewal_failed",
     certificateLabel: "Renewal failed · 11 d",
     notAfter: "28 Nov 2026",
@@ -561,6 +564,7 @@ export const fixtureDomains: DomainRecord[] = [
     hostname: "emdash.lab.test",
     serves: "EmDash CMS (Node 22)",
     siteHref: "/apps/app_emdash",
+    siteId: "emdash1",
     certificate: "valid",
     certificateLabel: "Valid · 79 d",
     notAfter: "10 Feb 2027",
@@ -576,6 +580,7 @@ export const fixtureDomains: DomainRecord[] = [
     hostname: "api.lab.test",
     serves: "Bun 1.4 app",
     siteHref: "/apps/app_api",
+    siteId: "bunapi",
     certificate: "valid",
     certificateLabel: "Valid · 79 d",
     notAfter: "10 Feb 2027",
@@ -591,6 +596,7 @@ export const fixtureDomains: DomainRecord[] = [
     hostname: "blog.lab.test",
     serves: "WordPress site",
     siteHref: "/sites/site_4HX9KC",
+    siteId: "site_4HX9KC",
     certificate: "valid",
     certificateLabel: "Valid · 74 d",
     notAfter: "05 Feb 2027",
@@ -606,6 +612,7 @@ export const fixtureDomains: DomainRecord[] = [
     hostname: "docs.lab.test",
     serves: "Static site · ejected",
     siteHref: "/sites/site_9BN3TF",
+    siteId: "site_9BN3TF",
     certificate: "valid",
     certificateLabel: "Valid · 54 d",
     notAfter: "17 Jan 2027",
@@ -621,6 +628,7 @@ export const fixtureDomains: DomainRecord[] = [
     hostname: "news.lab.test",
     serves: "WordPress · partial",
     siteHref: "/sites/site_6RT1ZM",
+    siteId: "site_6RT1ZM",
     certificate: "not_issued",
     certificateLabel: "Not issued",
     notAfter: "—",
@@ -1023,6 +1031,7 @@ export function liveDomains(sites: Site[], observation: Observation): DomainReco
       hostname: site.domain,
       serves: ejected ? "Site · ejected" : site.runtime,
       siteHref: `/sites/${site.id}`,
+      siteId: site.id,
       certificate: "not_issued",
       certificateLabel: ejected ? "Operator managed" : "Not observed in journal",
       notAfter: "Not in journal summary",

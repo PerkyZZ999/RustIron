@@ -22,6 +22,7 @@ import {
 import {
   COORDINATOR_DEADLINE_MS,
   coordinatorDoctor,
+  coordinatorDraftList,
   coordinatorEvidenceExport,
   coordinatorOperationStatus,
   coordinatorSiteInspect,
@@ -143,6 +144,8 @@ describe("coordinator-client (READ-PROTOCOL.md v1 IPC)", () => {
     expect(status.ok).toBe(true);
     const evidence = await coordinatorEvidenceExport(sock, "op_w612_1");
     expect(evidence.ok).toBe(true);
+    const drafts = await coordinatorDraftList(sock);
+    expect(drafts.ok).toBe(true);
 
     expect(methodsSeen).toEqual([
       "doctor",
@@ -150,6 +153,7 @@ describe("coordinator-client (READ-PROTOCOL.md v1 IPC)", () => {
       "site_inspect",
       "operation_status",
       "evidence_export",
+      "draft_list",
     ]);
   });
 
@@ -418,6 +422,9 @@ describe("backend-server (D-090 loopback hardening)", () => {
       makeReq("/api/coordinator/evidence/op_w612_1"),
     );
     expect(evRes.status).toBe(200);
+
+    const draftsRes = await api.coordinatorDrafts(makeReq("/api/coordinator/drafts"));
+    expect(draftsRes.status).toBe(200);
 
     const badSiteRes = await api.coordinatorSiteInspect(makeReq("/api/coordinator/sites/bad%3Bid"));
     expect(badSiteRes.status).toBe(400);

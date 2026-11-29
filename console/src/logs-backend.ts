@@ -115,7 +115,7 @@ function isJournalPermissionHint(stderr: string): boolean {
   );
 }
 
-async function readBoundedText(
+export async function readBoundedText(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
 ): Promise<{ text: string; truncated: boolean }> {

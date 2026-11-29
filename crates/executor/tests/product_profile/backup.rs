@@ -46,9 +46,10 @@ mod write_faults;
 
 // Keep SSHSIG child processes from inheriting another fixture's journal lease.
 static BACKUP_TESTS: Mutex<()> = Mutex::new(());
-const PROJECTION: &[u8] = include_bytes!("../../../../docs/validation/S10-W307/projection.json");
+const PROJECTION: &[u8] =
+    include_bytes!("../../../../crates/contracts/tests/fixtures/destination-projection.json");
 const PROJECTION_DIGEST: &str =
-    include_str!("../../../../docs/validation/S10-W307/projection-digest.txt");
+    include_str!("../../../../crates/contracts/tests/fixtures/destination-projection-digest.txt");
 
 struct BackupFixture {
     _serial: MutexGuard<'static, ()>,

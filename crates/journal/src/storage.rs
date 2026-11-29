@@ -71,8 +71,9 @@ const APPLICATION_ID: i64 = 0x52494a52;
 /// v42 records the hostname of a single-name static ejection (W587, D-097);
 /// v43 records P27 modern app provisions, releases, steps, and lifecycles (W597, D-099);
 /// v44 records P13 signed site credential rotations (W608, D-100);
-/// v45 records D-102 full-stack app topologies, Caddy generations, and app DB targets (W656).
-const SCHEMA_VERSION: i64 = 45;
+/// v45 records D-102 full-stack app topologies, Caddy generations, and app DB targets (W656);
+/// v46 records when each signed admission was admitted (W836, v0.4 item 96).
+const SCHEMA_VERSION: i64 = 46;
 /// The first version whose `apps`/`app_releases`/`credential_rotations` admit
 /// `static_v1` and app DB rotation targets and append `app_fullstack_specs` / `caddy_generations`.
 const FULLSTACK_APPS_VERSION: i64 = 45;
@@ -113,7 +114,7 @@ const STATIC_IMPORT_VERSION: i64 = 26;
 const LEGACY_IMPORTS: &str = "CREATE TABLE imports (operation_id TEXT PRIMARY KEY REFERENCES provisions(operation_id), archive_sha256 TEXT NOT NULL CHECK(length(archive_sha256)=64 AND archive_sha256 NOT GLOB '*[^0-9a-f]*'), manifest_sha256 TEXT NOT NULL CHECK(length(manifest_sha256)=64 AND manifest_sha256 NOT GLOB '*[^0-9a-f]*'), file_entries INTEGER NOT NULL CHECK(file_entries BETWEEN 1 AND 200000), file_bytes INTEGER NOT NULL CHECK(file_bytes>=0), dump_bytes INTEGER NOT NULL CHECK(dump_bytes BETWEEN 1 AND 2147483648), target_php TEXT NOT NULL CHECK(length(target_php) BETWEEN 3 AND 4 AND target_php GLOB '[5-9].[0-9]*' AND substr(target_php,3) NOT GLOB '*[^0-9]*')) STRICT";
 /// Supported in-place migration sources and how many `SCHEMA` entries each
 /// has; later entries are only ever appended.
-const MIGRATION_SOURCES: [(i64, usize); 42] = [
+const MIGRATION_SOURCES: [(i64, usize); 43] = [
     (3, 6),
     (4, 7),
     (5, 9),
@@ -156,8 +157,9 @@ const MIGRATION_SOURCES: [(i64, usize); 42] = [
     (42, 75),
     (43, 81),
     (44, 83),
+    (45, 86),
 ];
-const SCHEMA: [(&str, &str); 86] = [
+const SCHEMA: [(&str, &str); 87] = [
     (
         "metadata",
         "CREATE TABLE metadata (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL CHECK(version=1), host_id TEXT NOT NULL, host_epoch TEXT NOT NULL, last_time INTEGER NOT NULL CHECK(last_time>=0)) STRICT",
@@ -501,6 +503,10 @@ const SCHEMA: [(&str, &str); 86] = [
     (
         "one_active_caddy_generation",
         "CREATE UNIQUE INDEX one_active_caddy_generation ON caddy_generations((1)) WHERE state='active'",
+    ),
+    (
+        "admission_times",
+        "CREATE TABLE admission_times (operation_id TEXT PRIMARY KEY CHECK(length(operation_id) BETWEEN 1 AND 64), admitted_at INTEGER NOT NULL CHECK(admitted_at>=0)) STRICT",
     ),
 ];
 
@@ -1166,8 +1172,8 @@ pub(crate) fn insert(c: &Connection, i: &Intent) -> Result<(), JournalError> {
             i.predecessor_digest.as_str(),
             i.target_generation.as_str(),
             i.target_digest.as_str(),
-            i.expires_at.get() as i64,
-            i.compensation_valid_until.get() as i64
+            i.expires_at.get(),
+            i.compensation_valid_until.get()
         ],
     )
     .map_err(unavailable)?;
@@ -1283,7 +1289,7 @@ pub(crate) fn check_clock(c: &Connection, now: Timestamp) -> Result<(), JournalE
 pub(crate) fn set_clock(c: &Connection, now: Timestamp) -> Result<(), JournalError> {
     c.execute(
         "UPDATE metadata SET last_time=?1 WHERE singleton=1",
-        [now.get() as i64],
+        [now.get()],
     )
     .map_err(unavailable)?;
     Ok(())
@@ -1306,7 +1312,7 @@ mod migration_crash_tests {
     /// later tables and the re-adoption tables dropped and `provisions` rebuilt with the v16 state check.
     fn to_v16() -> String {
         format!(
-            "PRAGMA foreign_keys=OFF; DROP TABLE caddy_generations; DROP TABLE app_fullstack_specs; DROP TABLE credential_rotations; DROP TABLE app_lifecycles; DROP TABLE app_release_steps; DROP TABLE app_releases; DROP TABLE apps; DROP TABLE static_ejections; DROP TABLE proxy_routes; DROP TABLE dns_change_sets; DROP TABLE dns_changes; DROP TABLE dns_imports; DROP TABLE restore_steps; DROP TABLE restore_attempts; DROP TABLE site_restores; DROP TABLE clone_scrub_grants; DROP TABLE quota_changes; DROP TABLE deletions; DROP TABLE update_rollbacks; DROP TABLE update_steps; DROP TABLE update_components; DROP TABLE updates; DROP TABLE retirements; DROP TABLE clone_scrubs; DROP TABLE clone_steps; DROP TABLE clones; DROP TABLE certificate_aliases; DROP TABLE import_aliases; DROP TABLE import_sources; DROP TABLE certificate_renewals; DROP TABLE certificate_grants; DROP TABLE certificates; DROP TABLE import_scrubs; DROP TABLE import_steps; DROP TABLE imports; DROP TABLE admission_signatures; DROP TABLE signed_objects; DROP TABLE page_cache_recipes; DROP TABLE capture_object_retention; DROP TABLE capture_lock_checks; DROP TABLE capture_refusals; DROP TABLE allocation_floors; DROP TABLE ols_adoptions; DROP TABLE provision_adoptions; DROP TABLE readoptions; \
+            "PRAGMA foreign_keys=OFF; DROP TABLE admission_times; DROP TABLE caddy_generations; DROP TABLE app_fullstack_specs; DROP TABLE credential_rotations; DROP TABLE app_lifecycles; DROP TABLE app_release_steps; DROP TABLE app_releases; DROP TABLE apps; DROP TABLE static_ejections; DROP TABLE proxy_routes; DROP TABLE dns_change_sets; DROP TABLE dns_changes; DROP TABLE dns_imports; DROP TABLE restore_steps; DROP TABLE restore_attempts; DROP TABLE site_restores; DROP TABLE clone_scrub_grants; DROP TABLE quota_changes; DROP TABLE deletions; DROP TABLE update_rollbacks; DROP TABLE update_steps; DROP TABLE update_components; DROP TABLE updates; DROP TABLE retirements; DROP TABLE clone_scrubs; DROP TABLE clone_steps; DROP TABLE clones; DROP TABLE certificate_aliases; DROP TABLE import_aliases; DROP TABLE import_sources; DROP TABLE certificate_renewals; DROP TABLE certificate_grants; DROP TABLE certificates; DROP TABLE import_scrubs; DROP TABLE import_steps; DROP TABLE imports; DROP TABLE admission_signatures; DROP TABLE signed_objects; DROP TABLE page_cache_recipes; DROP TABLE capture_object_retention; DROP TABLE capture_lock_checks; DROP TABLE capture_refusals; DROP TABLE allocation_floors; DROP TABLE ols_adoptions; DROP TABLE provision_adoptions; DROP TABLE readoptions; \
              CREATE TEMP TABLE p AS SELECT * FROM provisions; DROP TABLE provisions; {}; INSERT INTO provisions SELECT * FROM temp.p; DROP TABLE temp.p; {};",
             super::LEGACY_PROVISIONS,
             super::schema_sql("one_running_provision").unwrap()

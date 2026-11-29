@@ -669,6 +669,39 @@ export function ResourceChart({
 /** `live` pages read the data source; others are mockup samples and say so
  * whenever the Console runs on a real host (live, loading, or unavailable), so
  * sample rows are never taken as the host (W732, QA-01). */
+/**
+ * Item 97: the page frame while a lazily loaded page's code arrives, so a cold
+ * load shows the shape of a page instead of a blank area.
+ */
+export function PageSkeleton() {
+  return (
+    <div className="page" aria-busy="true">
+      <span role="status" className="sr-only">
+        Loading the page
+      </span>
+      <div className="flex flex-col gap-3" aria-hidden="true">
+        <div className="skeleton-shimmer h-3 w-28 rounded" />
+        <div className="skeleton-shimmer h-7 w-56 rounded" />
+        <div className="skeleton-shimmer h-4 w-80 max-w-full rounded" />
+      </div>
+      <div
+        className="mt-6 divide-y divide-border overflow-hidden rounded-panel border border-border bg-surface"
+        aria-hidden="true"
+      >
+        {[72, 56, 64, 48].map((width) => (
+          <div key={width} className="flex items-center gap-4 px-5 py-4">
+            <div className="flex flex-1 flex-col gap-2">
+              <div className="skeleton-shimmer h-4 rounded" style={{ width: `${width}%` }} />
+              <div className="skeleton-shimmer h-3 w-2/5 rounded" />
+            </div>
+            <div className="skeleton-shimmer h-6 w-20 rounded-full" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Page({ children, live = false }: { children: ReactNode; live?: boolean }) {
   const { source } = useData();
   return (

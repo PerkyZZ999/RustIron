@@ -4,3 +4,15 @@
 #   usermod -aG rustiron-agents ACCOUNT
 # The exact argument list keeps --write-tier out of reach.
 %rustiron-agents ALL=(rustiron-coordinator) NOPASSWD: /usr/libexec/rustiron/rustiron-mcp --socket /run/rustiron-coordinator/control.sock
+
+# W837 (D-110): rustiron-mcp, running as rustiron-coordinator, may read the
+# journal of these six RustIron units through rustiron_service_logs: its own
+# user with the group systemd-journal, exactly these arguments, nothing else.
+# The coordinator service itself runs with NoNewPrivileges and cannot use sudo.
+Cmnd_Alias RUSTIRON_SERVICE_LOGS = /usr/bin/journalctl -u rustiron-executor.service -r -n 100 -o json --output-fields\=PRIORITY\,MESSAGE --no-pager -q, \
+    /usr/bin/journalctl -u rustiron-coordinator.service -r -n 100 -o json --output-fields\=PRIORITY\,MESSAGE --no-pager -q, \
+    /usr/bin/journalctl -u rustiron-admin-helper.service -r -n 100 -o json --output-fields\=PRIORITY\,MESSAGE --no-pager -q, \
+    /usr/bin/journalctl -u rustiron-caddy.service -r -n 100 -o json --output-fields\=PRIORITY\,MESSAGE --no-pager -q, \
+    /usr/bin/journalctl -u rustiron-site-cron.service -r -n 100 -o json --output-fields\=PRIORITY\,MESSAGE --no-pager -q, \
+    /usr/bin/journalctl -u rustiron-scheduled-capture.service -r -n 100 -o json --output-fields\=PRIORITY\,MESSAGE --no-pager -q
+rustiron-coordinator ALL=(:systemd-journal) NOPASSWD: RUSTIRON_SERVICE_LOGS

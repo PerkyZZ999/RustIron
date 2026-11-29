@@ -5,7 +5,7 @@
 //! `rustiron_plan_apply_approved`, which validates canonical plan/grant bounds
 //! and forwards byte-exact externally signed grants to the local coordinator.
 
-use crate::{plan_draft, plan_summary};
+use crate::{mcp_logs, plan_draft, plan_summary};
 use rustiron_contracts::{
     ApiError, ErrorCode, Id, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, PageLimit, ReadCommand,
     ReadData, Request, Response,
@@ -63,6 +63,9 @@ pub(crate) struct WritePolicy {
     /// W786 (D-107): the fixed `rustiron-control` that `rustiron_diagnoses`
     /// runs with `--host-status --diagnose` and no other argument.
     pub(crate) diagnose_program: std::path::PathBuf,
+    /// W837 (D-110): the `sudo` that `rustiron_service_logs` runs with one
+    /// fixed `journalctl` line per service.
+    pub(crate) logs_program: std::path::PathBuf,
 }
 
 /// The installed coordinator binary, the default for `diagnose_program`.
@@ -309,7 +312,10 @@ pub(crate) fn handle_line(
             }),
         )),
         "ping" => Some(jsonrpc_ok(id, json!({}))),
-        "tools/list" => Some(jsonrpc_ok(id, json!({ "tools": tool_descriptors(policy) }))),
+        "tools/list" => Some(jsonrpc_ok(
+            id,
+            json!({ "tools": tool_descriptors(policy, socket.is_some()) }),
+        )),
         "tools/call" => Some(handle_tool_call(id, req.params, socket, policy)),
         // W784 (D-106): the Docs & KB guides as read-only resources, and prompts.
         "resources/list" => Some(jsonrpc_ok(id, crate::mcp_content::resource_list())),
@@ -353,7 +359,7 @@ fn read_only_annotations() -> Value {
     })
 }
 
-fn tool_descriptors(policy: &WritePolicy) -> Value {
+fn tool_descriptors(policy: &WritePolicy, has_socket: bool) -> Value {
     let ann = read_only_annotations();
     let mut tools = vec![
         json!({
@@ -412,6 +418,20 @@ fn tool_descriptors(policy: &WritePolicy) -> Value {
             "name": "rustiron_diagnoses",
             "description": "Read-only host diagnoses from the installed rustiron-control --host-status --diagnose: clock, SELinux, SSH policy, firewall, storage, memory pressure, services, databases, Caddy, packages, and the support matrix. Lists the problems with their reason and suggested action, and counts the passed checks. Changes nothing. Available on the host only.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": ann
+        }),
+        json!({
+            "name": "rustiron_service_logs",
+            "description": "Read-only recent journal entries of one RustIron service, newest first: time (Unix seconds), priority, and message. Messages are redacted for known secret shapes and cut to 600 characters; redaction cannot catch every secret. Only RustIron's own services; third-party services and the Console are not readable here. Available on the host only.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "service": { "type": "string", "enum": mcp_logs::service_keys() },
+                    "lines": { "type": "integer", "minimum": 1, "maximum": mcp_logs::MAX_ENTRIES, "default": mcp_logs::DEFAULT_ENTRIES }
+                },
+                "required": ["service"],
+                "additionalProperties": false
+            },
             "annotations": ann
         }),
         json!({
@@ -483,6 +503,29 @@ fn tool_descriptors(policy: &WritePolicy) -> Value {
             "annotations": ann
         }),
     ];
+    // W828 (D-109): only a host-local server can leave a draft for the owner.
+    if has_socket {
+        tools.push(json!({
+            "name": "rustiron_plan_propose",
+            "description": "Draft one UNSIGNED plan exactly like rustiron_plan_draft and leave it in the server's draft inbox, where the owner sees it in the Console with your reason. `reason` is one line (at most 280 characters) saying why the change is needed. The draft gives you no power: nothing happens unless the owner checks the plan on their own computer, signs it, and submits it. The inbox keeps at most 16 drafts, each until its plan expires.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["verb", "reason"],
+                "properties": {
+                    "verb": { "type": "string" },
+                    "flags": { "type": "object" },
+                    "reason": { "type": "string", "maxLength": 280 }
+                },
+                "additionalProperties": false
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }));
+    }
     if policy.tier != WriteTier::Read {
         tools.push(json!({
             "name": "rustiron_plan_apply_approved",
@@ -532,8 +575,10 @@ fn tool_title(name: &str) -> &'static str {
         "rustiron_plan_inspect" => "Read a plan",
         "rustiron_plan_envelope" => "Plan blast radius",
         "rustiron_diagnoses" => "Host diagnoses",
+        "rustiron_service_logs" => "Service logs",
         "rustiron_plan_draft" => "Draft an unsigned plan",
         "rustiron_plan_draft_help" => "Plan draft help",
+        "rustiron_plan_propose" => "Propose a plan to the owner",
         "rustiron_plan_apply_approved" => "Apply an approved plan",
         _ => "RustIron tool",
     }
@@ -599,9 +644,26 @@ struct PlanDraftArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct PlanProposeArgs {
+    verb: String,
+    #[serde(default)]
+    flags: serde_json::Map<String, Value>,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PlanDraftHelpArgs {
     #[serde(default)]
     verb: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ServiceLogsArgs {
+    service: String,
+    #[serde(default)]
+    lines: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -729,10 +791,25 @@ fn handle_tool_call(
             Ok(_) => tool_diagnoses(id, &policy.diagnose_program),
             Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
         },
-        "rustiron_plan_draft" => match parse_args::<PlanDraftArgs>(call.arguments) {
-            Ok(args) => tool_plan_draft(id, &args.verb, &args.flags),
+        "rustiron_service_logs" => match parse_args::<ServiceLogsArgs>(call.arguments) {
+            Ok(args) => {
+                match mcp_logs::service_logs(&policy.logs_program, &args.service, args.lines) {
+                    Ok(result) => tool_result(id, result, false),
+                    Err((code, message)) => tool_error(id, code, message),
+                }
+            }
             Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
         },
+        "rustiron_plan_draft" => match parse_args::<PlanDraftArgs>(call.arguments) {
+            Ok(args) => tool_plan_draft(id, socket, &args.verb, &args.flags),
+            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
+        },
+        "rustiron_plan_propose" if socket.is_some() => {
+            match parse_args::<PlanProposeArgs>(call.arguments) {
+                Ok(args) => tool_plan_propose(id, socket, policy, &args),
+                Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
+            }
+        }
         "rustiron_plan_draft_help" => match parse_args::<PlanDraftHelpArgs>(call.arguments) {
             Ok(args) => match plan_draft::help(args.verb.as_deref()) {
                 Ok(text) => tool_result(
@@ -990,57 +1067,104 @@ fn tool_diagnoses(id: Value, program: &Path) -> Value {
 }
 
 fn run_diagnose(program: &Path) -> Result<Value, &'static str> {
-    use std::{
-        io::Read,
-        process::{Command, Stdio},
-    };
-    if !program.is_absolute() || !program.is_file() {
-        return Err("DIAGNOSE_NOT_AVAILABLE");
-    }
     // `--host-status` is the mode; `--diagnose` turns that status into findings.
-    let mut child = Command::new(program)
-        .args(["--host-status", "--diagnose"])
-        .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "DIAGNOSE_NOT_AVAILABLE")?;
-    let stdout = child.stdout.take().ok_or("DIAGNOSE_FAILED")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let read = stdout.take(DIAGNOSE_MAX_BYTES + 1).read_to_end(&mut bytes);
-        read.map(|_| bytes)
-    });
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|_| "DIAGNOSE_FAILED")? {
-            break status;
-        }
-        if started.elapsed() > DIAGNOSE_TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("DIAGNOSE_TIMED_OUT");
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let bytes = reader
-        .join()
-        .map_err(|_| "DIAGNOSE_FAILED")?
-        .map_err(|_| "DIAGNOSE_FAILED")?;
-    if !status.success() || bytes.len() as u64 > DIAGNOSE_MAX_BYTES {
+    let run = run_bounded(
+        program,
+        &["--host-status", "--diagnose"],
+        DIAGNOSE_MAX_BYTES,
+        DIAGNOSE_TIMEOUT,
+    )
+    .map_err(|failure| match failure {
+        RunFailure::NotAvailable => "DIAGNOSE_NOT_AVAILABLE",
+        RunFailure::Failed => "DIAGNOSE_FAILED",
+        RunFailure::TimedOut => "DIAGNOSE_TIMED_OUT",
+    })?;
+    if !run.success || run.truncated {
         return Err("DIAGNOSE_FAILED");
     }
-    let diagnosis: Value = serde_json::from_slice(&bytes).map_err(|_| "DIAGNOSE_FAILED")?;
+    let diagnosis: Value = serde_json::from_slice(&run.bytes).map_err(|_| "DIAGNOSE_FAILED")?;
     if !diagnosis["findings"].is_array() {
         return Err("DIAGNOSE_FAILED");
     }
     Ok(diagnosis)
 }
 
+/// What a fixed program wrote, up to `max` bytes; `truncated` when it wrote more.
+pub(crate) struct BoundedRun {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) truncated: bool,
+    pub(crate) success: bool,
+}
+
+pub(crate) enum RunFailure {
+    NotAvailable,
+    Failed,
+    TimedOut,
+}
+
+/// Runs one fixed program with fixed arguments, an empty environment, no
+/// stdin, and no stderr, bounded in time and output (W786, W837).
+pub(crate) fn run_bounded(
+    program: &Path,
+    args: &[&str],
+    max: u64,
+    timeout: Duration,
+) -> Result<BoundedRun, RunFailure> {
+    use std::{
+        io::Read,
+        process::{Command, Stdio},
+    };
+    if !program.is_absolute() || !program.is_file() {
+        return Err(RunFailure::NotAvailable);
+    }
+    let mut child = Command::new(program)
+        .args(args)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| RunFailure::NotAvailable)?;
+    let stdout = child.stdout.take().ok_or(RunFailure::Failed)?;
+    // Dropping the pipe after `max + 1` bytes stops a program that writes more.
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let read = stdout.take(max + 1).read_to_end(&mut bytes);
+        read.map(|_| bytes)
+    });
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|_| RunFailure::Failed)? {
+            break status;
+        }
+        if started.elapsed() > timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(RunFailure::TimedOut);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut bytes = reader
+        .join()
+        .map_err(|_| RunFailure::Failed)?
+        .map_err(|_| RunFailure::Failed)?;
+    let truncated = bytes.len() as u64 > max;
+    bytes.truncate(usize::try_from(max).unwrap_or(usize::MAX));
+    Ok(BoundedRun {
+        bytes,
+        truncated,
+        success: status.success(),
+    })
+}
+
 /// W780 (item 50): one unsigned plan from the `plan create` builders, with its
 /// review fields and blast radius. Nothing is signed, stored, or submitted.
-fn tool_plan_draft(id: Value, verb: &str, flags: &serde_json::Map<String, Value>) -> Value {
+fn tool_plan_draft(
+    id: Value,
+    socket: Option<&Path>,
+    verb: &str,
+    flags: &serde_json::Map<String, Value>,
+) -> Value {
     let bytes = match plan_draft::draft(verb, flags) {
         Ok(bytes) => bytes,
         Err(refused) => return tool_error(id, refused.code, &refused.message),
@@ -1060,19 +1184,183 @@ fn tool_plan_draft(id: Value, verb: &str, flags: &serde_json::Map<String, Value>
         .into_iter()
         .map(|(label, value)| json!({ "label": label, "value": escape_human(&value) }))
         .collect();
-    tool_result(
-        id,
+    let mut result = json!({
+        "unsigned_plan": text,
+        "verb": plan_verb,
+        "plan_digest": digest,
+        "fields": fields,
+        "envelope": envelope,
+        "authority": "none_unsigned_draft",
+        "next_step": "Show this plan to the operator. It is unsigned: the operator reviews it with `rustiron plan review-file`, then signs it offline and applies it. This tool cannot sign, store, or submit it.",
+    });
+    if plan_verb == "config_activate" {
+        result["served_sites_check"] = served_sites_check(socket, &bytes);
+    }
+    tool_result(id, result, false)
+}
+
+/// W828 (D-109): the draft of `rustiron_plan_draft`, left in the coordinator's
+/// inbox for the owner. It carries no authority and is never forwarded.
+fn tool_plan_propose(
+    id: Value,
+    socket: Option<&Path>,
+    policy: &WritePolicy,
+    args: &PlanProposeArgs,
+) -> Value {
+    use rustiron_contracts::draft::{
+        DraftRequest, decode_draft_reply, encode_draft_request, valid_reason,
+    };
+    let Some(path) = socket else {
+        return tool_error(
+            id,
+            "COORDINATOR_NOT_CONFIGURED",
+            "No local coordinator socket configured.",
+        );
+    };
+    if !valid_reason(&args.reason) {
+        return tool_error(
+            id,
+            "INVALID_REASON",
+            "Give one line of at most 280 characters.",
+        );
+    }
+    let plan = match plan_draft::draft(&args.verb, &args.flags) {
+        Ok(bytes) => bytes,
+        Err(refused) => return tool_error(id, refused.code, &refused.message),
+    };
+    let agent = policy.agent_id.as_deref().unwrap_or("mcp_agent");
+    let seq = REQ_SEQ.fetch_add(1, Ordering::Relaxed);
+    let (Ok(request_id), Ok(agent_id)) = (
+        Id::try_from(format!("mcp-{}-{seq}", std::process::id())),
+        Id::try_from(agent.to_owned()),
+    ) else {
+        return tool_error(id, "INVALID_REQUEST", "Request or agent ID out of bounds.");
+    };
+    let request = DraftRequest::Put {
+        request_id: request_id.clone(),
+        plan,
+        agent_id,
+        reason: args.reason.clone(),
+    };
+    let exchange = || -> Result<Value, String> {
+        let bytes =
+            encode_draft_request(&request).map_err(|e| format!("{:?}", e.api_error().code()))?;
+        let deadline = Instant::now() + DEADLINE;
+        let uid = local::operator_uid().map_err(|code| format!("{code:?}"))?;
+        let mut stream = local::connect(path, uid, deadline).map_err(|code| format!("{code:?}"))?;
+        local::write_frame(
+            &mut stream,
+            &bytes,
+            MAX_REQUEST_BYTES,
+            ErrorCode::RequestTooLarge,
+            deadline,
+        )
+        .map_err(|code| format!("{code:?}"))?;
+        let reply = local::read_frame(
+            &mut stream,
+            MAX_RESPONSE_BYTES,
+            ErrorCode::ResponseTooLarge,
+            deadline,
+        )
+        .map_err(|code| format!("{code:?}"))?;
+        decode_draft_reply(&reply, &request_id, "draft_put")
+    };
+    match exchange() {
+        Ok(value) => {
+            let kept = matches!(value["outcome"].as_str(), Some("kept" | "already_kept"));
+            tool_result(
+                id,
+                json!({
+                    "draft_id": value["draft_id"],
+                    "outcome": value["outcome"],
+                    "authority": "none_unsigned_draft",
+                    "next_step": if kept {
+                        "Tell the owner a draft waits in the Console (Operations, Drafts from AI agents). They check it with `rustiron plan review-file` on their own computer, make the grant, sign it, and submit it. Do not describe it as approved."
+                    } else {
+                        "The draft was not kept. With inbox_full, ask the owner to deal with the waiting drafts first; with expired, draft again with a later window."
+                    },
+                }),
+                !kept,
+            )
+        }
+        Err(code) => tool_error(id, "DRAFT_NOT_KEPT", &code),
+    }
+}
+
+/// W819 (v0.4 item 75): a `config_activate` generation serves only the sites it
+/// names. Compare them with the sites this host's journal records as managed,
+/// so a draft that would stop serving a site says which, before anyone signs.
+/// Read-only; on any read failure the check says it was not done.
+fn served_sites_check(socket: Option<&Path>, plan: &[u8]) -> Value {
+    let Ok(plan) = rustiron_contracts::approval::OlsPlan::decode(plan) else {
+        return json!({ "status": "not_checked", "reason": "not an OLS activation plan" });
+    };
+    let named: std::collections::BTreeSet<&str> = plan
+        .site_ids()
+        .iter()
+        .map(rustiron_contracts::approval::SiteId::as_str)
+        .collect();
+    let Some(path) = socket else {
+        return json!({ "status": "not_checked", "reason": "no coordinator socket" });
+    };
+    match managed_site_ids(path) {
+        Ok(managed) => served_sites_verdict(&named, &managed),
+        Err(code) => json!({ "status": "not_checked", "reason": format!("{code:?}") }),
+    }
+}
+
+/// Every managed site in the journal, page by page (at most 10 pages of 100).
+fn managed_site_ids(path: &Path) -> Result<Vec<String>, ErrorCode> {
+    let limit = PageLimit::try_from(rustiron_contracts::MAX_PAGE_SIZE)
+        .map_err(|_| ErrorCode::InvalidRequest)?;
+    let mut cursor = None;
+    let mut managed = Vec::new();
+    for _ in 0..10 {
+        let seq = REQ_SEQ.fetch_add(1, Ordering::Relaxed);
+        let request_id = Id::try_from(format!("mcp-{}-{seq}", std::process::id()))
+            .map_err(|_| ErrorCode::InvalidRequest)?;
+        let request = Request {
+            request_id,
+            command: ReadCommand::SiteList { limit, cursor },
+        };
+        let Ok(ReadData::SiteList(page)) = exchange_read(path, &request)?.result else {
+            return Err(ErrorCode::DependencyUnavailable);
+        };
+        managed.extend(
+            page.items
+                .iter()
+                .filter(|site| {
+                    matches!(
+                        site.ownership,
+                        rustiron_contracts::Ownership::Created
+                            | rustiron_contracts::Ownership::ExplicitlyAdopted
+                    )
+                })
+                .map(|site| site.site_id.as_str().to_owned()),
+        );
+        match page.next_cursor {
+            None => return Ok(managed),
+            next => cursor = next,
+        }
+    }
+    Err(ErrorCode::ResponseTooLarge)
+}
+
+fn served_sites_verdict(named: &std::collections::BTreeSet<&str>, managed: &[String]) -> Value {
+    let missing: Vec<&str> = managed
+        .iter()
+        .map(String::as_str)
+        .filter(|site| !named.contains(site))
+        .collect();
+    if missing.is_empty() {
+        json!({ "status": "ok", "served_sites_not_named": [] })
+    } else {
         json!({
-            "unsigned_plan": text,
-            "verb": plan_verb,
-            "plan_digest": digest,
-            "fields": fields,
-            "envelope": envelope,
-            "authority": "none_unsigned_draft",
-            "next_step": "Show this plan to the operator. It is unsigned: the operator reviews it with `rustiron plan review-file`, then signs it offline and applies it. This tool cannot sign, store, or submit it.",
-        }),
-        false,
-    )
+            "status": "sites_would_stop",
+            "served_sites_not_named": missing,
+            "warning": "This generation names only some of the managed sites. A site it does not name stops being served by OLS. Name every site, or check how this host serves its sites before anyone signs (W807).",
+        })
+    }
 }
 
 fn tool_plan_envelope(id: Value, plan_json: &str) -> Value {
@@ -1488,6 +1776,7 @@ mod line_deadline_tests {
             max_ols_reloads: 1,
             now_override: None,
             diagnose_program: std::path::PathBuf::from(super::DIAGNOSE_PROGRAM),
+            logs_program: std::path::PathBuf::from(super::mcp_logs::LOGS_PROGRAM),
         };
         let mut written = Vec::new();
         let result = serve(stalling(b"{\"jsonrpc\":"), &mut written, None, &policy);
@@ -1501,7 +1790,10 @@ mod line_deadline_tests {
 /// come out escaped inside the untrusted-data wrapper.
 #[cfg(test)]
 mod summary_view_tests {
-    use super::{summary_backup_view, summary_host_view, tool_result};
+    use super::{
+        served_sites_check, served_sites_verdict, summary_backup_view, summary_host_view,
+        tool_result,
+    };
     use rustiron_contracts::Id;
     use serde_json::json;
 
@@ -1559,5 +1851,26 @@ mod summary_view_tests {
         let wrapped = &reply["result"]["structuredContent"];
         assert_eq!(wrapped["untrusted_data"], true);
         assert_eq!(wrapped["authority"], "none_read_only");
+    }
+
+    #[test]
+    fn a_config_activation_draft_names_the_managed_sites_it_would_stop_serving() {
+        // W819 (item 75): the W807 pilot case, one named site out of three.
+        let named = std::collections::BTreeSet::from(["wp1"]);
+        let managed = ["console1", "emdash1", "wp1"].map(String::from);
+        let verdict = served_sites_verdict(&named, &managed);
+        assert_eq!(verdict["status"], "sites_would_stop");
+        assert_eq!(
+            verdict["served_sites_not_named"],
+            serde_json::json!(["console1", "emdash1"])
+        );
+        assert!(
+            verdict["warning"]
+                .as_str()
+                .is_some_and(|w| w.contains("stops being served"))
+        );
+        let all = std::collections::BTreeSet::from(["console1", "emdash1", "wp1"]);
+        assert_eq!(served_sites_verdict(&all, &managed)["status"], "ok");
+        assert_eq!(served_sites_check(None, b"{}")["status"], "not_checked");
     }
 }

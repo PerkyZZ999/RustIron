@@ -531,7 +531,7 @@ def remove_folders(target, folders, report=print):
 
 
 def execute(target, names, record_content, final_record, source_chunks, digests, mode, owner=0,
-            created=(), dropped=(), remove_empty=(), release_signature=None):
+            created=(), dropped=(), remove_empty=(), release_signature=None, leave_stopped=False):
     """Stop, keep copies, replace, finish, record, start. Returns the update folder.
 
     D-062: `names` are replaced in place, `created` are new files, and
@@ -583,7 +583,12 @@ def execute(target, names, record_content, final_record, source_chunks, digests,
         manifest.update(state="complete", record_after_sha256=hashlib.sha256(content).hexdigest())
         text = manifest_bytes(manifest)
         replace(folder / UPDATE_MANIFEST, lambda: iter((text,)), hashlib.sha256(text).hexdigest(), 0o400, owner)
-        start_units(units)
+        if leave_stopped:
+            # W814 (item 73): the caller migrates the journal, then starts them.
+            for unit in units:
+                print(f"STOPPED {unit} (left stopped for the journal migration)", flush=True)
+        else:
+            start_units(units)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"FAILED incomplete {mode}: {error}. The kept copies are in {folder}", file=sys.stderr)
         raise
@@ -604,6 +609,8 @@ def main():
     parser.add_argument("--allow-unsigned-lab", action="store_true",
                         help="Explicitly allow unsigned management staging on disposable lab hosts")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--leave-stopped", action="store_true",
+                        help="Replace the files but leave the stopped units stopped (for a journal migration)")
     args = parser.parse_args()
     positional = (args.install_root, args.management_root, args.host_job_root, args.job_profile)
     if args.rollback is not None and (
@@ -672,7 +679,7 @@ def main():
             return 0
         folder = execute(target, names, content, final_record, source_chunks, digests, mode,
                          created=created, dropped=dropped, remove_empty=folders,
-                         release_signature=release_signature)
+                         release_signature=release_signature, leave_stopped=args.leave_stopped)
     except Refused as refused:
         for problem in refused.problems:
             print(f"REFUSED {problem}", file=sys.stderr)

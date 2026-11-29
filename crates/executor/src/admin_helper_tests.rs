@@ -193,6 +193,7 @@ fn rules(te: &str) -> String {
         .join("\n")
 }
 
+#[cfg(rustiron_lab_records)]
 #[test]
 fn the_helper_unit_reaches_only_the_ols_listener_address() {
     let unit = include_str!("../../../lab/s10/rustiron-s10-lab-admin-helper.service");
@@ -207,6 +208,7 @@ fn the_helper_unit_reaches_only_the_ols_listener_address() {
     assert!(lines.contains(&"RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET"));
 }
 
+#[cfg(rustiron_lab_records)]
 #[test]
 fn only_the_helper_reads_proc_net_and_connects_to_one_ols_port() {
     let admin = rules(ADMIN_TE);

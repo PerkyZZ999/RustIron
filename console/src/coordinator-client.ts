@@ -20,7 +20,8 @@ export type ReadMethod =
   | "site_list"
   | "site_inspect"
   | "operation_status"
-  | "evidence_export";
+  | "evidence_export"
+  | "draft_list";
 
 export type CoordinatorErrorCode =
   | "COORDINATOR_NOT_CONFIGURED"
@@ -323,6 +324,11 @@ export function coordinatorOperationStatus(
     return Promise.resolve({ ok: false, code: "INVALID_ID" });
   }
   return sendCoordinatorRead(socketPath, "operation_status", { operation_id: operationId });
+}
+
+/** W829 (D-109): the coordinator's unsigned agent drafts; read-only. */
+export function coordinatorDraftList(socketPath: string | undefined): Promise<CoordinatorResult> {
+  return sendCoordinatorRead(socketPath, "draft_list", {});
 }
 
 export function coordinatorEvidenceExport(

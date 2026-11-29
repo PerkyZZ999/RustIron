@@ -13,10 +13,10 @@ function envelopeFlags(hostId = "<host_id>"): string {
 }
 
 export const INSPECT_AND_SIGN_STEPS =
-  "rustiron-plan inspect ./plan.json\nssh-keygen -Y sign -n rustiron-plan-v1 -f ~/.ssh/rustiron_operator ./grant.json";
+  "rustiron-plan inspect ./plan.json\nrustiron plan grant ./plan.json --issuer <issuer> --signer-policy-epoch <epoch> --expires-in 30 > ./grant.json\nssh-keygen -Y sign -n rustiron-plan-v1 -f ~/.ssh/rustiron_operator ./grant.json";
 
 export const REVIEW_AND_SIGN_STEPS =
-  "rustiron plan review-file ./plan.json\nssh-keygen -Y sign -n rustiron-plan-v1 -f ~/.ssh/rustiron_operator ./grant.json";
+  "rustiron plan review-file ./plan.json\nrustiron plan grant ./plan.json --issuer <issuer> --signer-policy-epoch <epoch> --expires-in 30 > ./grant.json\nssh-keygen -Y sign -n rustiron-plan-v1 -f ~/.ssh/rustiron_operator ./grant.json";
 
 export function buildSiteProvisionCmd(opts: {
   siteId: string;
@@ -209,6 +209,20 @@ export function buildAppPackCmd(opts: {
   }
   if (opts.blueGreen && opts.topology !== "static_spa") parts.push("--blue-green-cutover");
   return parts.join(" ");
+}
+
+/** D-084/D-086: update one WordPress site after its verified backup (item 91 bulk update). */
+export function buildSiteUpdateCmd(opts: { siteId: string; hostId?: string }): string {
+  return `rustiron plan create site-update ${envelopeFlags(opts.hostId)} --site-id ${shellQuote(opts.siteId)} --recipe-digest <sha256> --capture-operation-id <capture_op_id> --component 'core:wordpress:<from>:<to>' --valid-from <unix> --expires-at <unix> > ./plan.json`;
+}
+
+/** Issue or renew one hostname's HTTPS certificate (item 91 bulk renew). */
+export function buildCertificateIssueCmd(opts: {
+  siteId: string;
+  hostname: string;
+  hostId?: string;
+}): string {
+  return `rustiron plan create certificate-issue ${envelopeFlags(opts.hostId)} --site-id ${shellQuote(opts.siteId)} --hostname ${shellQuote(opts.hostname)} --valid-from <unix> --expires-at <unix> > ./plan.json`;
 }
 
 /** D-099: a signed start, stop, or restart of one app's unit (item 64 bulk restart). */

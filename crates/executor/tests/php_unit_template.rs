@@ -1,6 +1,7 @@
 //! W231: a site pool that is repeatedly OOM-killed must not be left `failed`
 //! by systemd's start limit (W227). Starts are request-driven (socket
 //! activation, no `Restart=`), so the limit is disabled for the service.
+#![cfg(rustiron_lab_records)]
 const LAB: &str = include_str!("../../../lab/s03/rustiron-site-php@.service");
 const PRODUCT: &str = include_str!("../../../packaging/systemd/rustiron-site-php@.service");
 

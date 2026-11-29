@@ -1,6 +1,7 @@
 //! W237: lab post-state checks run as `ssh 'bash -s' < script`, so stdin is a
 //! pipe and `ausearch` reads it instead of the audit logs, returning
 //! `<no matches>`. Every ausearch must force the logs with `--input-logs`.
+#![cfg(rustiron_lab_records)]
 const CHECK: &str = include_str!("../../../lab/s10/w215_check.sh");
 
 #[test]

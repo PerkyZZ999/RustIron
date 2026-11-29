@@ -69,7 +69,7 @@ claude mcp add rustiron -- ssh -T agentops@your-vps.example.com sudo -n -u rusti
 
 Ask your agent to run the RustIron health check (the rustiron_doctor tool). It should answer with the server's operating system and state. If the agent says the coordinator is not configured, the --socket part is missing; if the connection fails, try the SSH command alone in a terminal first. The site list shows the sites RustIron created or adopted on the server, as the command line does.
 
-The tools the agent gets are: rustiron_doctor, rustiron_site_list, rustiron_site_inspect, rustiron_host_summary, rustiron_diagnoses, rustiron_certificate_status, rustiron_backup_status, rustiron_operation_status, rustiron_evidence_export, rustiron_plan_inspect, rustiron_plan_envelope, rustiron_plan_draft, and rustiron_plan_draft_help. All of them only read, and a plan draft is unsigned: you review it and sign it yourself.
+The tools the agent gets are: rustiron_doctor, rustiron_site_list, rustiron_site_inspect, rustiron_host_summary, rustiron_diagnoses, rustiron_service_logs, rustiron_certificate_status, rustiron_backup_status, rustiron_operation_status, rustiron_evidence_export, rustiron_plan_inspect, rustiron_plan_envelope, rustiron_plan_draft, and rustiron_plan_draft_help. All of them only read, and a plan draft is unsigned: you review it and sign it yourself.
 
 ## Signed changes on a test server {#writes}
 

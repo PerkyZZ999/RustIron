@@ -194,6 +194,7 @@ class InstallProductTests(unittest.TestCase):
                 installer.config_test(runner=runner, pause=0)
         self.assertEqual(out.getvalue().count("failed"), installer.CONFIG_TEST_ATTEMPTS)
 
+    @unittest.skipUnless((Path(__file__).resolve().parents[2] / "lab/s03/selinux/rustiron_php.fc").is_file(), "internal lab record, not in the public repository")
     def test_relabels_the_package_lsphp_that_the_php_module_labels(self):
         # W358: the rustiron_php module labels the package's lsphp as the
         # site PHP entry point. Without a relabel it kept bin_t on a clean

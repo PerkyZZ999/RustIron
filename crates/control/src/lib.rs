@@ -29,6 +29,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod drafts;
 pub mod executor_transport;
 mod journal_sites;
 mod observe;
@@ -48,6 +49,7 @@ pub struct Coordinator {
     inventory: Option<Mutex<rustiron_core::InventoryStore>>,
     executor: Option<executor_transport::ExecutorTransport>,
     submissions: Option<submission_worker::SubmissionWorker>,
+    drafts: Option<drafts::DraftInbox>,
 }
 
 impl Coordinator {
@@ -57,7 +59,14 @@ impl Coordinator {
             inventory: inventory.map(Mutex::new),
             executor: None,
             submissions: None,
+            drafts: None,
         }
+    }
+
+    /// W828 (D-109): keeps unsigned agent drafts in `inbox`; never forwarded.
+    pub fn with_drafts(mut self, inbox: drafts::DraftInbox) -> Self {
+        self.drafts = Some(inbox);
+        self
     }
 
     /// Enables executor queries using a coordinator-owned endpoint configuration.
@@ -104,10 +113,12 @@ impl Coordinator {
             self.inventory.as_ref(),
             self.executor.as_ref(),
             self.submissions.as_ref(),
+            self.drafts.as_ref(),
         );
         let bytes = match response {
             OperatorResponse::Read(response) => encode_response(&response),
             OperatorResponse::Apply(response) => encode_apply_response(&response),
+            OperatorResponse::Draft(bytes) => Ok(bytes),
         };
         let Ok(bytes) = bytes else {
             return false;
@@ -150,6 +161,7 @@ fn process_request(
     inventory: Option<&Mutex<rustiron_core::InventoryStore>>,
     executor: Option<&executor_transport::ExecutorTransport>,
     submissions: Option<&submission_worker::SubmissionWorker>,
+    inbox: Option<&drafts::DraftInbox>,
 ) -> OperatorResponse {
     let outcome = (|| {
         let uid = local::operator_uid()?;
@@ -171,6 +183,9 @@ fn process_request(
             });
         }
     };
+    if rustiron_contracts::draft::draft_method(&bytes).is_some() {
+        return draft(&bytes, inbox);
+    }
     let is_apply = serde_json::from_slice::<serde_json::Value>(&bytes)
         .ok()
         .and_then(|value| {
@@ -255,6 +270,61 @@ fn process_request(
 enum OperatorResponse {
     Read(Response),
     Apply(ApplyResponse),
+    Draft(Vec<u8>),
+}
+
+/// W828 (D-109): keeps or lists unsigned drafts. Nothing reaches the executor.
+fn draft(bytes: &[u8], inbox: Option<&drafts::DraftInbox>) -> OperatorResponse {
+    use rustiron_contracts::draft::{DraftRequest, decode_draft_request, encode_draft_reply};
+    let failure = |request_id: Option<Id>, code: ErrorCode| {
+        OperatorResponse::Read(Response {
+            request_id,
+            result: Err(ApiError::new(code)),
+        })
+    };
+    let request = match decode_draft_request(bytes) {
+        Ok(request) => request,
+        Err(error) => return failure(None, error.api_error().code()),
+    };
+    let Some(inbox) = inbox else {
+        let request_id = match &request {
+            DraftRequest::Put { request_id, .. } | DraftRequest::List { request_id } => request_id,
+        };
+        return failure(Some(request_id.clone()), ErrorCode::DependencyUnavailable);
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let (request_id, reply) = match request {
+        DraftRequest::Put {
+            request_id,
+            plan,
+            agent_id,
+            reason,
+        } => {
+            let reply = inbox
+                .put(&plan, &agent_id, &reason, now)
+                .map(|(draft_id, outcome)| {
+                    (
+                        "draft_put",
+                        serde_json::json!({"draft_id": draft_id, "outcome": outcome}),
+                    )
+                });
+            (request_id, reply)
+        }
+        DraftRequest::List { request_id } => {
+            let reply = inbox
+                .list(now)
+                .map(|drafts| ("draft_list", serde_json::json!({"drafts": drafts})));
+            (request_id, reply)
+        }
+    };
+    match reply.and_then(|(kind, value)| {
+        encode_draft_reply(&request_id, kind, value).map_err(|error| error.api_error().code())
+    }) {
+        Ok(bytes) => OperatorResponse::Draft(bytes),
+        Err(code) => failure(Some(request_id), code),
+    }
 }
 
 fn apply(

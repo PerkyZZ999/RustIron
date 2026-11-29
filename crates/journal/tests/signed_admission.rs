@@ -127,7 +127,7 @@ fn a_fresh_journal_is_v20_with_the_exact_signed_tables() {
     let version: i64 = c
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 45);
+    assert_eq!(version, 46);
     for (name, sql) in DDL_V20 {
         let actual: String = c
             .query_row("SELECT sql FROM sqlite_master WHERE name=?1", [name], |r| {
@@ -164,8 +164,29 @@ fn a_new_intent_keeps_its_exact_signed_bytes_and_signer_facts() {
         ("lab_agent", "policy_3")
     );
     assert_eq!(stored.verification, "sshsig_verified");
+    // W836: the journal's clock at admission is kept with it.
+    assert_eq!(admission.admitted_at, Some(1000));
     // Reopened by the writer: the stored rows pass the open checks.
     state.open().unwrap();
+}
+
+#[test]
+fn an_admission_from_before_v46_has_no_admitted_time() {
+    // W836: a v45 journal keeps its admissions; they read without a time.
+    let state = State::new();
+    let mut ledger = state.init();
+    ledger.stage_signed(signed(PLAN, GRANT));
+    ledger.record_intent(&signed_intent(1), time(1000)).unwrap();
+    drop(ledger);
+    state.sql("DROP TABLE admission_times; PRAGMA user_version=45;");
+    assert_eq!(state.open().err(), Some(JournalError::Unavailable));
+    let migrated =
+        FixtureJournal::migrate(&state.0, id("host_fixture"), id("epoch_fixture")).unwrap();
+    drop(migrated);
+    let seen = state.observe();
+    assert_eq!(seen.admissions.len(), 1);
+    assert!(seen.admissions[0].signed.is_some());
+    assert_eq!(seen.admissions[0].admitted_at, None);
 }
 
 #[test]
@@ -369,7 +390,7 @@ fn migrates_to_v20(downgrade: &str, version: i64) {
     assert_eq!(migrated.admission_count().unwrap(), count);
     drop(migrated);
     let c = rusqlite::Connection::open(state.0.join("fixture-journal.sqlite")).unwrap();
-    assert_eq!(read(&c), (45, 3));
+    assert_eq!(read(&c), (46, 3));
     for (name, sql) in DDL_V20 {
         let actual: String = c
             .query_row("SELECT sql FROM sqlite_master WHERE name=?1", [name], |r| {

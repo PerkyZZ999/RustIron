@@ -359,12 +359,12 @@ impl FixtureJournal {
                     hostname,
                     intent.previous_epoch.as_str(),
                     intent.evidence_sha256.as_str(),
-                    intent.expires_at.get() as i64,
+                    intent.expires_at.get(),
                     intent.plan,
                 ],
             )
             .map_err(storage::unavailable)?;
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         transaction.commit().map_err(storage::unavailable)?;
         Ok(Admitted::New(Readoption {
@@ -423,7 +423,7 @@ impl FixtureJournal {
                                     intent.host_epoch.as_str(),
                                     site_id.as_str(),
                                     hostname.as_str(),
-                                    intent.expires_at.get() as i64,
+                                    intent.expires_at.get(),
                                 ],
                             )
                             .map_err(storage::unavailable)?;

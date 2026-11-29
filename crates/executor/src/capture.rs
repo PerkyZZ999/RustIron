@@ -985,7 +985,10 @@ mod tests {
             Err(ExecutorError::StepFailed),
             Ok(String::new()),
             Ok("{\"lock\":\"GOVERNANCE\",\"days\":30}\n".to_owned()),
-            Ok(format!("{}\n", crate::manifest::lock::pass_line(7))),
+            Ok(format!(
+                "{}\n",
+                crate::manifest::lock::pass_line(crate::manifest::lock::MIN_DAYS - 1)
+            )),
         ] {
             let (outcome, steps) =
                 capture_locked(|_| answer.clone(), |_| Ok(String::new()), Ok(()));

@@ -199,7 +199,7 @@ fn lab_profile_refuses_product_destination_enrollment() {
     fixture.policy["product_backup"] = json!({
         "destination_id": "offsite_fixture",
         "destination_policy_digest":
-            include_str!("../../../docs/validation/S10-W307/projection-digest.txt").trim_end(),
+            include_str!("../../../crates/contracts/tests/fixtures/destination-projection-digest.txt").trim_end(),
     });
     fixture.write_policy();
     private_file(
@@ -207,7 +207,7 @@ fn lab_profile_refuses_product_destination_enrollment() {
             .anchor
             .policy_dir
             .join(crate::policy::PRODUCT_BACKUP_PROJECTION_FILE),
-        include_bytes!("../../../docs/validation/S10-W307/projection.json"),
+        include_bytes!("../../../crates/contracts/tests/fixtures/destination-projection.json"),
     );
     assert_eq!(
         fixture.verify(&fixture.request()),

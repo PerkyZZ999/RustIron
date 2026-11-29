@@ -66,6 +66,7 @@ class ReceiptTests(unittest.TestCase):
                     settled(unclaimed={"snapshot_id":"a5"*32,"claimed":False})):
             self.assertIn("unclaimed_snapshot needs a failed capture without a snapshot, a 64 lowercase hex id, claimed false and a scope",CHECK.problems(bad))
 
+    @unittest.skipUnless((ROOT / "docs/validation/S10-W371/receipt-op_w371_probe_1.json").is_file(), "internal lab record, not in the public repository")
     def test_a_refused_probe_needs_stated_fields_and_limitations(self):
         # W374: the W371 export of a refused probe (null fields and limitations) is refused; the fixed export passes.
         sealed=json.loads((ROOT/"docs/validation/S10-W371/receipt-op_w371_probe_1.json").read_text())
@@ -130,6 +131,7 @@ class ReceiptTests(unittest.TestCase):
                    {"state":"failed","snapshot":None,"refusal":7}):
             self.assertIn(message,CHECK.problems(self.capture(**kw)),kw)
 
+    @unittest.skipUnless((ROOT / "docs/validation/S10-W371/receipt-op_w371_cap_1.json").is_file(), "internal lab record, not in the public repository")
     def test_old_sealed_capture_receipts_still_pass(self):
         # W391 keeps old rows byte-stable: the W371 product capture states not_recorded.
         sealed=json.loads((ROOT/"docs/validation/S10-W371/receipt-op_w371_cap_1.json").read_text())
@@ -181,6 +183,7 @@ class SignatureTests(unittest.TestCase):
         relabelled=signed();relabelled["signature"]["namespace"]="rustiron-plan-v1"
         self.assertIn("signature namespace must be rustiron-receipt-v1",CHECK.problems(relabelled))
 
+    @unittest.skipUnless((ROOT / "docs/validation/S10-W041/receipt-op_pr13.json").is_file(), "internal lab record, not in the public repository")
     def test_a_missing_signature_is_refused_when_a_key_is_given(self):
         unsigned=signed();del unsigned["signature"];unsigned["attestation"]="self-attested, unsigned"
         self.assertEqual(CHECK.problems(unsigned),[])

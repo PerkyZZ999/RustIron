@@ -37,7 +37,7 @@ The following is the exact `transport` object for this candidate.
 | `repository_root` | Literal `sites`. Derive the final component from the enrolled site account. |
 | `ca_sha256` | SHA-256 of the exact enrolled PEM CA bundle |
 | `egress_profile` | Literal `ipv4_tcp_443_v1` when `port` is `443`, and literal `ipv4_tcp_port_v1` for each other port. The only permitted IP flow goes to the enrolled peer over TCP on the enrolled port. |
-| `retention_mode` | Literal `compliance`. The envelope's `retention_days` is an integer from 30 to 3,650. |
+| `retention_mode` | Literal `compliance`. The envelope's `retention_days` is an integer from 7 to 3,650 (30 or more recommended; 7 allowed since the D-079 revision of 2026-11-28). |
 | `repositories` | One or more records within the root policy input bound, sorted by ascending ASCII `site_id`. Each has exactly a validated `site_id` and the expected lowercase 64-hex `repository_id`. Refuse duplicate sites or repository IDs. |
 
 Construct the repository as `s3:https://<endpoint_ipv4>:<port>/<bucket>/sites/<account>` from the same validated record used for the digest.

@@ -37,7 +37,11 @@ import {
   rowLinkClass,
   usePaged,
 } from "@/components/console/list";
-import { buildProductBackupCaptureCmd, buildProductRestoreProbeCmd } from "./cli-commands";
+import {
+  buildProductBackupCaptureCmd,
+  buildProductRestoreProbeCmd,
+  buildSiteUpdateCmd,
+} from "./cli-commands";
 import { SiteInspector } from "./platform-subviews";
 import {
   type OperationRow,
@@ -109,6 +113,11 @@ const siteBulkActions: BulkAction[] = [
     label: "Test a restore",
     question: (n) => `Test a restore of ${n} ${n === 1 ? "website" : "websites"}?`,
     command: (siteId) => buildProductRestoreProbeCmd({ siteId }),
+  },
+  {
+    label: "Update WordPress",
+    question: (n) => `Update WordPress on ${n} ${n === 1 ? "website" : "websites"}?`,
+    command: (siteId) => buildSiteUpdateCmd({ siteId }),
   },
 ];
 

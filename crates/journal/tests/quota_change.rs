@@ -277,7 +277,7 @@ fn a_v34_journal_migrates_and_a_change_of_an_unknown_site_is_refused() {
     let mut ledger = state.init();
     served(&mut ledger, "blog1");
     drop(ledger);
-    state.sql(&format!("DROP TABLE caddy_generations; DROP TABLE app_fullstack_specs; DROP TABLE credential_rotations; DROP TABLE app_lifecycles; DROP TABLE app_release_steps; DROP TABLE app_releases; DROP TABLE apps; DROP TABLE static_ejections; DROP TABLE proxy_routes; DROP TABLE dns_change_sets; DROP TABLE dns_changes; DROP TABLE dns_imports; DROP TABLE restore_steps; DROP TABLE restore_attempts; DROP TABLE site_restores; DROP TABLE clone_scrub_grants; DROP TABLE quota_changes; {TO_V40_DELETIONS} PRAGMA user_version=34;"));
+    state.sql(&format!("DROP TABLE admission_times; DROP TABLE caddy_generations; DROP TABLE app_fullstack_specs; DROP TABLE credential_rotations; DROP TABLE app_lifecycles; DROP TABLE app_release_steps; DROP TABLE app_releases; DROP TABLE apps; DROP TABLE static_ejections; DROP TABLE proxy_routes; DROP TABLE dns_change_sets; DROP TABLE dns_changes; DROP TABLE dns_imports; DROP TABLE restore_steps; DROP TABLE restore_attempts; DROP TABLE site_restores; DROP TABLE clone_scrub_grants; DROP TABLE quota_changes; {TO_V40_DELETIONS} PRAGMA user_version=34;"));
     assert_eq!(state.open().err(), Some(JournalError::Unavailable));
     let mut ledger = state.migrate().unwrap();
     ledger
@@ -324,5 +324,50 @@ fn a_signed_change_keeps_the_journal_openable_and_observed() {
             .admissions
             .iter()
             .any(|admission| admission.operation_id == intent.operation_id.as_str())
+    );
+}
+
+#[test]
+fn a_quota_over_the_sqlite_integer_range_is_refused_not_wrapped() {
+    // W820 (item 80): with rusqlite's `fallible_uint`, a u64 over i64::MAX is a
+    // refused write. Before, `as i64` stored it as a negative number.
+    let state = State::new();
+    let mut ledger = state.init();
+    served(&mut ledger, "blog1");
+    let too_big = u64::try_from(i64::MAX).unwrap() + 1;
+    assert!(
+        ledger
+            .record_quota_change(&change(1, "blog1", too_big, 40_000), time(1000))
+            .is_err()
+    );
+    assert_eq!(ledger.latest_quota_limits(&site_id("blog1")).unwrap(), None);
+    // The refused write leaves nothing behind: a normal change is admitted next.
+    let second = ledger.record_quota_change(&change(2, "blog1", 600_000, 40_000), time(1000));
+    assert!(matches!(second, Ok(Admitted::New(_))), "{:?}", second.err());
+}
+
+#[test]
+fn the_workspace_sqlite_refuses_an_unsigned_value_it_cannot_store() {
+    // W820 (item 80): the journal writes u64 and usize values directly; with
+    // rusqlite's `fallible_uint` an out-of-range value is an error, not a
+    // negative number, also in a column that has no range CHECK.
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE t (v INTEGER) STRICT")
+        .unwrap();
+    let too_big = u64::try_from(i64::MAX).unwrap() + 1;
+    assert!(db.execute("INSERT INTO t VALUES (?1)", [too_big]).is_err());
+    assert!(
+        db.execute(
+            "INSERT INTO t VALUES (?1)",
+            [u64::try_from(i64::MAX).unwrap()]
+        )
+        .is_ok()
+    );
+    db.execute_batch("INSERT INTO t VALUES (-1)").unwrap();
+    let negative: rusqlite::Result<u64> =
+        db.query_row("SELECT v FROM t WHERE v < 0", [], |r| r.get(0));
+    assert!(
+        negative.is_err(),
+        "a negative stored value does not read back as a u64"
     );
 }

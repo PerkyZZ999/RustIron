@@ -464,7 +464,7 @@ fn a_v42_journal_migrates_cleanly_to_v43_and_preserves_records() {
     drop(journal);
 
     state.sql(
-        "DROP TABLE caddy_generations; DROP TABLE app_fullstack_specs; DROP TABLE credential_rotations; DROP TABLE app_lifecycles; DROP TABLE app_release_steps; \
+        "DROP TABLE admission_times; DROP TABLE caddy_generations; DROP TABLE app_fullstack_specs; DROP TABLE credential_rotations; DROP TABLE app_lifecycles; DROP TABLE app_release_steps; \
          DROP TABLE app_releases; DROP TABLE apps; PRAGMA user_version=42;",
     );
     assert!(matches!(state.open(), Err(JournalError::Unavailable)));
@@ -694,7 +694,7 @@ fn a_v44_journal_migrates_cleanly_to_v45_and_preserves_apps() {
     // Downgrade to exact v44 schema (old CHECKs on apps, app_releases, credential_rotations).
     state.sql(
         "PRAGMA foreign_keys=OFF; \
-         DROP TABLE caddy_generations; DROP TABLE app_fullstack_specs; \
+         DROP TABLE admission_times; DROP TABLE caddy_generations; DROP TABLE app_fullstack_specs; \
          CREATE TEMP TABLE a44 AS SELECT * FROM apps; DROP TABLE apps; \
          CREATE TABLE apps (operation_id TEXT PRIMARY KEY REFERENCES provisions(operation_id), runtime TEXT NOT NULL CHECK(runtime IN ('node_22_v1','bun_1_v1')), port INTEGER NOT NULL CHECK(port BETWEEN 1024 AND 65535 AND port<>3306), entrypoint TEXT NOT NULL CHECK(length(entrypoint) BETWEEN 1 AND 128), worker_entrypoint TEXT CHECK(worker_entrypoint IS NULL OR length(worker_entrypoint) BETWEEN 1 AND 128), health_path TEXT NOT NULL CHECK(length(health_path) BETWEEN 1 AND 128 AND health_path GLOB '/*'), env_keys TEXT NOT NULL CHECK(length(env_keys)<=4200 AND env_keys NOT GLOB '*[^A-Z0-9_,]*'), memory_max_mib INTEGER NOT NULL CHECK(memory_max_mib BETWEEN 64 AND 8192), tasks_max INTEGER NOT NULL CHECK(tasks_max BETWEEN 16 AND 1024), quota_mib INTEGER NOT NULL CHECK(quota_mib BETWEEN 128 AND 65536)) STRICT; \
          INSERT INTO apps SELECT * FROM temp.a44; DROP TABLE temp.a44; \

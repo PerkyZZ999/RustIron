@@ -9,6 +9,8 @@ import { join, resolve } from "node:path";
 import {
   buildAppDeployCmd,
   buildAppLifecycleCmd,
+  buildCertificateIssueCmd,
+  buildSiteUpdateCmd,
   buildAppPackCmd,
   buildAppProvisionCmd,
   buildConfigActivateCmd,
@@ -55,6 +57,7 @@ const FLAG_OVERRIDES: Record<string, string> = {
   "--compensation-until": "1760003700",
   "--first-window-start": "1760000600",
   "--manifest-sha256": SHA_B,
+  "--component": "core:wordpress:6.8.1:6.8.2",
 };
 
 function tokenize(command: string): string[] {
@@ -74,7 +77,13 @@ function resolveArg(
   overrides: Record<string, string>,
 ): string {
   const byFlag = prev ? overrides[prev] : undefined;
-  if (byFlag && (tok.startsWith("<") || prev === "--zone-file" || prev === "--operations-file")) {
+  if (
+    byFlag &&
+    (tok.startsWith("<") ||
+      prev === "--component" ||
+      prev === "--zone-file" ||
+      prev === "--operations-file")
+  ) {
     return byFlag;
   }
   return PLACEHOLDER_VALUES[tok] ?? tok;
@@ -198,6 +207,11 @@ describe("Console CLI command builders match real CLI parsers (W643 / H-05 & H-1
           }),
         ],
         ["app-lifecycle", buildAppLifecycleCmd({ siteId: "appw643", action: "restart" })],
+        ["site-update", buildSiteUpdateCmd({ siteId: "blogw643" })],
+        [
+          "certificate-issue",
+          buildCertificateIssueCmd({ siteId: "blogw643", hostname: "blog.example.test" }),
+        ],
         ["config-activate", buildConfigActivateCmd({ siteId: "blogw643", note: "test" })],
         ["site-eject", buildSiteEjectCmd({ siteId: "blogw643" })],
         [

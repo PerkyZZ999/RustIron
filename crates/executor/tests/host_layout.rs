@@ -134,6 +134,7 @@ fn setting<'a>(unit: &'a str, key: &str) -> Vec<&'a str> {
         .collect()
 }
 
+#[cfg(rustiron_lab_records)]
 #[test]
 fn lab_units_create_the_runtime_directories_the_binaries_bind_in() {
     let executor = include_str!("../../../lab/s02/rustiron-s02-lab-executor.service");
@@ -216,6 +217,7 @@ fn product_units_match_the_compiled_layout() {
     );
 }
 
+#[cfg(rustiron_lab_records)]
 #[test]
 fn selinux_file_contexts_name_the_job_and_helper_locations() {
     let capture = include_str!("../../../lab/s07/selinux/rustiron_capture.fc");

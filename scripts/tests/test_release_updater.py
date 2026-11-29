@@ -285,6 +285,53 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
         with self.assertRaisesRegex(updater.UpdaterError, "https://"):
             updater.fetch_https_bounded("http://insecure.example.test/releases.json", 1024)
 
+    def test_status_reads_the_journal_schema_without_a_version_record(self):
+        # W814 (item 72): a pre-v0.3 host has a journal but no release-version.json.
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(updater.read_journal_schema(root))
+            journal = root / updater.JOURNAL
+            journal.parent.mkdir(parents=True)
+            con = sqlite3.connect(journal)
+            con.execute("PRAGMA user_version = 32")
+            con.commit()
+            con.close()
+            self.assertEqual(updater.read_journal_schema(root), 32)
+            self.assertEqual(updater.read_installed_status(root)["journal_schema_version"], 32)
+
+    def test_journal_copy_includes_uncheckpointed_wal_rows(self):
+        # W814: a raw byte copy misses rows still in the WAL; the backup API does not.
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "j.sqlite"
+            con = sqlite3.connect(src)
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA wal_autocheckpoint=0")
+            con.execute("CREATE TABLE t (v INTEGER)")
+            con.execute("INSERT INTO t VALUES (7)")
+            con.commit()
+            out = Path(tmp) / "copy.sqlite"
+            updater.copy_journal(src, out)
+            con.close()
+            self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o400)
+            self.assertEqual(sqlite3.connect(out).execute("SELECT v FROM t").fetchall(), [(7,)])
+
+    def test_console_unit_fix_changes_only_the_old_start_line(self):
+        # W814 (item 74): one exact line, nothing else; a second run changes nothing.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertFalse(updater.fix_console_unit(root))
+            unit = root / updater.CONSOLE_UNIT
+            unit.parent.mkdir(parents=True)
+            text = "[Service]\nUser=rustiron-coordinator\n" + updater.OLD_CONSOLE_START + "\nPrivateTmp=yes\n"
+            unit.write_text(text)
+            unit.chmod(0o644)
+            self.assertTrue(updater.fix_console_unit(root))
+            self.assertEqual(unit.read_text(), text.replace(updater.OLD_CONSOLE_START, updater.NEW_CONSOLE_START))
+            self.assertEqual(stat.S_IMODE(unit.stat().st_mode), 0o644)
+            self.assertFalse(updater.fix_console_unit(root))
+
     def test_reported_path_reads_the_helpers_key_value_lines(self):
         # W804: the helpers print `key=/path`; a bare last line is not a path.
         self.assertEqual(updater.reported_path("x\nhost_job_root=/a/b\n", "host_job_root"), Path("/a/b"))

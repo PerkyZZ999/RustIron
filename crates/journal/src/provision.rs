@@ -333,7 +333,7 @@ impl FixtureJournal {
                     intent.host_epoch.as_str(),
                     intent.site_id.as_str(),
                     intent.hostname.as_str(),
-                    intent.expires_at.get() as i64
+                    intent.expires_at.get()
                 ],
             )
             .map_err(storage::unavailable)?;
@@ -348,7 +348,7 @@ impl FixtureJournal {
         } else if let Some(facts) = origin.proxy() {
             crate::proxy::insert(&transaction, &intent.operation_id, facts)?;
         }
-        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref())?;
+        crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         transaction.commit().map_err(storage::unavailable)?;
         Ok(Admitted::New(Provision {
