@@ -74,11 +74,15 @@ mod tests {
     #[test]
     fn a_socket_pair_has_a_label_or_none_never_garbage() {
         // Without an LSM the kernel answers ENOPROTOOPT (None); with SELinux
-        // the pair carries this process's context. Both are acceptable here;
-        // the lab run proves the confined case (W331 evidence).
+        // the pair carries this process's context, and with AppArmor (CI
+        // runners) a profile name such as `unconfined`. All are acceptable
+        // here; the lab run proves the confined SELinux case (W331 evidence).
         let (first, _second) = UnixStream::pair().unwrap();
         if let Some(label) = peer_label(&first) {
-            assert!(label.split(':').count() >= 4, "{label}");
+            assert!(!label.is_empty() && !label.contains('\0'), "{label:?}");
+            if label.contains(':') {
+                assert!(label.split(':').count() >= 4, "{label}");
+            }
         }
     }
 }
