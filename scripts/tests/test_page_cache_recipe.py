@@ -45,15 +45,17 @@ def make_zip(files: dict, extra=(), symlink=None, prefix="litespeed-cache/") -> 
 
 
 def make_list(files: dict, plugin="litespeed-cache", version="7.9.3") -> bytes:
-    listed = {name: {"md5": hashlib.md5(data).hexdigest(), "sha256": sha(data)}
-              for name, data in files.items()}
-    return json.dumps({"plugin": plugin, "version": version, "source": "x", "zip": "y",
-                       "files": listed}).encode()
+    listed = {name: {"md5": hashlib.md5(data).hexdigest(), "sha256": sha(data)} for name, data in files.items()}
+    return json.dumps({"plugin": plugin, "version": version, "source": "x", "zip": "y", "files": listed}).encode()
 
 
 def convert(zip_bytes: bytes, list_bytes: bytes, **pins):
-    arguments = {"zip_sha256": sha(zip_bytes), "list_sha256": sha(list_bytes),
-                 "plugin": "litespeed-cache", "version": "7.9.3"}
+    arguments = {
+        "zip_sha256": sha(zip_bytes),
+        "list_sha256": sha(list_bytes),
+        "plugin": "litespeed-cache",
+        "version": "7.9.3",
+    }
     arguments.update(pins)
     return tool.convert(zip_bytes, list_bytes, **arguments)
 
@@ -61,10 +63,8 @@ def convert(zip_bytes: bytes, list_bytes: bytes, **pins):
 class PageCacheRecipeTest(unittest.TestCase):
     def test_the_pins_are_the_reviewed_7_9_3_values(self):
         self.assertEqual(tool.VERSION, "7.9.3")
-        self.assertEqual(tool.ZIP_SHA256,
-                         "8ab0373e41a3e9d4329d8fa6f99f3afd096cc21ac2befb0a84dc005d8afb36d7")
-        self.assertEqual(tool.LIST_SHA256,
-                         "41dc8e796d55435e69abefd7274c075c694c2a7f451084095be9bfd38112d982")
+        self.assertEqual(tool.ZIP_SHA256, "8ab0373e41a3e9d4329d8fa6f99f3afd096cc21ac2befb0a84dc005d8afb36d7")
+        self.assertEqual(tool.LIST_SHA256, "41dc8e796d55435e69abefd7274c075c694c2a7f451084095be9bfd38112d982")
         self.assertEqual(tool.TAR_NAME, "litespeed-cache-7.9.3.tar")
         self.assertEqual(tool.LIST_NAME, "litespeed-cache-7.9.3.checksums.json")
 
@@ -72,12 +72,10 @@ class PageCacheRecipeTest(unittest.TestCase):
         tar_bytes = convert(make_zip(FILES), make_list(FILES))
         with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as archive:
             members = archive.getmembers()
-            self.assertEqual([m.name for m in members],
-                             sorted("litespeed-cache/" + name for name in FILES))
+            self.assertEqual([m.name for m in members], sorted("litespeed-cache/" + name for name in FILES))
             for member in members:
                 self.assertTrue(member.isreg())
-                self.assertEqual((member.mode, member.mtime, member.uid, member.gid),
-                                 (0o644, 0, 0, 0))
+                self.assertEqual((member.mode, member.mtime, member.uid, member.gid), (0o644, 0, 0, 0))
                 self.assertEqual((member.uname, member.gname), ("", ""))
                 name = member.name.removeprefix("litespeed-cache/")
                 self.assertEqual(archive.extractfile(member).read(), FILES[name])
@@ -91,8 +89,7 @@ class PageCacheRecipeTest(unittest.TestCase):
 
     def test_wrong_pins_refuse(self):
         zip_bytes, list_bytes = make_zip(FILES), make_list(FILES)
-        for pins in ({"zip_sha256": "0" * 64}, {"list_sha256": "0" * 64},
-                     {"version": "7.9.4"}, {"plugin": "other"}):
+        for pins in ({"zip_sha256": "0" * 64}, {"list_sha256": "0" * 64}, {"version": "7.9.4"}, {"plugin": "other"}):
             with self.subTest(pins=pins), self.assertRaises(tool.Refused):
                 convert(zip_bytes, list_bytes, **pins)
 
@@ -118,14 +115,18 @@ class PageCacheRecipeTest(unittest.TestCase):
         bad_lists = [
             b"not json",
             json.dumps({"plugin": "litespeed-cache", "version": "7.9.3"}).encode(),
-            json.dumps({"plugin": "litespeed-cache", "version": "7.9.3",
-                        "files": {"a.php": {"sha256": ["0" * 64]}}}).encode(),
-            json.dumps({"plugin": "litespeed-cache", "version": "7.9.3",
-                        "files": {"/abs.php": {"sha256": "0" * 64}}}).encode(),
-            json.dumps({"plugin": "litespeed-cache", "version": "7.9.3",
-                        "files": {"a/../b.php": {"sha256": "0" * 64}}}).encode(),
-            json.dumps({"plugin": "litespeed-cache", "version": "7.9.3",
-                        "files": {"a b.php": {"sha256": "0" * 64}}}).encode(),
+            json.dumps(
+                {"plugin": "litespeed-cache", "version": "7.9.3", "files": {"a.php": {"sha256": ["0" * 64]}}}
+            ).encode(),
+            json.dumps(
+                {"plugin": "litespeed-cache", "version": "7.9.3", "files": {"/abs.php": {"sha256": "0" * 64}}}
+            ).encode(),
+            json.dumps(
+                {"plugin": "litespeed-cache", "version": "7.9.3", "files": {"a/../b.php": {"sha256": "0" * 64}}}
+            ).encode(),
+            json.dumps(
+                {"plugin": "litespeed-cache", "version": "7.9.3", "files": {"a b.php": {"sha256": "0" * 64}}}
+            ).encode(),
             json.dumps({"plugin": "litespeed-cache", "version": "7.9.3", "files": {}}).encode(),
         ]
         for list_bytes in bad_lists:
@@ -140,16 +141,18 @@ class PageCacheRecipeTest(unittest.TestCase):
             (work / "list.json").write_bytes(list_bytes)
             out = work / "out"
             out.mkdir(mode=0o700)
-            digest = tool.prepare(work / "in.zip", work / "list.json", out,
-                                  zip_sha256=sha(zip_bytes), list_sha256=sha(list_bytes))
+            digest = tool.prepare(
+                work / "in.zip", work / "list.json", out, zip_sha256=sha(zip_bytes), list_sha256=sha(list_bytes)
+            )
             tar_path, list_path = out / tool.TAR_NAME, out / tool.LIST_NAME
             self.assertEqual(digest, sha(tar_path.read_bytes()))
             self.assertEqual(list_path.read_bytes(), list_bytes)
             for path in (tar_path, list_path):
                 self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
             with self.assertRaises(tool.Refused):
-                tool.prepare(work / "in.zip", work / "list.json", out,
-                             zip_sha256=sha(zip_bytes), list_sha256=sha(list_bytes))
+                tool.prepare(
+                    work / "in.zip", work / "list.json", out, zip_sha256=sha(zip_bytes), list_sha256=sha(list_bytes)
+                )
 
 
 if __name__ == "__main__":

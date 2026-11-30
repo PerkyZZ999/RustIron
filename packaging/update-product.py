@@ -73,8 +73,10 @@ STOP_UNITS = (
 )
 # Units whose activity means an operation is running.
 BUSY_PATTERNS = (
-    "rustiron-capture-*", "rustiron-probe-*",
-    "rustiron-scheduled-capture.service", "rustiron-scheduled-capture-check.service",
+    "rustiron-capture-*",
+    "rustiron-probe-*",
+    "rustiron-scheduled-capture.service",
+    "rustiron-scheduled-capture-check.service",
     "rustiron-alert-checkin.service",
 )
 MODULE_PREFIX = installer.MODULE_DIR + "/"
@@ -95,8 +97,13 @@ def run(*arguments):
 def query(*arguments):
     """Run a read-only command and return its stdout (exit status ignored)."""
     result = subprocess.run(
-        arguments, check=False, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-        timeout=120, env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
+        arguments,
+        check=False,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
     )
     return result.stdout
 
@@ -153,8 +160,11 @@ def folder_to_create(name):
 
 def creatable_folder(target, name):
     folder = folder_to_create(name)
-    return (folder is not None and preflight.metadata(target / folder) is None
-            and preflight.metadata((target / folder).parent) is not None)
+    return (
+        folder is not None
+        and preflight.metadata(target / folder) is None
+        and preflight.metadata((target / folder).parent) is not None
+    )
 
 
 def compatibility(record, digests, target=None):
@@ -205,8 +215,9 @@ def drift(target, record, owner=0):
 
 
 def changed(record, digests):
-    return sorted(name for name, entry in record["payload"].items()
-                  if name in digests and digests[name] != entry["sha256"])
+    return sorted(
+        name for name, entry in record["payload"].items() if name in digests and digests[name] != entry["sha256"]
+    )
 
 
 def added(record, digests):
@@ -220,8 +231,14 @@ def removed(record, digests):
 
 
 def busy_units(lister=None):
-    text = (lister or query)("/usr/bin/systemctl", "list-units", "--state=active,activating,deactivating",
-                             "--plain", "--no-legend", *BUSY_PATTERNS)
+    text = (lister or query)(
+        "/usr/bin/systemctl",
+        "list-units",
+        "--state=active,activating,deactivating",
+        "--plain",
+        "--no-legend",
+        *BUSY_PATTERNS,
+    )
     return [line.split()[0] for line in text.splitlines() if line.split()]
 
 
@@ -292,6 +309,7 @@ def chunks_of(path):
         with os.fdopen(descriptor, "rb") as source:
             while chunk := source.read(1 << 20):
                 yield chunk
+
     return read
 
 
@@ -327,11 +345,7 @@ def unload_removed_modules(dropped, runner=None):
     """W634 (H-11): unload dropped SELinux policy modules before removing their
     .pp files so rolling back an update that added a module never leaves
     orphaned privileged policy loaded."""
-    removed_modules = [
-        Path(name).stem
-        for name in dropped
-        if name.startswith(MODULE_PREFIX) and name.endswith(".pp")
-    ]
+    removed_modules = [Path(name).stem for name in dropped if name.startswith(MODULE_PREFIX) and name.endswith(".pp")]
     if removed_modules:
         (runner or run)("/usr/sbin/semodule", "-r", *removed_modules)
 
@@ -410,7 +424,7 @@ def stop_units(units, runner=None):
 
 
 def utc_stamp():
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def plan_update(args, target=Path("/"), owner=0):
@@ -430,13 +444,17 @@ def plan_update(args, target=Path("/"), owner=0):
     problems = compatibility(record, digests, target) + drift(target, record, owner=owner)
     if target == Path("/"):
         # D-063: the new build's matrix must cover the installed stack.
-        problems += preflight.support_problems(
-            preflight.load_matrix(), preflight.installed_versions(), time.time())
+        problems += preflight.support_problems(preflight.load_matrix(), preflight.installed_versions(), time.time())
     if problems:
         raise Refused(problems)
     return (
-        record, content, digests, changed(record, digests), added(record, digests),
-        removed(record, digests), release_signature,
+        record,
+        content,
+        digests,
+        changed(record, digests),
+        added(record, digests),
+        removed(record, digests),
+        release_signature,
     )
 
 
@@ -530,8 +548,21 @@ def remove_folders(target, folders, report=print):
         report(f"REMOVED /{folder}/")
 
 
-def execute(target, names, record_content, final_record, source_chunks, digests, mode, owner=0,
-            created=(), dropped=(), remove_empty=(), release_signature=None, leave_stopped=False):
+def execute(
+    target,
+    names,
+    record_content,
+    final_record,
+    source_chunks,
+    digests,
+    mode,
+    owner=0,
+    created=(),
+    dropped=(),
+    remove_empty=(),
+    release_signature=None,
+    leave_stopped=False,
+):
     """Stop, keep copies, replace, finish, record, start. Returns the update folder.
 
     D-062: `names` are replaced in place, `created` are new files, and
@@ -543,8 +574,13 @@ def execute(target, names, record_content, final_record, source_chunks, digests,
     units = active_units()
     folder = make_update_dir(target, utc_stamp(), owner)
     manifest = {
-        "schema": UPDATE_SCHEMA, "mode": mode, "changed": names, "stopped": units, "state": "started",
-        "added": list(created), "removed": list(dropped),
+        "schema": UPDATE_SCHEMA,
+        "mode": mode,
+        "changed": names,
+        "stopped": units,
+        "state": "started",
+        "added": list(created),
+        "removed": list(dropped),
         "record_before_sha256": hashlib.sha256(record_content).hexdigest(),
     }
     if release_signature is not None:
@@ -573,11 +609,9 @@ def execute(target, names, record_content, final_record, source_chunks, digests,
             # D-072: the uninstaller removes the folders this update created. A
             # created state folder is recorded as one (W735), as the installer does.
             updated = json.loads(content)
-            updated["created_directories"] = sorted(
-                {*updated.get("created_directories", []), *payload_folders})
+            updated["created_directories"] = sorted({*updated.get("created_directories", []), *payload_folders})
             if state_folders:
-                updated["state_directories"] = sorted(
-                    {*updated.get("state_directories", []), *state_folders})
+                updated["state_directories"] = sorted({*updated.get("state_directories", []), *state_folders})
             content = (json.dumps(updated, indent=1, sort_keys=True) + "\n").encode()
         write_record(target, content, owner)
         manifest.update(state="complete", record_after_sha256=hashlib.sha256(content).hexdigest())
@@ -602,20 +636,31 @@ def main():
     parser.add_argument("host_job_root", type=Path, nargs="?")
     parser.add_argument("job_profile", type=Path, nargs="?")
     parser.add_argument("--rollback", type=Path, metavar="UPDATE_DIR")
-    parser.add_argument("--release-signers", type=Path, default=None,
-                        help="OpenSSH allowed-signers file for rustiron-release-v1 verification")
-    parser.add_argument("--release-signer-id", default=None,
-                        help="Expected signer identity in --release-signers")
-    parser.add_argument("--allow-unsigned-lab", action="store_true",
-                        help="Explicitly allow unsigned management staging on disposable lab hosts")
+    parser.add_argument(
+        "--release-signers",
+        type=Path,
+        default=None,
+        help="OpenSSH allowed-signers file for rustiron-release-v1 verification",
+    )
+    parser.add_argument("--release-signer-id", default=None, help="Expected signer identity in --release-signers")
+    parser.add_argument(
+        "--allow-unsigned-lab",
+        action="store_true",
+        help="Explicitly allow unsigned management staging on disposable lab hosts",
+    )
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--leave-stopped", action="store_true",
-                        help="Replace the files but leave the stopped units stopped (for a journal migration)")
+    parser.add_argument(
+        "--leave-stopped",
+        action="store_true",
+        help="Replace the files but leave the stopped units stopped (for a journal migration)",
+    )
     args = parser.parse_args()
     positional = (args.install_root, args.management_root, args.host_job_root, args.job_profile)
     if args.rollback is not None and (
-        any(positional) or args.release_signers is not None
-        or args.release_signer_id is not None or args.allow_unsigned_lab
+        any(positional)
+        or args.release_signers is not None
+        or args.release_signer_id is not None
+        or args.allow_unsigned_lab
     ):
         parser.error("--rollback takes no install root or release-signature options")
     if args.rollback is None and not all(positional):
@@ -643,10 +688,12 @@ def main():
                     with installer.assembler.open_payload(root_fd, Path(name)) as source:
                         while chunk := source.read(1 << 20):
                             yield chunk
+
                 return read
 
             def final_record(folder):
                 return new_record(record, digests, folder, dropped)
+
             folders = []
             mode = "update"
         else:
@@ -658,6 +705,7 @@ def main():
 
             def final_record(_folder):
                 return old_content
+
             mode = "rollback"
         for name in names:
             before = record["payload"].get(name, {}).get("sha256", "absent")
@@ -677,9 +725,20 @@ def main():
         if not args.apply:
             print("PLAN ONLY: run again with --apply", flush=True)
             return 0
-        folder = execute(target, names, content, final_record, source_chunks, digests, mode,
-                         created=created, dropped=dropped, remove_empty=folders,
-                         release_signature=release_signature, leave_stopped=args.leave_stopped)
+        folder = execute(
+            target,
+            names,
+            content,
+            final_record,
+            source_chunks,
+            digests,
+            mode,
+            created=created,
+            dropped=dropped,
+            remove_empty=folders,
+            release_signature=release_signature,
+            leave_stopped=args.leave_stopped,
+        )
     except Refused as refused:
         for problem in refused.problems:
             print(f"REFUSED {problem}", file=sys.stderr)

@@ -45,8 +45,9 @@ class ImportConfigTests(unittest.TestCase):
             if paths is not None:
                 (root / "tmp/rustiron-import-config.paths").write_text(paths)
             shutil.copy(ASSET, root / "tmp/config.php")
-            result = subprocess.run([PHP, "-q", str(root / "tmp/config.php")],
-                                    capture_output=True, text=True, timeout=30)
+            result = subprocess.run(
+                [PHP, "-q", str(root / "tmp/config.php")], capture_output=True, text=True, timeout=30, check=False
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, "")
             report_text = (root / "tmp/rustiron-import-config.json").read_text()
@@ -63,14 +64,18 @@ class ImportConfigTests(unittest.TestCase):
         self.assertNotIn(SECRET, new)
         self.assertNotIn(SECRET, text)
         self.assertEqual(new.count("parse_ini_file(dirname(__DIR__) . '/private/db.cnf'"), 1)
-        for kept in ["define( 'DB_CHARSET', 'utf8mb4' );", "define( 'AUTH_KEY', 'keep-this' );",
-                     "$table_prefix = 'wp_';", "require_once ABSPATH . 'wp-settings.php';"]:
+        for kept in [
+            "define( 'DB_CHARSET', 'utf8mb4' );",
+            "define( 'AUTH_KEY', 'keep-this' );",
+            "$table_prefix = 'wp_';",
+            "require_once ABSPATH . 'wp-settings.php';",
+        ]:
             self.assertIn(kept, new)
         self.assertNotIn("'p01_u'", new)
         with tempfile.NamedTemporaryFile("w", suffix=".php") as check:
             check.write(new)
             check.flush()
-            lint = subprocess.run([PHP, "-l", check.name], capture_output=True, text=True)
+            lint = subprocess.run([PHP, "-l", check.name], capture_output=True, text=True, check=False)
             self.assertEqual(lint.returncode, 0, lint.stdout + lint.stderr)
 
     def test_refusals_name_a_fixed_reason_and_write_no_text(self):
@@ -90,14 +95,12 @@ class ImportConfigTests(unittest.TestCase):
             self.assertNotIn(SECRET, text)
 
     def test_a_method_named_define_is_not_a_definition(self):
-        config = STANDARD.replace("define( 'DB_HOST', 'localhost' );",
-                                  "$x->define( 'DB_HOST', 'elsewhere' );")
+        config = STANDARD.replace("define( 'DB_HOST', 'localhost' );", "$x->define( 'DB_HOST', 'elsewhere' );")
         report, _, _ = self.run_asset(config)
         self.assertEqual((report["ok"], report["reason"]), (False, "missing"))
 
     def test_comments_between_tokens_are_accepted(self):
-        config = STANDARD.replace("define( 'DB_HOST', 'localhost' );",
-                                  "define( /* host */ 'DB_HOST', 'localhost' ) ;")
+        config = STANDARD.replace("define( 'DB_HOST', 'localhost' );", "define( /* host */ 'DB_HOST', 'localhost' ) ;")
         report, _, new = self.run_asset(config)
         self.assertEqual(report["ok"], True, report)
         self.assertNotIn("'localhost' )", new)
@@ -106,20 +109,25 @@ class ImportConfigTests(unittest.TestCase):
         report, _, _ = self.run_asset(STANDARD + "//" + "x" * 1048576 + "\n")
         self.assertEqual((report["ok"], report["reason"]), (False, "read"))
 
-
     def test_the_source_document_root_moves_to_the_site_html(self):
         """D-069 (W478): only the old root and paths below it change."""
-        htaccess = (f'php_value auto_prepend_file "{SOURCE_ROOT}/wp-content/firewall.php"\n'
-                    f"# kept: {SOURCE_ROOT}.old-20261111/x\n")
+        htaccess = (
+            f'php_value auto_prepend_file "{SOURCE_ROOT}/wp-content/firewall.php"\n'
+            f"# kept: {SOURCE_ROOT}.old-20261111/x\n"
+        )
         config = STANDARD + f"define( 'WP_TEMP_DIR', '{SOURCE_ROOT}/tmp' );\n"
         moved = {}
-        report, _, new = self.run_asset(config, {
-            ".htaccess": htaccess,
-            ".user.ini": f"auto_prepend_file = '{SOURCE_ROOT}/wp-content/firewall.php'\n",
-            "wp-content/firewall.php": f"<?php include '{SOURCE_ROOT}/wp-content/rules.php';\n",
-            "wp-content/unrelated.php": "<?php // nothing to move\n",
-            "wp-content/plugins/deep.php": f"<?php '{SOURCE_ROOT}';\n",
-        }, moved=moved)
+        report, _, new = self.run_asset(
+            config,
+            {
+                ".htaccess": htaccess,
+                ".user.ini": f"auto_prepend_file = '{SOURCE_ROOT}/wp-content/firewall.php'\n",
+                "wp-content/firewall.php": f"<?php include '{SOURCE_ROOT}/wp-content/rules.php';\n",
+                "wp-content/unrelated.php": "<?php // nothing to move\n",
+                "wp-content/plugins/deep.php": f"<?php '{SOURCE_ROOT}';\n",
+            },
+            moved=moved,
+        )
         self.assertEqual(report["ok"], True, report)
         html = moved["root"] + "/html"
         self.assertIn(f"'{html}/tmp'", new)
@@ -131,6 +139,7 @@ class ImportConfigTests(unittest.TestCase):
         self.assertIn(f"{SOURCE_ROOT}.old-20261111/x", staged["rustiron-import-path.0"])
         for index, entry in enumerate(report["paths"]):
             import hashlib
+
             digest = hashlib.sha256(staged[f"rustiron-import-path.{index}"].encode()).hexdigest()
             self.assertEqual(entry["sha256"], digest)
 

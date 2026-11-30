@@ -29,6 +29,7 @@ services and ports, with nothing else allowed. Each difference prints as a
 Run it as root. Exit 0 is success or a printed plan; exit 1 is a refusal or
 drift; exit 2 is a usage error.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -52,8 +53,9 @@ class Refused(RuntimeError):
 
 
 def run(argv: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                          env=ENV, check=False, timeout=60)
+    return subprocess.run(
+        argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=ENV, check=False, timeout=60
+    )
 
 
 def load_policy(path: Path) -> dict:
@@ -100,9 +102,13 @@ def ports(port: int, http3: bool = False) -> list[str]:
 
 
 def render(port: int, dns: bool, dhcpv6: bool, http3: bool = False) -> str:
-    lines = ['<?xml version="1.0" encoding="utf-8"?>', "<zone>", "  <short>Rustiron</short>",
-             "  <description>Rendered by packaging/firewall-zone.py from /etc/rustiron/policy.json "
-             "(D-095). Do not edit.</description>"]
+    lines = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        "<zone>",
+        "  <short>Rustiron</short>",
+        "  <description>Rendered by packaging/firewall-zone.py from /etc/rustiron/policy.json "
+        "(D-095). Do not edit.</description>",
+    ]
     lines += [f'  <service name="{name}"/>' for name in services(dns, dhcpv6)]
     lines += [f'  <port protocol="tcp" port="{port}"/>']
     if http3:
@@ -136,8 +142,7 @@ def sshd_listens(runner, port: int) -> bool:
         raise Refused(f"ss failed: {result.stderr.strip()}")
     for line in result.stdout.splitlines():
         fields = line.split()
-        if len(fields) >= 6 and fields[3].rsplit(":", 1)[-1] == str(port) \
-                and '(("sshd",' in line:
+        if len(fields) >= 6 and fields[3].rsplit(":", 1)[-1] == str(port) and '(("sshd",' in line:
             return True
     return False
 
@@ -147,8 +152,10 @@ def preflight(runner, port: int, interfaces: list[str]) -> str:
         raise Refused("firewalld is not running")
     default = query(runner, "--get-default-zone")
     if default not in (FALLBACK, ZONE):
-        raise Refused(f"the default zone is {default!r}, not {FALLBACK!r} or {ZONE!r}; "
-                      "the tool does not take over a zone it did not set")
+        raise Refused(
+            f"the default zone is {default!r}, not {FALLBACK!r} or {ZONE!r}; "
+            "the tool does not take over a zone it did not set"
+        )
     for name in interfaces:
         bound = runner(["firewall-cmd", "--permanent", f"--get-zone-of-interface={name}"])
         if bound.returncode == 0 and bound.stdout.strip() not in ("", ZONE):
@@ -169,8 +176,12 @@ def mismatches(runner, port: int, dns: bool, dhcpv6: bool, interfaces: list[str]
     expected = {
         "--list-services": " ".join(sorted(services(dns, dhcpv6))),
         "--list-ports": " ".join(ports(port, http3)),
-        "--list-protocols": "", "--list-source-ports": "", "--list-forward-ports": "",
-        "--list-rich-rules": "", "--list-sources": "", "--list-icmp-blocks": "",
+        "--list-protocols": "",
+        "--list-source-ports": "",
+        "--list-forward-ports": "",
+        "--list-rich-rules": "",
+        "--list-sources": "",
+        "--list-icmp-blocks": "",
     }
     for option, want in expected.items():
         have = " ".join(sorted(query(runner, f"--zone={ZONE}", option).split()))
@@ -234,8 +245,7 @@ def apply(runner, path: Path, text: str, port: int, dns: bool, dhcpv6: bool, htt
     interfaces = public_interfaces(runner)
     previous = preflight(runner, port, interfaces)
     current = path.read_text() if path.exists() else None
-    if current == text and previous == ZONE and not mismatches(runner, port, dns, dhcpv6,
-                                                               interfaces, http3):
+    if current == text and previous == ZONE and not mismatches(runner, port, dns, dhcpv6, interfaces, http3):
         print("unchanged: the zone is applied and matches the policy")
         return
     write_zone(path, text)
@@ -255,13 +265,13 @@ def apply(runner, path: Path, text: str, port: int, dns: bool, dhcpv6: bool, htt
     if problems:
         if previous == ZONE and current is not None:
             restore_previous_zone(runner, path, current)
-            raise Refused(
-                f"verification failed, restored previous {ZONE} zone: " + "; ".join(problems)
-            )
+            raise Refused(f"verification failed, restored previous {ZONE} zone: " + "; ".join(problems))
         remove(runner, path, FALLBACK, port=port)
         raise Refused(f"verification failed, the default zone is {FALLBACK} again: " + "; ".join(problems))
-    print(f"verified: {', '.join(interfaces)} in zone {ZONE}; allowed "
-          f"{' '.join(services(dns, dhcpv6))} and {' '.join(ports(port, http3))}")
+    print(
+        f"verified: {', '.join(interfaces)} in zone {ZONE}; allowed "
+        f"{' '.join(services(dns, dhcpv6))} and {' '.join(ports(port, http3))}"
+    )
 
 
 def drift(runner, path: Path, text: str, port: int, dns: bool, dhcpv6: bool, http3: bool = False) -> list[str]:
@@ -330,8 +340,7 @@ def main(argv=None, runner=run, zone_file: Path = ZONE_FILE) -> int:
             return 0
         if not args.apply:
             print(text, end="")
-            print(f"plan: write {zone_file}, check sshd on {port}/tcp, reload, "
-                  f"set the default zone to {ZONE}, verify")
+            print(f"plan: write {zone_file}, check sshd on {port}/tcp, reload, set the default zone to {ZONE}, verify")
             return 0
         apply(runner, zone_file, text, port, dns, dhcpv6, http3)
         return 0

@@ -17,6 +17,7 @@ Subcommands:
 Private release signing keys MUST remain off-host. Experimental pre-release
 release tooling — no supported public release exists yet.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -56,9 +57,17 @@ MAX_MEMBER_BYTES = 256 * 1024 * 1024
 MAX_MEMBER_COUNT = 20_000
 MAX_JSON_BYTES = 1024 * 1024
 
-CONSOLE_EXCLUDED_DIRS = frozenset({
-    "node_modules", "dist", ".live", ".fallow", ".ds-receipts", ".git", "__pycache__",
-})
+CONSOLE_EXCLUDED_DIRS = frozenset(
+    {
+        "node_modules",
+        "dist",
+        ".live",
+        ".fallow",
+        ".ds-receipts",
+        ".git",
+        "__pycache__",
+    }
+)
 CONSOLE_EXCLUDED_SUFFIXES = (".sqlite", ".sqlite-wal", ".sqlite-shm", ".secret", ".log")
 
 
@@ -89,10 +98,7 @@ def parse_semver(version: str) -> tuple[int, int, int, int, tuple]:
     prerelease = match.group(4)
     if prerelease is None:
         return (major, minor, patch, 1, ())
-    parts = tuple(
-        (0, int(tok)) if tok.isdigit() else (1, tok)
-        for tok in prerelease.split(".")
-    )
+    parts = tuple((0, int(tok)) if tok.isdigit() else (1, tok) for tok in prerelease.split("."))
     return (major, minor, patch, 0, parts)
 
 
@@ -187,15 +193,19 @@ def verify_ssh_signature(payload_path: Path, sig_path: Path, allowed_signers: Pa
         proc = subprocess.run(
             [
                 "/usr/bin/ssh-keygen",
-                "-Y", "verify",
-                "-n", RELEASE_NAMESPACE,
-                "-f", str(allowed_signers),
-                "-I", signer_id,
-                "-s", str(sig_path),
+                "-Y",
+                "verify",
+                "-n",
+                RELEASE_NAMESPACE,
+                "-f",
+                str(allowed_signers),
+                "-I",
+                signer_id,
+                "-s",
+                str(sig_path),
             ],
             stdin=payload_fh,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             env={"PATH": "/usr/bin:/bin"},
             timeout=30,
             check=False,
@@ -220,8 +230,7 @@ def sign_file(payload_path: Path, key_path: Path, sig_out: Path | None = None) -
         proc = subprocess.run(
             ["/usr/bin/ssh-keygen", "-q", "-Y", "sign", "-n", RELEASE_NAMESPACE, "-f", str(key_path)],
             stdin=payload_fh,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             env={"PATH": "/usr/bin:/bin"},
             timeout=30,
             check=False,
@@ -353,7 +362,7 @@ def pack_release(
             raise BundleError(f"SBOM file not found: {sbom_path}")
         sbom_bytes = sbom_path.read_bytes()
 
-    timestamp = built_at or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    timestamp = built_at or datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     metadata: dict = {
         "schema": BUNDLE_SCHEMA,
         "version": version,
@@ -585,7 +594,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_sign.add_argument("--key", type=Path, required=True)
     p_sign.add_argument("--sig-out", type=Path, default=None)
 
-    p_verify = sub.add_parser("verify", help="Verify outer .sig, archive safety, release.json, and inner SHA256SUMS.sig")
+    p_verify = sub.add_parser(
+        "verify", help="Verify outer .sig, archive safety, release.json, and inner SHA256SUMS.sig"
+    )
     p_verify.add_argument("bundle", type=Path)
     p_verify.add_argument("--release-signers", type=Path, required=True)
     p_verify.add_argument("--release-signer-id", required=True)
@@ -622,16 +633,25 @@ def main(argv: list[str] | None = None) -> int:
             print(f"SIGNED {args.file} -> {sig} (namespace={RELEASE_NAMESPACE})")
         elif args.command == "verify":
             with verified_bundle_dir(
-                args.bundle, args.release_signers, args.release_signer_id,
-                sig_path=args.sig, expected_sha256=args.expected_sha256,
+                args.bundle,
+                args.release_signers,
+                args.release_signer_id,
+                sig_path=args.sig,
+                expected_sha256=args.expected_sha256,
             ) as info:
-                print(json.dumps({
-                    "verified": True,
-                    "namespace": RELEASE_NAMESPACE,
-                    "signer_id": args.release_signer_id,
-                    "bundle_sha256": info["bundle_sha256"],
-                    "metadata": info["metadata"],
-                }, indent=2, sort_keys=True))
+                print(
+                    json.dumps(
+                        {
+                            "verified": True,
+                            "namespace": RELEASE_NAMESPACE,
+                            "signer_id": args.release_signer_id,
+                            "bundle_sha256": info["bundle_sha256"],
+                            "metadata": info["metadata"],
+                        },
+                        indent=2,
+                        sort_keys=True,
+                    )
+                )
         elif args.command == "index":
             doc = update_release_index(
                 index_path=args.index,

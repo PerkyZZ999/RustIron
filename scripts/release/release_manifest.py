@@ -29,7 +29,8 @@ def require_regular(info):
 @contextmanager
 def regular_file(directory, name):
     descriptor = os.open(
-        name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+        name,
+        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
         dir_fd=directory,
     )
     with os.fdopen(descriptor, "rb") as source:
@@ -46,7 +47,8 @@ def manifest_entries(directory, prefix=""):
         info = os.stat(name, dir_fd=directory, follow_symlinks=False)
         if stat.S_ISDIR(info.st_mode):
             child = os.open(
-                name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                name,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
                 dir_fd=directory,
             )
             try:
@@ -88,7 +90,8 @@ def main(arguments):
         return 2
     try:
         directory = os.open(
-            arguments[2], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+            arguments[2],
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
         )
         try:
             expected = canonical_manifest(directory)

@@ -43,6 +43,7 @@ destination ID and the digest that `rustiron plan destination-digest` printed
 for it. Only a product build loads a schema 2 policy, and the executor
 refuses it unless the installed projection has the same ID and digest.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -95,8 +96,13 @@ def number_range(name: str, text: str) -> tuple[int, int]:
 
 
 def provisioning(args) -> dict | None:
-    fields = (args.wordpress_sha256, args.uid_range, args.category_range,
-              args.quota_block_hard_kib, args.quota_inode_hard)
+    fields = (
+        args.wordpress_sha256,
+        args.uid_range,
+        args.category_range,
+        args.quota_block_hard_kib,
+        args.quota_inode_hard,
+    )
     if all(field is None for field in fields):
         return None
     if any(field is None for field in fields):
@@ -114,10 +120,11 @@ def provisioning(args) -> dict | None:
         raise Refused(f"--quota-inode-hard must be {INODES[0]}-{INODES[1]}")
     return {
         "wordpress_713_sha256": digest("--wordpress-sha256", args.wordpress_sha256),
-        "uid_min": uid_min, "uid_max": uid_max,
-        "category_min": category_min, "category_max": category_max,
-        "quota": {"block_hard_kib": args.quota_block_hard_kib,
-                  "inode_hard": args.quota_inode_hard},
+        "uid_min": uid_min,
+        "uid_max": uid_max,
+        "category_min": category_min,
+        "category_max": category_max,
+        "quota": {"block_hard_kib": args.quota_block_hard_kib, "inode_hard": args.quota_inode_hard},
     }
 
 
@@ -133,9 +140,14 @@ def ols(args) -> dict | None:
     if not 1 <= args.ols_webadmin_port <= 65535 or args.ols_webadmin_port == port:
         raise Refused("--ols-webadmin-port must be a port other than the listener port")
     # No adopted site and no lscache site on a fresh product host.
-    section = {"listener": args.ols_listener, "address": args.ols_address, "adopted": [],
-               "parent_sha256": digest("--ols-parent-sha256", args.ols_parent_sha256),
-               "webadmin_port": args.ols_webadmin_port, "lscache": []}
+    section = {
+        "listener": args.ols_listener,
+        "address": args.ols_address,
+        "adopted": [],
+        "parent_sha256": digest("--ols-parent-sha256", args.ols_parent_sha256),
+        "webadmin_port": args.ols_webadmin_port,
+        "lscache": [],
+    }
     # D-059: the SNI listener for sites with a certificate, on its own port.
     if args.ols_tls_address is not None:
         tls_port = address_port("--ols-tls-address", args.ols_tls_address)
@@ -170,8 +182,11 @@ def migration(args, provisioning_section) -> dict | None:
     if provisioning_section is None:
         raise Refused("the migration section needs the provisioning section")
     versions = args.migration_php_versions.split(",")
-    if not 1 <= len(versions) <= 8 or len(set(versions)) != len(versions) \
-            or not all(PHP_VERSION.fullmatch(version) for version in versions):
+    if (
+        not 1 <= len(versions) <= 8
+        or len(set(versions)) != len(versions)
+        or not all(PHP_VERSION.fullmatch(version) for version in versions)
+    ):
         raise Refused("--migration-php-versions must be 1 to 8 distinct X.Y versions (5.0 to 9.99)")
     section = {"php_versions": versions}
     if args.migration_static_alias_http:
@@ -203,21 +218,32 @@ def addresses(flag: str, value: str, low: int, high: int) -> list[str]:
         parsed = [ipaddress.ip_address(item) for item in items]
     except ValueError:
         raise Refused(f"{flag} must list IP addresses") from None
-    if not low <= len(parsed) <= high or len(set(parsed)) != len(parsed) \
-            or any(item.is_unspecified or item.is_multicast for item in parsed):
+    if (
+        not low <= len(parsed) <= high
+        or len(set(parsed)) != len(parsed)
+        or any(item.is_unspecified or item.is_multicast for item in parsed)
+    ):
         raise Refused(f"{flag} must list {low} to {high} distinct unicast addresses")
     return [str(item) for item in parsed]
 
 
 def dns(args) -> dict | None:
     """W550 (D-091): the PowerDNS enrollment; DnsPolicy in crates/executor/src/dns.rs."""
-    fields = (args.dns_listen, args.dns_name_servers, args.dns_hostmaster, args.dns_secondaries,
-              args.dns_tsig_key, args.dns_soa)
+    fields = (
+        args.dns_listen,
+        args.dns_name_servers,
+        args.dns_hostmaster,
+        args.dns_secondaries,
+        args.dns_tsig_key,
+        args.dns_soa,
+    )
     if all(field is None for field in fields):
         return None
     if any(field is None for field in fields):
-        raise Refused("the dns section needs the listen addresses, name servers, hostmaster, "
-                      "secondaries, TSIG key name and SOA timers")
+        raise Refused(
+            "the dns section needs the listen addresses, name servers, hostmaster, "
+            "secondaries, TSIG key name and SOA timers"
+        )
     names = [host_name("--dns-name-servers", name) for name in args.dns_name_servers.split(",")]
     if not 2 <= len(names) <= 4 or len(set(names)) != len(names):
         raise Refused("--dns-name-servers must list 2 to 4 distinct host names")
@@ -228,15 +254,18 @@ def dns(args) -> dict | None:
         refresh, retry, expire, negative = (int(part) for part in args.dns_soa.split(","))
     except ValueError:
         raise Refused("--dns-soa must be REFRESH,RETRY,EXPIRE,NEGATIVE_TTL") from None
-    if not (1200 <= refresh <= 86400 and 300 <= retry < refresh
-            and 604800 <= expire <= 2419200 and 60 <= negative <= 86400):
+    if not (
+        1200 <= refresh <= 86400 and 300 <= retry < refresh and 604800 <= expire <= 2419200 and 60 <= negative <= 86400
+    ):
         raise Refused("--dns-soa is outside the RFC 1912 ranges")
-    return {"listen": addresses("--dns-listen", args.dns_listen, 1, 4),
-            "name_servers": names,
-            "hostmaster": host_name("--dns-hostmaster", args.dns_hostmaster),
-            "secondaries": addresses("--dns-secondaries", args.dns_secondaries, 0, 8),
-            "tsig_key": key,
-            "soa": {"refresh": refresh, "retry": retry, "expire": expire, "negative_ttl": negative}}
+    return {
+        "listen": addresses("--dns-listen", args.dns_listen, 1, 4),
+        "name_servers": names,
+        "hostmaster": host_name("--dns-hostmaster", args.dns_hostmaster),
+        "secondaries": addresses("--dns-secondaries", args.dns_secondaries, 0, 8),
+        "tsig_key": key,
+        "soa": {"refresh": refresh, "retry": retry, "expire": expire, "negative_ttl": negative},
+    }
 
 
 def acme(args) -> dict | None:
@@ -249,9 +278,7 @@ def acme(args) -> dict | None:
         raise Refused("--acme-ca-bundle needs --acme-directory")
 
     def plain(text: str, limit: int) -> bool:
-        return 1 <= len(text) <= limit and all(
-            33 <= ord(ch) <= 126 and ch not in {'"', "\\", "'", "`"} for ch in text
-        )
+        return 1 <= len(text) <= limit and all(33 <= ord(ch) <= 126 and ch not in {'"', "\\", "'", "`"} for ch in text)
 
     if not plain(directory, 256) or not directory.startswith("https://"):
         raise Refused("--acme-directory must be a plain ASCII https:// URL (<= 256 chars)")
@@ -262,9 +289,7 @@ def acme(args) -> dict | None:
     if ca_bundle is not None:
         prefix = "/var/lib/rustiron-acme/"
         if not plain(ca_bundle, 128) or not ca_bundle.startswith(prefix):
-            raise Refused(
-                f"--acme-ca-bundle must be a plain ASCII path under {prefix} (<= 128 chars)"
-            )
+            raise Refused(f"--acme-ca-bundle must be a plain ASCII path under {prefix} (<= 128 chars)")
         rel = ca_bundle.removeprefix(prefix)
         parts = rel.split("/")
         if not rel or any(not part or part in (".", "..") for part in parts):
@@ -392,10 +417,10 @@ def product_backup(args) -> dict | None:
     if any(field is None for field in fields):
         raise Refused("the product backup pin needs the destination ID and its digest")
     # ProductBackupPin in crates/executor/src/policy.rs: an Id and a digest.
-    return {"destination_id": identifier("--product-backup-destination-id",
-                                         args.product_backup_destination_id),
-            "destination_policy_digest": digest("--product-backup-digest",
-                                                args.product_backup_digest)}
+    return {
+        "destination_id": identifier("--product-backup-destination-id", args.product_backup_destination_id),
+        "destination_policy_digest": digest("--product-backup-digest", args.product_backup_digest),
+    }
 
 
 def policy(args) -> bytes:
@@ -416,11 +441,16 @@ def policy(args) -> bytes:
         raise Refused("--requester-uid must be a non-root UID")
     provisioning_section = provisioning(args)
     ols_section = ols(args)
-    for name, section in (("provisioning", provisioning_section), ("ols", ols_section),
-                          ("caddy", caddy(args, ols_section)),
-                          ("acme", acme(args)),
-                          ("migration", migration(args, provisioning_section)), ("dns", dns(args)),
-                          ("firewall", firewall(args)), ("blast_radius", blast_radius(args))):
+    for name, section in (
+        ("provisioning", provisioning_section),
+        ("ols", ols_section),
+        ("caddy", caddy(args, ols_section)),
+        ("acme", acme(args)),
+        ("migration", migration(args, provisioning_section)),
+        ("dns", dns(args)),
+        ("firewall", firewall(args)),
+        ("blast_radius", blast_radius(args)),
+    ):
         if section is not None:
             document[name] = section
     # The executor loads schema 1 without the pin and schema 2 with it only.
@@ -520,24 +550,55 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command", required=True)
     first = commands.add_parser("policy", help="write a canonical policy.json")
     first.add_argument("--out", required=True)
-    for name in ("--host-id", "--host-epoch", "--profile-digest", "--requester", "--issuer",
-                 "--signer-policy-epoch", "--verifier-sha256"):
+    for name in (
+        "--host-id",
+        "--host-epoch",
+        "--profile-digest",
+        "--requester",
+        "--issuer",
+        "--signer-policy-epoch",
+        "--verifier-sha256",
+    ):
         first.add_argument(name, required=True)
     first.add_argument("--requester-uid", type=int, required=True)
-    for name in ("--wordpress-sha256", "--uid-range", "--category-range",
-                 "--ols-listener", "--ols-address", "--ols-parent-sha256", "--ols-tls-address",
-                 "--caddy-mode", "--caddy-http-address", "--caddy-https-address",
-                 "--caddy-ols-upstream", "--caddy-binary-sha256",
-                 "--acme-directory", "--acme-ca-bundle",
-                 "--product-backup-destination-id", "--product-backup-digest",
-                 "--migration-php-versions", "--dns-listen", "--dns-name-servers",
-                 "--dns-hostmaster", "--dns-secondaries", "--dns-tsig-key", "--dns-soa"):
+    for name in (
+        "--wordpress-sha256",
+        "--uid-range",
+        "--category-range",
+        "--ols-listener",
+        "--ols-address",
+        "--ols-parent-sha256",
+        "--ols-tls-address",
+        "--caddy-mode",
+        "--caddy-http-address",
+        "--caddy-https-address",
+        "--caddy-ols-upstream",
+        "--caddy-binary-sha256",
+        "--acme-directory",
+        "--acme-ca-bundle",
+        "--product-backup-destination-id",
+        "--product-backup-digest",
+        "--migration-php-versions",
+        "--dns-listen",
+        "--dns-name-servers",
+        "--dns-hostmaster",
+        "--dns-secondaries",
+        "--dns-tsig-key",
+        "--dns-soa",
+    ):
         first.add_argument(name)
-    for name in ("--quota-block-hard-kib", "--quota-inode-hard", "--ols-webadmin-port",
-                 "--firewall-ssh-port", "--blast-radius-window-seconds",
-                 "--blast-radius-max-admissions", "--blast-radius-max-ols-reloads",
-                 "--blast-radius-max-served-sites", "--blast-radius-max-total-admissions",
-                 "--blast-radius-max-total-ols-reloads"):
+    for name in (
+        "--quota-block-hard-kib",
+        "--quota-inode-hard",
+        "--ols-webadmin-port",
+        "--firewall-ssh-port",
+        "--blast-radius-window-seconds",
+        "--blast-radius-max-admissions",
+        "--blast-radius-max-ols-reloads",
+        "--blast-radius-max-served-sites",
+        "--blast-radius-max-total-admissions",
+        "--blast-radius-max-total-ols-reloads",
+    ):
         first.add_argument(name, type=int)
     first.add_argument("--migration-static-alias-http", action="store_true")
     first.add_argument("--firewall-dhcpv6-client", action="store_true")
@@ -554,14 +615,26 @@ def parser() -> argparse.ArgumentParser:
     fourth.add_argument("--firewall-ssh-port", type=int, required=True)
     fourth.add_argument("--firewall-dhcpv6-client", action="store_true")
     fifth = commands.add_parser("dns", help="set the dns section in a copy of the policy")
-    for name in ("--policy", "--out", "--dns-listen", "--dns-name-servers", "--dns-hostmaster",
-                 "--dns-secondaries", "--dns-tsig-key", "--dns-soa"):
+    for name in (
+        "--policy",
+        "--out",
+        "--dns-listen",
+        "--dns-name-servers",
+        "--dns-hostmaster",
+        "--dns-secondaries",
+        "--dns-tsig-key",
+        "--dns-soa",
+    ):
         fifth.add_argument(name, required=True)
     sixth = commands.add_parser("blast-radius", help="set the blast_radius section in a copy of the policy")
     for name in ("--policy", "--out"):
         sixth.add_argument(name, required=True)
-    for name in ("--blast-radius-window-seconds", "--blast-radius-max-admissions",
-                 "--blast-radius-max-ols-reloads", "--blast-radius-max-served-sites"):
+    for name in (
+        "--blast-radius-window-seconds",
+        "--blast-radius-max-admissions",
+        "--blast-radius-max-ols-reloads",
+        "--blast-radius-max-served-sites",
+    ):
         sixth.add_argument(name, type=int, required=True)
     for name in ("--blast-radius-max-total-admissions", "--blast-radius-max-total-ols-reloads"):
         sixth.add_argument(name, type=int)
@@ -570,8 +643,14 @@ def parser() -> argparse.ArgumentParser:
         seventh.add_argument(name, required=True)
     seventh.add_argument("--acme-ca-bundle")
     eighth = commands.add_parser("caddy", help="set the caddy section in a copy of the policy")
-    for name in ("--policy", "--out", "--caddy-mode", "--caddy-http-address",
-                 "--caddy-https-address", "--caddy-binary-sha256"):
+    for name in (
+        "--policy",
+        "--out",
+        "--caddy-mode",
+        "--caddy-http-address",
+        "--caddy-https-address",
+        "--caddy-binary-sha256",
+    ):
         eighth.add_argument(name, required=True)
     eighth.add_argument("--caddy-ols-upstream")
     return root
@@ -586,13 +665,16 @@ def with_caddy(args) -> bytes:
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
-        content = {"policy": policy, "allowed-signers": allowed_signers,
-                   "verifier": remeasured_verifier,
-                   "firewall": lambda args: with_section(args, "firewall", firewall(args)),
-                   "dns": lambda args: with_section(args, "dns", dns(args)),
-                   "blast-radius": lambda args: with_section(args, "blast_radius", blast_radius(args)),
-                   "acme": lambda args: with_section(args, "acme", acme(args)),
-                   "caddy": with_caddy}[args.command](args)
+        content = {
+            "policy": policy,
+            "allowed-signers": allowed_signers,
+            "verifier": remeasured_verifier,
+            "firewall": lambda args: with_section(args, "firewall", firewall(args)),
+            "dns": lambda args: with_section(args, "dns", dns(args)),
+            "blast-radius": lambda args: with_section(args, "blast_radius", blast_radius(args)),
+            "acme": lambda args: with_section(args, "acme", acme(args)),
+            "caddy": with_caddy,
+        }[args.command](args)
         write_new(args.out, content)
     except (Refused, OSError) as error:
         print(f"REFUSED {error}", file=sys.stderr)

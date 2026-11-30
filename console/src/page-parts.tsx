@@ -106,3 +106,33 @@ export function matchesOutcome(outcome: string, filter: string) {
   if (filter === "Failed") return outcome.startsWith("Failed ·");
   return outcome === filter;
 }
+
+/** W897 (item 133): a row of tab buttons; the current tab is the primary button. */
+export function ButtonTabs<T extends string>({
+  label,
+  tabs,
+  current,
+  onSelect,
+}: {
+  label: string;
+  tabs: readonly (readonly [T, string])[];
+  current: T;
+  onSelect: (tab: T) => void;
+}) {
+  return (
+    <div className="row" style={{ gap: 6, flexWrap: "wrap" }} role="tablist" aria-label={label}>
+      {tabs.map(([id, text]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={current === id}
+          className={current === id ? "btn primary sm" : "btn quiet sm"}
+          onClick={() => onSelect(id)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}

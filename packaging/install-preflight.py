@@ -48,32 +48,52 @@ EXECUTABLES = (
     "usr/libexec/rustiron/jobs/migration-inventory",
 )
 MANAGEMENT_UNITS = (
-    "rustiron-admin-helper.service", "rustiron-coordinator.service", "rustiron-executor.service",
+    "rustiron-admin-helper.service",
+    "rustiron-coordinator.service",
+    "rustiron-executor.service",
     "rustiron-ols-boot-guard.service",
     # W657 (D-102): confined Caddy edge ingress daemon (enabled only when enrolled).
     "rustiron-caddy.service",
-    "rustiron-store-netns.service", "rustiron-store-relay@.socket", "rustiron-store-relay@.service",
+    "rustiron-store-netns.service",
+    "rustiron-store-relay@.socket",
+    "rustiron-store-relay@.service",
     # D-071 (P07, CP06): per-site outbound mail Unix-socket relay.
-    "rustiron-mail-relay@.socket", "rustiron-mail-relay@.service",
+    "rustiron-mail-relay@.socket",
+    "rustiron-mail-relay@.service",
     # W386 (D-035): the scheduled capture and its missed-run check.
-    "rustiron-scheduled-capture.service", "rustiron-scheduled-capture.timer",
-    "rustiron-scheduled-capture-check.service", "rustiron-scheduled-capture-check.timer",
+    "rustiron-scheduled-capture.service",
+    "rustiron-scheduled-capture.timer",
+    "rustiron-scheduled-capture-check.service",
+    "rustiron-scheduled-capture-check.timer",
     # W466 (D-061): WordPress jobs through each site's own PHP.
-    "rustiron-site-cron.service", "rustiron-site-cron.timer",
+    "rustiron-site-cron.service",
+    "rustiron-site-cron.timer",
     # D-083 (P05): the alert check-in to the owner's Uptime Kuma.
-    "rustiron-alert-checkin.service", "rustiron-alert-checkin.timer",
+    "rustiron-alert-checkin.service",
+    "rustiron-alert-checkin.timer",
 )
 SITE_UNITS = (
-    "rustiron-site-php@.service", "rustiron-site-php@.socket",
-    "rustiron-site-sandbox-check@.service", "rustiron-site-sandbox-check@.timer",
-    "rustiron-app@.service", "rustiron-app-b@.service",
-    "rustiron-app-web@.service", "rustiron-app-web-b@.service",
+    "rustiron-site-php@.service",
+    "rustiron-site-php@.socket",
+    "rustiron-site-sandbox-check@.service",
+    "rustiron-site-sandbox-check@.timer",
+    "rustiron-app@.service",
+    "rustiron-app-b@.service",
+    "rustiron-app-web@.service",
+    "rustiron-app-web-b@.service",
     "rustiron-app-worker@.service",
 )
 MODULES = (
-    "rustiron_admin", "rustiron_app", "rustiron_caddy", "rustiron_capture", "rustiron_coordinator",
-    "rustiron_executor", "rustiron_job_credential", "rustiron_mail_relay",
-    "rustiron_php", "rustiron_store_relay",
+    "rustiron_admin",
+    "rustiron_app",
+    "rustiron_caddy",
+    "rustiron_capture",
+    "rustiron_coordinator",
+    "rustiron_executor",
+    "rustiron_job_credential",
+    "rustiron_mail_relay",
+    "rustiron_php",
+    "rustiron_store_relay",
 )
 # W364: the drop-in that gives the package lshttpd unit KillMode=mixed (W245,
 # D-022). The package unit has KillMode=none, so its workers outlived a stop
@@ -123,22 +143,42 @@ MANAGEMENT_FILES = {
 }
 JOB_FILES = {f"usr/libexec/rustiron/jobs/{name}": 0o755 for name in jobs.TOOLS}
 OWNED_ROOTS = (
-    "etc/rustiron", "etc/rustiron-ols", "etc/rustiron-caddy", "etc/rustiron-ejected", "var/lib/rustiron",
-    "var/lib/rustiron-coordinator", "run/rustiron", "run/rustiron-admin",
-    "run/rustiron-coordinator", "run/rustiron-sites", "srv/sites", "srv/restore-probes",
-    "usr/libexec/rustiron", "usr/share/rustiron", "usr/share/doc/rustiron",
+    "etc/rustiron",
+    "etc/rustiron-ols",
+    "etc/rustiron-caddy",
+    "etc/rustiron-ejected",
+    "var/lib/rustiron",
+    "var/lib/rustiron-coordinator",
+    "run/rustiron",
+    "run/rustiron-admin",
+    "run/rustiron-coordinator",
+    "run/rustiron-sites",
+    "srv/sites",
+    "srv/restore-probes",
+    "usr/libexec/rustiron",
+    "usr/share/rustiron",
+    "usr/share/doc/rustiron",
     "usr/share/licenses/rustiron",
 )
 LAB_ROOTS = (
-    "etc/rustiron-s02-lab", "var/lib/rustiron-s02-lab", "var/lib/rustiron-s04-lab",
+    "etc/rustiron-s02-lab",
+    "var/lib/rustiron-s02-lab",
+    "var/lib/rustiron-s04-lab",
     "usr/local/libexec/rustiron-s02-lab",
 )
 UNIT_ROOTS = (
-    "etc/systemd/system", "etc/systemd/system.control", "run/systemd/system",
-    "run/systemd/system.control", "usr/local/lib/systemd/system", "usr/lib/systemd/system",
+    "etc/systemd/system",
+    "etc/systemd/system.control",
+    "run/systemd/system",
+    "run/systemd/system.control",
+    "usr/local/lib/systemd/system",
+    "usr/lib/systemd/system",
 )
 SYSUSERS_ROOTS = (
-    "etc/sysusers.d", "run/sysusers.d", "usr/local/lib/sysusers.d", "usr/lib/sysusers.d",
+    "etc/sysusers.d",
+    "run/sysusers.d",
+    "usr/local/lib/sysusers.d",
+    "usr/lib/sysusers.d",
 )
 # W361: the sites file system may be mounted before installation. An existing
 # /srv/sites is accepted only as the root of one file system, root:root 0755,
@@ -159,23 +199,44 @@ FS_IMMUTABLE_FL = 0x10
 # W453 (D-054): the WordPress extensions whose dependencies come from the
 # AlmaLinux, EPEL, and LiteSpeed repositories already in the profile.
 REQUIRED_PACKAGES = (
-    "openlitespeed", "lsphp84", "lsphp84-mysqlnd", "lsphp84-process", "mariadb-server", "quota",
-    "lsphp84-xml", "lsphp84-gd", "lsphp84-opcache", "lsphp84-sodium", "lsphp84-bcmath",
+    "openlitespeed",
+    "lsphp84",
+    "lsphp84-mysqlnd",
+    "lsphp84-process",
+    "mariadb-server",
+    "quota",
+    "lsphp84-xml",
+    "lsphp84-gd",
+    "lsphp84-opcache",
+    "lsphp84-sodium",
+    "lsphp84-bcmath",
     # D-059 (W464): certbot from EPEL runs as rustiron-acme for issuance.
     "certbot",
 )
 COMMANDS = (
-    "/usr/bin/systemctl", "/usr/bin/systemd-run", "/usr/bin/systemd-sysusers",
-    "/usr/bin/seinfo", "/usr/bin/ssh-keygen", "/usr/sbin/semanage",
-    "/usr/sbin/restorecon", "/usr/bin/chattr", "/usr/local/lsws/lsphp84/bin/lsphp",
+    "/usr/bin/systemctl",
+    "/usr/bin/systemd-run",
+    "/usr/bin/systemd-sysusers",
+    "/usr/bin/seinfo",
+    "/usr/bin/ssh-keygen",
+    "/usr/sbin/semanage",
+    "/usr/sbin/restorecon",
+    "/usr/bin/chattr",
+    "/usr/local/lsws/lsphp84/bin/lsphp",
     "/usr/local/lsws/bin/openlitespeed",
     # W389 (D-038): the lshttpd start condition compares the parent.
     "/usr/bin/cmp",
 )
 # D-063 (P06): the reviewed support matrix, shared with `rustiron-control`.
 SUPPORT_MATRIX = HERE.parent / "crates/control/support-matrix.json"
-STACK_PACKAGES = {"openlitespeed": "openlitespeed", "php": "lsphp84", "mariadb": "mariadb-server",
-                  "powerdns": "pdns", "caddy": "caddy", "postgresql": "postgresql18-server"}
+STACK_PACKAGES = {
+    "openlitespeed": "openlitespeed",
+    "php": "lsphp84",
+    "mariadb": "mariadb-server",
+    "powerdns": "pdns",
+    "caddy": "caddy",
+    "postgresql": "postgresql18-server",
+}
 
 
 def load_matrix(path=SUPPORT_MATRIX):
@@ -236,7 +297,8 @@ def exposed_mariadb(ss_output):
         address = fields[3].rsplit(":", 1)[0].strip("[]").split("%", 1)[0]
         try:
             loopback = ipaddress.ip_address(address).is_loopback or (
-                address.startswith("::ffff:") and ipaddress.ip_address(address[7:]).is_loopback)
+                address.startswith("::ffff:") and ipaddress.ip_address(address[7:]).is_loopback
+            )
         except ValueError:
             loopback = False
         if not loopback:
@@ -303,7 +365,10 @@ def verify_release_signature(root, allowed_signers, signer_id, *, owner=0, verif
     ):
         raise ValueError("invalid release signer identity")
     allowed_bytes = read_trusted_file(
-        allowed_signers, ALLOWED_SIGNERS_MAX_BYTES, owner=owner, label="release allowed-signers",
+        allowed_signers,
+        ALLOWED_SIGNERS_MAX_BYTES,
+        owner=owner,
+        label="release allowed-signers",
     )
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
@@ -339,17 +404,27 @@ def verify_release_signature(root, allowed_signers, signer_id, *, owner=0, verif
         sig_tmp.write_bytes(sig_bytes)
         sig_tmp.chmod(0o400)
         cmd = (
-            "/usr/bin/ssh-keygen", "-Y", "verify",
-            "-f", str(allowed_tmp),
-            "-I", signer_id,
-            "-n", RELEASE_SIG_NAMESPACE,
-            "-s", str(sig_tmp),
+            "/usr/bin/ssh-keygen",
+            "-Y",
+            "verify",
+            "-f",
+            str(allowed_tmp),
+            "-I",
+            signer_id,
+            "-n",
+            RELEASE_SIG_NAMESPACE,
+            "-s",
+            str(sig_tmp),
         )
         if verifier is not None:
             ok = verifier(cmd, content)
         else:
             result = subprocess.run(
-                cmd, input=content, capture_output=True, timeout=30, check=False,
+                cmd,
+                input=content,
+                capture_output=True,
+                timeout=30,
+                check=False,
                 env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
             )
             ok = result.returncode == 0
@@ -365,8 +440,7 @@ def verify_release_signature(root, allowed_signers, signer_id, *, owner=0, verif
     }
 
 
-def check_release_trust(root, release_signers, release_signer_id, allow_unsigned_lab,
-                        *, owner=0, verifier=None):
+def check_release_trust(root, release_signers, release_signer_id, allow_unsigned_lab, *, owner=0, verifier=None):
     """Enforce release SSHSIG verification by default; require explicit opt-in for unsigned lab roots."""
     if allow_unsigned_lab:
         if release_signers is not None or release_signer_id is not None:
@@ -378,7 +452,11 @@ def check_release_trust(root, release_signers, release_signer_id, allow_unsigned
             "--release-signer-id ID (or --allow-unsigned-lab for lab-only unsigned staging)"
         )
     return verify_release_signature(
-        root, release_signers, release_signer_id, owner=owner, verifier=verifier,
+        root,
+        release_signers,
+        release_signer_id,
+        owner=owner,
+        verifier=verifier,
     )
 
 
@@ -458,8 +536,11 @@ def check_empty_sites_mount(root, owner=0):
     info = path.lstat()
     mount_point = str(path)
     entries = [line.split() for line in read_mountinfo().splitlines()]
-    below = [fields for fields in entries
-             if len(fields) > 4 and (fields[4] == mount_point or fields[4].startswith(mount_point + "/"))]
+    below = [
+        fields
+        for fields in entries
+        if len(fields) > 4 and (fields[4] == mount_point or fields[4].startswith(mount_point + "/"))
+    ]
     if not stat.S_ISDIR(info.st_mode) or not below:
         raise ValueError(f"existing path /{SITES_ROOT}")
     device = f"{os.major(info.st_dev)}:{os.minor(info.st_dev)}"
@@ -486,7 +567,10 @@ def check_destination(root, relative, owner=0):
 
 def destination_conflicts(root, owner=0):
     paths = (
-        *OWNED_ROOTS, *LAB_ROOTS, "usr/bin/rustiron", SUDOERS_DROPIN,
+        *OWNED_ROOTS,
+        *LAB_ROOTS,
+        "usr/bin/rustiron",
+        SUDOERS_DROPIN,
         *(f"{directory}/rustiron-coordinator.conf" for directory in SYSUSERS_ROOTS),
     )
     for name in paths:
@@ -541,11 +625,7 @@ def read_package_parent(root, owner=0):
     conf = metadata(root / path.parent)
     if conf is None:
         raise missing
-    if (
-        not stat.S_ISDIR(conf.st_mode)
-        or conf.st_uid not in conf_directory_owners(owner)
-        or conf.st_mode & 0o022
-    ):
+    if not stat.S_ISDIR(conf.st_mode) or conf.st_uid not in conf_directory_owners(owner) or conf.st_mode & 0o022:
         raise ValueError(f"untrusted destination parent /{path.parent}")
     try:
         descriptor = os.open(root / path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -591,9 +671,14 @@ def unit_properties(text, names):
 def ols_unit_mismatches(expected, show=None):
     """Compare the effective lshttpd unit properties with `expected`."""
     names = tuple(expected)
-    show = show or (lambda: query(
-        "/usr/bin/systemctl", "show", *(f"--property={name}" for name in names), OLS_UNIT,
-    ))
+    show = show or (
+        lambda: query(
+            "/usr/bin/systemctl",
+            "show",
+            *(f"--property={name}" for name in names),
+            OLS_UNIT,
+        )
+    )
     try:
         found = unit_properties(show(), names)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -611,8 +696,13 @@ def ols_unit_conflicts(show=None):
 
 def query(*arguments):
     return subprocess.run(
-        arguments, check=True, text=True, capture_output=True, timeout=10,
-        stdin=subprocess.DEVNULL, env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
+        arguments,
+        check=True,
+        text=True,
+        capture_output=True,
+        timeout=10,
+        stdin=subprocess.DEVNULL,
+        env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
     ).stdout.strip()
 
 
@@ -664,19 +754,29 @@ def main():
     parser.add_argument("management_root", type=Path)
     parser.add_argument("host_job_root", type=Path)
     parser.add_argument("job_profile", type=Path)
-    parser.add_argument("--release-signers", type=Path, default=None,
-                        help="OpenSSH allowed-signers file for rustiron-release-v1 verification")
-    parser.add_argument("--release-signer-id", default=None,
-                        help="Expected signer identity in --release-signers")
-    parser.add_argument("--allow-unsigned-lab", action="store_true",
-                        help="Explicitly allow unsigned management staging on disposable lab hosts")
+    parser.add_argument(
+        "--release-signers",
+        type=Path,
+        default=None,
+        help="OpenSSH allowed-signers file for rustiron-release-v1 verification",
+    )
+    parser.add_argument("--release-signer-id", default=None, help="Expected signer identity in --release-signers")
+    parser.add_argument(
+        "--allow-unsigned-lab",
+        action="store_true",
+        help="Explicitly allow unsigned management staging on disposable lab hosts",
+    )
     args = parser.parse_args()
     if os.getuid() != 0 or os.geteuid() != 0:
         parser.error("root inspection is required for host accounts and SELinux policy")
     failures = []
     checks = (
-        ("release signature", lambda: check_release_trust(
-            args.management_root, args.release_signers, args.release_signer_id, args.allow_unsigned_lab)),
+        (
+            "release signature",
+            lambda: check_release_trust(
+                args.management_root, args.release_signers, args.release_signer_id, args.allow_unsigned_lab
+            ),
+        ),
         ("management artifacts", lambda: check_stage(args.management_root, MANAGEMENT_FILES)),
         ("host job artifacts", lambda: check_jobs(args.host_job_root, args.job_profile)),
         ("host prerequisites", host_requirements),

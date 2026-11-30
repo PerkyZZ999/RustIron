@@ -5,6 +5,7 @@ topologies and all six presets, fail-closed refusal of symlinks, `.env` secrets,
 setuid bits, and missing entrypoints, plus end-to-end validation of emitted
 `rustiron plan create app-deploy` commands against the compiled Rust CLI.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -123,10 +124,14 @@ class AppPackTests(unittest.TestCase):
                 "static_spa",
                 [
                     "pack",
-                    "--preset", "static-spa",
-                    "--site-id", "spa1",
-                    "--release-id", "rel-1.0.0",
-                    "--frontend-dist", str(fe_static),
+                    "--preset",
+                    "static-spa",
+                    "--site-id",
+                    "spa1",
+                    "--release-id",
+                    "rel-1.0.0",
+                    "--frontend-dist",
+                    str(fe_static),
                     "--json",
                 ],
                 {"frontend/index.html", "frontend/assets/app-abc123.js", "frontend/.env.example"},
@@ -135,10 +140,14 @@ class AppPackTests(unittest.TestCase):
                 "backend_api",
                 [
                     "pack",
-                    "--preset", "astro-ssr",
-                    "--site-id", "astro1",
-                    "--release-id", "rel-2",
-                    "--backend-dist", str(be_astro),
+                    "--preset",
+                    "astro-ssr",
+                    "--site-id",
+                    "astro1",
+                    "--release-id",
+                    "rel-2",
+                    "--backend-dist",
+                    str(be_astro),
                     "--json",
                 ],
                 {"dist/server/entry.mjs"},
@@ -147,13 +156,20 @@ class AppPackTests(unittest.TestCase):
                 "fullstack_split",
                 [
                     "pack",
-                    "--preset", "vite-elysia",
-                    "--site-id", "shop1",
-                    "--release-id", "rel-3",
-                    "--frontend-dist", str(fe_static),
-                    "--backend-dist", str(be_bun),
-                    "--migration-entrypoint", "backend/db/migrate.ts",
-                    "--capture-operation-id", "cap_shop1_001",
+                    "--preset",
+                    "vite-elysia",
+                    "--site-id",
+                    "shop1",
+                    "--release-id",
+                    "rel-3",
+                    "--frontend-dist",
+                    str(fe_static),
+                    "--backend-dist",
+                    str(be_bun),
+                    "--migration-entrypoint",
+                    "backend/db/migrate.ts",
+                    "--capture-operation-id",
+                    "cap_shop1_001",
                     "--json",
                 ],
                 {
@@ -168,11 +184,16 @@ class AppPackTests(unittest.TestCase):
                 "fullstack_dual_ssr",
                 [
                     "pack",
-                    "--preset", "nextjs-standalone",
-                    "--site-id", "dual1",
-                    "--release-id", "rel-4",
-                    "--frontend-dist", str(fe_ssr),
-                    "--backend-dist", str(be_node),
+                    "--preset",
+                    "nextjs-standalone",
+                    "--site-id",
+                    "dual1",
+                    "--release-id",
+                    "rel-4",
+                    "--frontend-dist",
+                    str(fe_ssr),
+                    "--backend-dist",
+                    str(be_node),
                     "--json",
                 ],
                 {
@@ -217,9 +238,12 @@ class AppPackTests(unittest.TestCase):
                     real_argv = [
                         str(rust_cli),
                         *[
-                            "host_lab" if a == "<HOST_ID>"
-                            else "epoch_1" if a == "<HOST_EPOCH>"
-                            else ("a" * 64) if a == "<PROFILE_DIGEST_SHA256>"
+                            "host_lab"
+                            if a == "<HOST_ID>"
+                            else "epoch_1"
+                            if a == "<HOST_EPOCH>"
+                            else ("a" * 64)
+                            if a == "<PROFILE_DIGEST_SHA256>"
                             else a
                             for a in m1["deploy_plan_argv"][1:]
                         ],
@@ -241,51 +265,108 @@ class AppPackTests(unittest.TestCase):
     def test_refuses_symlinks_env_secrets_setuid_and_missing_entrypoints(self):
         # 1. Secret .env file refused.
         env_tree = self.make_tree("bad-env", {"index.html": b"ok", ".env": b"SECRET=1\n"})
-        code, _, err = self.run_cli([
-            "pack", "--preset", "static-spa", "--site-id", "spa1", "--release-id", "r1",
-            "--frontend-dist", str(env_tree), "--out", str(self.tmp / "out-env"),
-        ])
+        code, _, err = self.run_cli(
+            [
+                "pack",
+                "--preset",
+                "static-spa",
+                "--site-id",
+                "spa1",
+                "--release-id",
+                "r1",
+                "--frontend-dist",
+                str(env_tree),
+                "--out",
+                str(self.tmp / "out-env"),
+            ]
+        )
         self.assertEqual(code, 1)
         self.assertIn("REFUSED", err)
         self.assertNotIn("SECRET=1", err)
 
         # 2. .env.production secret file refused.
         env_prod = self.make_tree("bad-env-prod", {"index.html": b"ok", ".env.production": b"DB=pw\n"})
-        code, _, err = self.run_cli([
-            "pack", "--preset", "static-spa", "--site-id", "spa1", "--release-id", "r1",
-            "--frontend-dist", str(env_prod), "--out", str(self.tmp / "out-envp"),
-        ])
+        code, _, err = self.run_cli(
+            [
+                "pack",
+                "--preset",
+                "static-spa",
+                "--site-id",
+                "spa1",
+                "--release-id",
+                "r1",
+                "--frontend-dist",
+                str(env_prod),
+                "--out",
+                str(self.tmp / "out-envp"),
+            ]
+        )
         self.assertEqual(code, 1)
         self.assertIn("REFUSED", err)
 
         # 3. Symlink inside release tree refused.
         sym_tree = self.make_tree("bad-sym", {"index.html": b"ok"})
         (sym_tree / "leak.txt").symlink_to("/etc/passwd")
-        code, _, err = self.run_cli([
-            "pack", "--preset", "static-spa", "--site-id", "spa1", "--release-id", "r1",
-            "--frontend-dist", str(sym_tree), "--out", str(self.tmp / "out-sym"),
-        ])
+        code, _, err = self.run_cli(
+            [
+                "pack",
+                "--preset",
+                "static-spa",
+                "--site-id",
+                "spa1",
+                "--release-id",
+                "r1",
+                "--frontend-dist",
+                str(sym_tree),
+                "--out",
+                str(self.tmp / "out-sym"),
+            ]
+        )
         self.assertEqual(code, 1)
         self.assertIn("symlink", err)
 
         # 4. Missing index.html refused for static_spa.
         no_idx = self.make_tree("bad-noidx", {"app.js": b"ok"})
-        code, _, err = self.run_cli([
-            "pack", "--preset", "static-spa", "--site-id", "spa1", "--release-id", "r1",
-            "--frontend-dist", str(no_idx), "--out", str(self.tmp / "out-noidx"),
-        ])
+        code, _, err = self.run_cli(
+            [
+                "pack",
+                "--preset",
+                "static-spa",
+                "--site-id",
+                "spa1",
+                "--release-id",
+                "r1",
+                "--frontend-dist",
+                str(no_idx),
+                "--out",
+                str(self.tmp / "out-noidx"),
+            ]
+        )
         self.assertEqual(code, 1)
         self.assertIn("index.html", err)
 
         # 5. Migration without capture-operation-id refused.
         be = self.make_tree("be-mig", {"server.ts": b"ok", "migrate.ts": b"ok"})
         fe = self.make_tree("fe-mig", {"index.html": b"ok"})
-        code, _, err = self.run_cli([
-            "pack", "--preset", "vite-elysia", "--site-id", "shop1", "--release-id", "r1",
-            "--frontend-dist", str(fe), "--backend-dist", str(be),
-            "--migration-entrypoint", "backend/migrate.ts",
-            "--out", str(self.tmp / "out-mig"),
-        ])
+        code, _, err = self.run_cli(
+            [
+                "pack",
+                "--preset",
+                "vite-elysia",
+                "--site-id",
+                "shop1",
+                "--release-id",
+                "r1",
+                "--frontend-dist",
+                str(fe),
+                "--backend-dist",
+                str(be),
+                "--migration-entrypoint",
+                "backend/migrate.ts",
+                "--out",
+                str(self.tmp / "out-mig"),
+            ]
+        )
         self.assertEqual(code, 1)
         self.assertIn("capture-operation-id", err)
 

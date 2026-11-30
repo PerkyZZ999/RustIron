@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CanonicalObject, Id, Text, Timestamp};
 
-use super::{ApprovalError, Sha256Digest, SiteId, header::Enrolled, types::*};
+use super::{ApprovalError, Sha256Digest, SiteId, types::*};
 
 /// The most components one update may name.
 pub const MAX_UPDATE_COMPONENTS: usize = 8;
@@ -356,17 +356,5 @@ pub fn check_update_binding(
     if g.site_ids != [p.site_id.clone()] || g.risk_class != p.risk_class {
         return Err(ApprovalError::BindingMismatch);
     }
-    check_signed_header!(
-        plan,
-        grant,
-        Enrolled {
-            host_id: context.host_id,
-            host_epoch: context.host_epoch,
-            profile_digest: context.profile_digest,
-            requester: context.requester,
-            issuer: context.issuer,
-            signer_policy_epoch: context.signer_policy_epoch,
-            now: context.now
-        }
-    )
+    check_signed_header!(plan, grant, context)
 }

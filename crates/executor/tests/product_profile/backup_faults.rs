@@ -183,7 +183,7 @@ fn crash_at(verb: Verb, fault: Fault, helper_runs: usize) -> (Setup, Id) {
     assert_eq!(replay.state, Some(OutcomeState::Intent));
     assert_eq!(replay.error, None);
     assert_eq!(setup.helper_runs(), helper_runs);
-    assert!(setup.fixture.replay_state() == (journal, mark));
+    assert_eq!(setup.fixture.replay_state(), (journal, mark));
 
     // The consumed grant cannot start another operation.
     let other = id("op_w329_other");
@@ -232,7 +232,7 @@ fn capture_stays_running_until_recovery(setup: &mut Setup, operation: &Id) {
         setup.executor().reconcile_capture(operation).err(),
         Some(ExecutorError::PreconditionChanged)
     );
-    assert!(setup.fixture.replay_state() == state);
+    assert_eq!(setup.fixture.replay_state(), state);
     // W366: the unclaimed settlement re-binds the same digest first, so a
     // failed re-verification records nothing and the capture stays
     // `running`.
@@ -240,7 +240,7 @@ fn capture_stays_running_until_recovery(setup: &mut Setup, operation: &Id) {
         setup.executor().settle_capture_unclaimed(operation).err(),
         Some(ExecutorError::PreconditionChanged)
     );
-    assert!(setup.fixture.replay_state() == state);
+    assert_eq!(setup.fixture.replay_state(), state);
     private_file(&setup.fixture.projection_path(), PROJECTION);
     setup.fixture.write_policy(&setup.policy);
     assert_eq!(
@@ -294,7 +294,7 @@ fn settling_a_finished_capture_returns_its_stored_status_without_writes() {
             Ok(stored.clone())
         );
     }
-    assert!(setup.fixture.replay_state() == state);
+    assert_eq!(setup.fixture.replay_state(), state);
     assert_eq!(setup.helper_runs(), 1);
     assert_eq!(
         setup
@@ -513,7 +513,7 @@ fn abuse_is_refused_without_writes(verb: Verb) {
     assert_eq!(reply.error.as_deref(), Some("NOT_ADMITTED_FOR_EFFECT"));
     assert_eq!(reply.state, Some(verb.failed_reply()));
     assert_eq!(setup.helper_runs(), 2);
-    assert!(setup.fixture.replay_state() != before);
+    assert_ne!(setup.fixture.replay_state(), before);
 }
 
 #[test]

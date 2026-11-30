@@ -77,9 +77,7 @@ Only on a test server, you can let the agent submit plans that you signed yourse
 
 This needs a second sudoers rule, which RustIron never installs. Write it yourself in /etc/sudoers.d/rustiron-mcp-writes, for one named account, with the exact options shown below (replace agentops twice). Then add the same two options at the end of the command in your agent's configuration: --write-tier nonproduction --agent-id agentops. The order must match the rule exactly. To turn the write mode off again, delete /etc/sudoers.d/rustiron-mcp-writes.
 
-:::caution[Not on a production server]
-The production write mode is not documented yet: it comes after a supervised run on a pilot server.
-:::
+For a production server, see "Signed changes on a production server" below.
 
 ```sh title="Open the rule file, on a test server only" where="Server (root)"
 visudo -f /etc/sudoers.d/rustiron-mcp-writes
@@ -87,4 +85,25 @@ visudo -f /etc/sudoers.d/rustiron-mcp-writes
 
 ```text title="The line to put in that file" where="Server (root)"
 agentops ALL=(rustiron-coordinator) NOPASSWD: /usr/libexec/rustiron/rustiron-mcp --socket /run/rustiron-coordinator/control.sock --write-tier nonproduction --agent-id agentops
+```
+
+## Signed changes on a production server {#production-writes}
+
+On a production server, the agent can submit a plan you signed in the same way, with tighter limits: a grant may last at most one hour, and a plan may make at most 4 changes and 1 web-server reload. It still refuses a grant the agent issued, an expired grant, and delete-type actions. This mode was tried once under supervision on the owner's pilot server (2026-11-30): the agent drafted a backup, the owner reviewed and signed it, and the agent submitted it.
+
+While a change runs, the server answers a status question only after it ends: the agent sees an error with a hint to retry, and nothing is wrong. A backup receipt fetched by the agent is checked on its receipt_json_hex field, the exact receipt.
+
+Turn the mode on only for the change you are about to sign, and off again afterwards:
+
+- First, write the rule, as for a test server, with production in place of nonproduction (the line below).
+- If the agent's SSH key is limited to one command (a command= option in the account's authorized_keys), that command must also end with --write-tier production --agent-id agentops, or the server starts read-only.
+- Let the agent draft the plan, then run rustiron plan review-file on your own computer and read every field before you sign the grant.
+- After the change, delete /etc/sudoers.d/rustiron-mcp-writes and undo any authorized_keys change. The agent is read-only again.
+
+:::caution[Keep it short]
+Write access on a production server is a real risk, even with your signature on every change. Keep the rule in place only while you need it, and keep grant windows short.
+:::
+
+```text title="The line for a production server" where="Server (root)"
+agentops ALL=(rustiron-coordinator) NOPASSWD: /usr/libexec/rustiron/rustiron-mcp --socket /run/rustiron-coordinator/control.sock --write-tier production --agent-id agentops
 ```

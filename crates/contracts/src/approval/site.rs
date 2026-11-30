@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CanonicalObject, Id, Text, Timestamp};
 
-use super::{ApprovalError, Sha256Digest, header::Enrolled, types::*};
+use super::{ApprovalError, Sha256Digest, types::*};
 
 const MAX_HOSTNAME: usize = 253;
 /// Plan schema without quota limits (policy limits apply).
@@ -436,17 +436,5 @@ pub fn check_site_binding(
     {
         return Err(ApprovalError::BindingMismatch);
     }
-    check_signed_header!(
-        plan,
-        grant,
-        Enrolled {
-            host_id: context.host_id,
-            host_epoch: context.host_epoch,
-            profile_digest: context.profile_digest,
-            requester: context.requester,
-            issuer: context.issuer,
-            signer_policy_epoch: context.signer_policy_epoch,
-            now: context.now
-        }
-    )
+    check_signed_header!(plan, grant, context)
 }

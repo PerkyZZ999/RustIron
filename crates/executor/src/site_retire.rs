@@ -39,47 +39,17 @@ pub(crate) fn removal_commands(provision: &Provision) -> Vec<(&'static str, Vec<
                 format!("rustiron-site-php@{account}.service"),
             ],
         ));
-        commands.push((
-            "/usr/bin/rm",
-            vec![
-                "-rf".to_owned(),
-                "--one-file-system".to_owned(),
-                "--".to_owned(),
-                format!("{}{account}.service.d", crate::layout::SITE_PHP_UNIT_PREFIX),
-            ],
-        ));
+        commands.push(crate::site_delete::rm(format!(
+            "{}{account}.service.d",
+            crate::layout::SITE_PHP_UNIT_PREFIX
+        )));
         commands.push(("/usr/bin/systemctl", vec!["daemon-reload".to_owned()]));
     }
     if made(provision, ProvisionStep::Labels) {
-        let mut patterns = vec![format!("{root}/(tmp|logs)(/.*)?"), format!("{root}(/.*)?")];
-        if provision.steps.iter().any(|step| {
-            step.step == ProvisionStep::Recipe
-                && step.resource.contains(crate::app_site::APP_RECIPE)
-        }) {
-            patterns.insert(0, format!("{root}/data(/.*)?"));
-        }
-        for pattern in patterns {
-            commands.push((
-                "/usr/sbin/semanage",
-                vec![
-                    "fcontext".to_owned(),
-                    "--delete".to_owned(),
-                    "--".to_owned(),
-                    pattern,
-                ],
-            ));
-        }
+        commands.extend(crate::site_delete::fcontext_deletes(provision, &root));
     }
     if made(provision, ProvisionStep::Directories) {
-        commands.push((
-            "/usr/bin/rm",
-            vec![
-                "-rf".to_owned(),
-                "--one-file-system".to_owned(),
-                "--".to_owned(),
-                root,
-            ],
-        ));
+        commands.push(crate::site_delete::rm(root));
     }
     commands.push(("/usr/sbin/userdel", vec!["--".to_owned(), account]));
     commands

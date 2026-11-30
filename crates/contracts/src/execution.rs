@@ -114,15 +114,18 @@ pub struct StatusResponse {
     pub result: Result<StatusValue, ApiError>,
 }
 
-/// Decodes and correlates a bounded status response to its query and operation.
-pub fn decode_status_response(
+/// The bounded schema-1 response object answering `request_id`, with its
+/// five envelope fields present; the caller reads `status`, `data`, `error`.
+fn correlated_response(
     bytes: &[u8],
-    query: &StatusQuery,
-) -> Result<StatusResponse, ProtocolError> {
+    request_id: &Id,
+) -> Result<serde_json::Map<String, serde_json::Value>, ProtocolError> {
     validate_json(bytes, MAX_RESPONSE_BYTES, ProtocolError::ResponseTooLarge)?;
     let value: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|_| ProtocolError::InvalidMessage)?;
-    let object = value.as_object().ok_or(ProtocolError::InvalidMessage)?;
+    let serde_json::Value::Object(object) = value else {
+        return Err(ProtocolError::InvalidMessage);
+    };
     for field in ["schema_version", "request_id", "status", "data", "error"] {
         if !object.contains_key(field) {
             return Err(ProtocolError::InvalidMessage);
@@ -135,11 +138,20 @@ pub fn decode_status_response(
     if version != 1 {
         return Err(ProtocolError::UnsupportedVersion);
     }
-    let request_id: Id = serde_json::from_value(object["request_id"].clone())
+    let found: Id = serde_json::from_value(object["request_id"].clone())
         .map_err(|_| ProtocolError::InvalidMessage)?;
-    if request_id != query.request_id {
+    if found != *request_id {
         return Err(ProtocolError::InvalidMessage);
     }
+    Ok(object)
+}
+
+/// Decodes and correlates a bounded status response to its query and operation.
+pub fn decode_status_response(
+    bytes: &[u8],
+    query: &StatusQuery,
+) -> Result<StatusResponse, ProtocolError> {
+    let object = &correlated_response(bytes, &query.request_id)?;
     let result = match object["status"].as_str() {
         Some("ok") if object["error"].is_null() => {
             let StatusData::OperationStatus(data) = serde_json::from_value(object["data"].clone())
@@ -168,7 +180,10 @@ pub fn decode_status_response(
         }
         _ => return Err(ProtocolError::InvalidMessage),
     };
-    Ok(StatusResponse { request_id, result })
+    Ok(StatusResponse {
+        request_id: query.request_id.clone(),
+        result,
+    })
 }
 
 #[derive(Deserialize, Serialize)]
@@ -265,7 +280,7 @@ impl TryFrom<WireEvidenceReceipt> for EvidenceReceipt {
 
     fn try_from(wire: WireEvidenceReceipt) -> Result<Self, Self::Error> {
         match (wire.attestation.as_deref(), &wire.signature) {
-            (None, None) | (Some(RECEIPT_ATTESTATION_UNSIGNED), None) => {}
+            (None | Some(RECEIPT_ATTESTATION_UNSIGNED), None) => {}
             (Some(RECEIPT_ATTESTATION_SIGNED), Some(signature)) if signature.is_valid_shape() => {}
             _ => return Err("receipt attestation and signature disagree"),
         }
@@ -350,27 +365,7 @@ pub fn decode_evidence_response(
     bytes: &[u8],
     query: &EvidenceQuery,
 ) -> Result<Result<EvidenceValue, ApiError>, ProtocolError> {
-    validate_json(bytes, MAX_RESPONSE_BYTES, ProtocolError::ResponseTooLarge)?;
-    let value: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|_| ProtocolError::InvalidMessage)?;
-    let object = value.as_object().ok_or(ProtocolError::InvalidMessage)?;
-    for field in ["schema_version", "request_id", "status", "data", "error"] {
-        if !object.contains_key(field) {
-            return Err(ProtocolError::InvalidMessage);
-        }
-    }
-    let version = object["schema_version"]
-        .as_u64()
-        .and_then(|version| u16::try_from(version).ok())
-        .ok_or(ProtocolError::InvalidMessage)?;
-    if version != 1 {
-        return Err(ProtocolError::UnsupportedVersion);
-    }
-    let request_id: Id = serde_json::from_value(object["request_id"].clone())
-        .map_err(|_| ProtocolError::InvalidMessage)?;
-    if request_id != query.request_id {
-        return Err(ProtocolError::InvalidMessage);
-    }
+    let object = &correlated_response(bytes, &query.request_id)?;
     match object["status"].as_str() {
         Some("ok") if object["error"].is_null() => {
             let data = object["data"]

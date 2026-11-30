@@ -1,0 +1,27 @@
+# Item 77 (W844): the reviewed Python rule set. Run with the pinned version:
+#   uvx ruff@0.17.6 check
+# Lab scripts and recorded evidence are kept as run and are not checked.
+target-version = "py312"
+# W897 (item 133): `ruff format` at 120 columns, near the scripts' existing width.
+line-length = 120
+extend-exclude = [".agents", ".claude", "lab", "docs", "fuzz", "console", "target"]
+
+[lint]
+select = [
+  "E4", "E7", "E9", # import, statement, and syntax errors
+  "F",              # pyflakes: unused imports and names, undefined names
+  "B",              # bugbear: zip() without strict=, mutable defaults, and more
+  "UP",             # pyupgrade for the 3.12 floor (AlmaLinux 10)
+  "PLE", "PLW",     # pylint errors and warnings: subprocess.run without check=
+  "RUF",            # ruff's own correctness rules
+  "SIM",            # simplifications
+]
+ignore = [
+  "E701", "E702", # compact one-line statements in the older check scripts are kept
+  "E731",         # named lambdas in tests are short and local
+  "SIM105",       # try/except/pass reads plainer than contextlib.suppress here
+  "SIM117",       # nested with blocks keep each resource on its own line
+  "RUF005",       # list + [item] is fine for argv building
+  "SIM102",       # a nested guard keeps the refusal next to the case it checks
+  "PLW2901",      # `with TemporaryDirectory() as d: d = Path(d)` is the idiom here
+]

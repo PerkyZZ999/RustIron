@@ -513,29 +513,23 @@ impl FixtureJournal {
         intent: &CloneScrubIntent,
         now: Timestamp,
     ) -> Result<Admitted<CloneScrubGrant>, JournalError> {
-        let signed = self.take_signed(&crate::signed::Expected {
-            plan_digest: &intent.plan_digest,
-            grant_digest: &intent.grant_digest,
-        })?;
-        if intent.host_id != self.host_id || intent.host_epoch != self.host_epoch {
-            return Err(JournalError::Conflict);
-        }
+        let signed = self.take_signed_for_host(
+            &crate::signed::Expected {
+                plan_digest: &intent.plan_digest,
+                grant_digest: &intent.grant_digest,
+            },
+            &intent.host_id,
+            &intent.host_epoch,
+        )?;
         let transaction = self
             .connection
             .transaction()
             .map_err(storage::unavailable)?;
-        let found = match grant_row(
-            &transaction,
-            "operation_id=?1",
+        let found = crate::signed::by_operation_or_key(
             intent.operation_id.as_str(),
-        )? {
-            Some(row) => Some(row),
-            None => grant_row(
-                &transaction,
-                "idempotency_key=?1",
-                intent.idempotency_key.as_str(),
-            )?,
-        };
+            intent.idempotency_key.as_str(),
+            |clause, value| grant_row(&transaction, clause, value),
+        )?;
         if let Some((texts, expires_at, state)) = found {
             let exact = texts[..]
                 == [

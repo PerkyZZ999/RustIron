@@ -66,54 +66,8 @@ pub fn clone_tmp(account: &str) -> Option<String> {
 /// The clone's restore target inside [`clone_tmp`]. Restic creates it.
 pub const CLONE_RESTORE_DIR: &str = "clone";
 
-/// The lab profile: the `almalinux10` fixture host. The default.
-pub mod lab {
-    /// Root-admin policy directory (`policy.json`, `allowed_signers`, `revocations`).
-    pub const POLICY_DIR: &str = "/etc/rustiron-s02-lab";
-    /// Lab fixture registry root. The fixture switch is a lab-only path.
-    pub const FIXTURE_REGISTRY_DIR: Option<&str> = Some("/var/lib/rustiron-s02-lab/fixture");
-    /// Private scratch directory for verifier inputs.
-    pub const SCRATCH_DIR: &str = "/var/lib/rustiron-s02-lab/scratch";
-    /// Owner-only directory holding the executor journal.
-    pub const JOURNAL_DIR: &str = "/var/lib/rustiron-s02-lab/executor";
-    /// Owner-only directory holding the admission high-water mark, outside
-    /// [`JOURNAL_DIR`] so restoring the journal directory leaves it behind.
-    pub const MARK_DIR: &str = "/var/lib/rustiron-s02-lab/admission";
-    /// Root-owned store of pinned provisioning recipes.
-    pub const RECIPES_DIR: &str = "/var/lib/rustiron-s04-lab/recipes";
-
-    /// The executor's submission socket.
-    pub const EXECUTOR_SOCKET: &str = "/run/rustiron-s02-lab/executor.sock";
-    /// The administration helper's runtime directory. PID 1 also writes each
-    /// capture and probe unit's stdout here for the helper to read (W174).
-    pub const ADMIN_RUNTIME_DIR: &str = "/run/rustiron-admin";
-    /// The administration helper's socket, inside [`ADMIN_RUNTIME_DIR`].
-    pub const ADMIN_SOCKET: &str = "/run/rustiron-admin/helper.sock";
-
-    /// Root-only per-site upload/read identities and repository passwords.
-    pub const JOB_CREDENTIALS_DIR: &str = "/etc/rustiron-s07-lab/sites";
-    /// Capture and probe job programs: byte-identical copies of the RPM
-    /// binaries and the fixed workers, labelled as the job domains' entries.
-    pub const JOB_BIN_DIR: &str = "/usr/local/libexec/rustiron-s07-lab";
-    /// The restic copy inside [`JOB_BIN_DIR`], named in full for the
-    /// capture-manifest worker, which builds no paths.
-    pub const JOB_RESTIC: &str = "/usr/local/libexec/rustiron-s07-lab/restic";
-    /// W446 (D-053): the export inventory worker inside [`JOB_BIN_DIR`].
-    pub const JOB_MIGRATION_INVENTORY: &str =
-        "/usr/local/libexec/rustiron-s07-lab/migration-inventory";
-    /// W446 (D-053): root-only intake of site import archives,
-    /// `<MIGRATION_INTAKE_DIR>/<site_id>/export.tar.gz`.
-    pub const MIGRATION_INTAKE_DIR: &str = "/var/lib/rustiron-s02-lab/migration-intake";
-    /// W515 (D-084): root-only intake of WordPress update recipes,
-    /// `<UPDATE_INTAKE_DIR>/<site_id>/recipe.tar`.
-    pub const UPDATE_INTAKE_DIR: &str = "/var/lib/rustiron-s02-lab/update-intake";
-    /// W563 (D-091): root-only intake of canonical zone files,
-    /// `<DNS_INTAKE_DIR>/<zone>/zone.txt`.
-    pub const DNS_INTAKE_DIR: &str = "/var/lib/rustiron-s02-lab/dns-intake";
-    /// W598 (D-099): root-only intake of prepared app release bundles,
-    /// `<APP_INTAKE_DIR>/<site_id>/<release_id>/bundle.tar.gz` and `manifest.sha256`.
-    pub const APP_INTAKE_DIR: &str = "/var/lib/rustiron-s02-lab/app-intake";
-
+/// W886 (item 124): the locations both profiles share, re-exported by each.
+mod shared {
     /// Parent of every provisioned site: `<SITES_ROOT>/<account>`.
     pub const SITES_ROOT: &str = "/srv/sites";
     /// Parent of every restore-probe sandbox: `<RESTORE_PROBES_ROOT>/<probe>`.
@@ -164,6 +118,57 @@ pub mod lab {
     /// Handle of the endpoint-only network namespace for store jobs (W315).
     /// A root-owned host setup creates it; the executor only verifies it.
     pub const STORE_NETNS: &str = "/run/netns/rustiron-store";
+}
+
+/// The lab profile: the `almalinux10` fixture host. The default.
+pub mod lab {
+    /// Root-admin policy directory (`policy.json`, `allowed_signers`, `revocations`).
+    pub const POLICY_DIR: &str = "/etc/rustiron-s02-lab";
+    /// Lab fixture registry root. The fixture switch is a lab-only path.
+    pub const FIXTURE_REGISTRY_DIR: Option<&str> = Some("/var/lib/rustiron-s02-lab/fixture");
+    /// Private scratch directory for verifier inputs.
+    pub const SCRATCH_DIR: &str = "/var/lib/rustiron-s02-lab/scratch";
+    /// Owner-only directory holding the executor journal.
+    pub const JOURNAL_DIR: &str = "/var/lib/rustiron-s02-lab/executor";
+    /// Owner-only directory holding the admission high-water mark, outside
+    /// [`JOURNAL_DIR`] so restoring the journal directory leaves it behind.
+    pub const MARK_DIR: &str = "/var/lib/rustiron-s02-lab/admission";
+    /// Root-owned store of pinned provisioning recipes.
+    pub const RECIPES_DIR: &str = "/var/lib/rustiron-s04-lab/recipes";
+
+    /// The executor's submission socket.
+    pub const EXECUTOR_SOCKET: &str = "/run/rustiron-s02-lab/executor.sock";
+    /// The administration helper's runtime directory. PID 1 also writes each
+    /// capture and probe unit's stdout here for the helper to read (W174).
+    pub const ADMIN_RUNTIME_DIR: &str = "/run/rustiron-admin";
+    /// The administration helper's socket, inside [`ADMIN_RUNTIME_DIR`].
+    pub const ADMIN_SOCKET: &str = "/run/rustiron-admin/helper.sock";
+
+    /// Root-only per-site upload/read identities and repository passwords.
+    pub const JOB_CREDENTIALS_DIR: &str = "/etc/rustiron-s07-lab/sites";
+    /// Capture and probe job programs: byte-identical copies of the RPM
+    /// binaries and the fixed workers, labelled as the job domains' entries.
+    pub const JOB_BIN_DIR: &str = "/usr/local/libexec/rustiron-s07-lab";
+    /// The restic copy inside [`JOB_BIN_DIR`], named in full for the
+    /// capture-manifest worker, which builds no paths.
+    pub const JOB_RESTIC: &str = "/usr/local/libexec/rustiron-s07-lab/restic";
+    /// W446 (D-053): the export inventory worker inside [`JOB_BIN_DIR`].
+    pub const JOB_MIGRATION_INVENTORY: &str =
+        "/usr/local/libexec/rustiron-s07-lab/migration-inventory";
+    /// W446 (D-053): root-only intake of site import archives,
+    /// `<MIGRATION_INTAKE_DIR>/<site_id>/export.tar.gz`.
+    pub const MIGRATION_INTAKE_DIR: &str = "/var/lib/rustiron-s02-lab/migration-intake";
+    /// W515 (D-084): root-only intake of WordPress update recipes,
+    /// `<UPDATE_INTAKE_DIR>/<site_id>/recipe.tar`.
+    pub const UPDATE_INTAKE_DIR: &str = "/var/lib/rustiron-s02-lab/update-intake";
+    /// W563 (D-091): root-only intake of canonical zone files,
+    /// `<DNS_INTAKE_DIR>/<zone>/zone.txt`.
+    pub const DNS_INTAKE_DIR: &str = "/var/lib/rustiron-s02-lab/dns-intake";
+    /// W598 (D-099): root-only intake of prepared app release bundles,
+    /// `<APP_INTAKE_DIR>/<site_id>/<release_id>/bundle.tar.gz` and `manifest.sha256`.
+    pub const APP_INTAKE_DIR: &str = "/var/lib/rustiron-s02-lab/app-intake";
+
+    pub use super::shared::*;
 
     /// Every path of this profile, for checks that must cover all of them.
     pub const ALL: &[&str] = &[
@@ -256,56 +261,7 @@ pub mod product {
     /// `<APP_INTAKE_DIR>/<site_id>/<release_id>/bundle.tar.gz` and `manifest.sha256`.
     pub const APP_INTAKE_DIR: &str = "/var/lib/rustiron/app-intake";
 
-    /// Parent of every provisioned site: `<SITES_ROOT>/<account>`.
-    pub const SITES_ROOT: &str = "/srv/sites";
-    /// Parent of every restore-probe sandbox: `<RESTORE_PROBES_ROOT>/<probe>`.
-    pub const RESTORE_PROBES_ROOT: &str = "/srv/restore-probes";
-
-    /// The Rustiron-owned OLS include directory (generations and `current`).
-    pub const OLS_INCLUDE_DIR: &str = "/etc/rustiron-ols";
-    /// W657 (D-102): the Rustiron-owned Caddy configuration directory (generations and `current`).
-    pub const CADDY_CONFIG_DIR: &str = "/etc/rustiron-caddy";
-    /// W662-F4: Caddy admin API socket in its unit's `0700` `RuntimeDirectory=`.
-    pub const CADDY_ADMIN_SOCKET: &str = "/run/rustiron-caddy/admin.sock";
-    /// The one line the reviewed OLS parent must hold to load [`OLS_INCLUDE_DIR`].
-    pub const OLS_INCLUDE_LINE: &str = "include /etc/rustiron-ols/current/*.conf";
-    /// Where ejected sites' vhost files live, outside [`OLS_INCLUDE_DIR`].
-    pub const OLS_EJECTED_DIR: &str = "/etc/rustiron-ejected";
-    /// D-059: installed certificates, `<account>/<certificate sha256>/`,
-    /// outside [`OLS_INCLUDE_DIR`] so that generations never hold a key.
-    pub const OLS_TLS_DIR: &str = "/etc/rustiron-tls";
-    /// D-059: the state folder of the `rustiron-acme` certbot account.
-    pub const ACME_STATE_DIR: &str = "/var/lib/rustiron-acme";
-    /// Prefix of the per-site PHP pool unit template and of each site's
-    /// `<prefix><account>.service.d` drop-in directory.
-    pub const SITE_PHP_UNIT_PREFIX: &str = "/etc/systemd/system/rustiron-site-php@";
-    /// The per-site PHP pool unit template.
-    pub const SITE_PHP_UNIT: &str = "/etc/systemd/system/rustiron-site-php@.service";
-    /// W598 (D-099): prefix of the per-site modern app unit template and drop-ins.
-    pub const SITE_APP_UNIT_PREFIX: &str = "/etc/systemd/system/rustiron-app@";
-    /// W659 (D-102): prefix of the blue/green standby slot B backend unit template.
-    pub const SITE_APP_B_UNIT_PREFIX: &str = "/etc/systemd/system/rustiron-app-b@";
-    /// W659 (D-102): prefix of the dual-SSR frontend unit template and drop-ins.
-    pub const SITE_APP_WEB_UNIT_PREFIX: &str = "/etc/systemd/system/rustiron-app-web@";
-    /// W659 (D-102): prefix of the blue/green standby slot B dual-SSR frontend unit template.
-    pub const SITE_APP_WEB_B_UNIT_PREFIX: &str = "/etc/systemd/system/rustiron-app-web-b@";
-    /// W598 (D-099): prefix of the per-site companion worker unit template and drop-ins.
-    pub const SITE_APP_WORKER_UNIT_PREFIX: &str = "/etc/systemd/system/rustiron-app-worker@";
-    /// W598 (D-099): per-site modern app unit template.
-    pub const SITE_APP_UNIT: &str = "/etc/systemd/system/rustiron-app@.service";
-    /// W659 (D-102): blue/green standby slot B backend unit template.
-    pub const SITE_APP_B_UNIT: &str = "/etc/systemd/system/rustiron-app-b@.service";
-    /// W659 (D-102): dual-SSR frontend unit template.
-    pub const SITE_APP_WEB_UNIT: &str = "/etc/systemd/system/rustiron-app-web@.service";
-    /// W659 (D-102): blue/green standby slot B dual-SSR frontend unit template.
-    pub const SITE_APP_WEB_B_UNIT: &str = "/etc/systemd/system/rustiron-app-web-b@.service";
-    /// W598 (D-099): per-site companion worker unit template.
-    pub const SITE_APP_WORKER_UNIT: &str = "/etc/systemd/system/rustiron-app-worker@.service";
-    /// Directory of the per-site PHP pool sockets: `<dir>/<account>.sock`.
-    pub const SITE_SOCKETS_DIR: &str = "/run/rustiron-sites";
-    /// Handle of the endpoint-only network namespace for store jobs (W315).
-    /// A root-owned host setup creates it; the executor only verifies it.
-    pub const STORE_NETNS: &str = "/run/netns/rustiron-store";
+    pub use super::shared::*;
 
     /// Every path of this profile, for checks that must cover all of them.
     pub const ALL: &[&str] = &[

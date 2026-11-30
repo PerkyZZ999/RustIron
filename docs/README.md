@@ -95,3 +95,4 @@ See [Operator Runbooks Index](operator/README.md) for all guides:
 - [34 Developer Platform](operator/34-DEVELOPER-PLATFORM.md)
 - [35 Site Credential Rotation](operator/35-SITE-CREDENTIAL-ROTATION.md)
 - [38 Console Production Deployment](operator/38-CONSOLE-PRODUCTION-DEPLOYMENT.md)
+- [39 Console Design Review](operator/39-CONSOLE-DESIGN-REVIEW.md)

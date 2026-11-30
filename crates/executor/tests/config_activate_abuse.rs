@@ -709,7 +709,7 @@ fn w377_a_crash_after_the_page_cache_restore_mark_never_restores_twice() {
             Some(ExecutorError::CompensationDenied),
             "a second restore"
         );
-        assert!(lab.replay_state() == before);
+        assert_eq!(lab.replay_state(), before);
         drop(executor);
         let journal = lab.journal();
         let recorded = if opt_in {
@@ -766,7 +766,7 @@ fn w377_an_eject_under_a_re_enrolled_epoch_is_an_identity_mismatch() {
         executor.eject_site(&signed.request("op_w377_eject")).err(),
         Some(ExecutorError::IdentityMismatch)
     );
-    assert!(lab.replay_state() == before);
+    assert_eq!(lab.replay_state(), before);
     assert_eq!(executor.status(&id("op_w377_eject")).unwrap(), None);
 }
 

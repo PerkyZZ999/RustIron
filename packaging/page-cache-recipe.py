@@ -60,8 +60,11 @@ def sha256(data: bytes) -> str:
 
 def safe_path(path: str) -> bool:
     parts = path.split("/")
-    return (0 < len(path) <= MAX_PATH and len(parts) <= MAX_DEPTH
-            and all(COMPONENT.fullmatch(part) and part not in (".", "..") for part in parts))
+    return (
+        0 < len(path) <= MAX_PATH
+        and len(parts) <= MAX_DEPTH
+        and all(COMPONENT.fullmatch(part) and part not in (".", "..") for part in parts)
+    )
 
 
 def parse_list(list_bytes: bytes, plugin: str, version: str) -> dict[str, str]:
@@ -69,8 +72,12 @@ def parse_list(list_bytes: bytes, plugin: str, version: str) -> dict[str, str]:
         listed = json.loads(list_bytes)
     except (ValueError, UnicodeDecodeError):
         raise Refused("checksum list is not JSON") from None
-    if (not isinstance(listed, dict) or listed.get("plugin") != plugin
-            or listed.get("version") != version or not isinstance(listed.get("files"), dict)):
+    if (
+        not isinstance(listed, dict)
+        or listed.get("plugin") != plugin
+        or listed.get("version") != version
+        or not isinstance(listed.get("files"), dict)
+    ):
         raise Refused("checksum list names another plugin or version")
     files = listed["files"]
     if not 0 < len(files) <= MAX_FILES:
@@ -84,8 +91,15 @@ def parse_list(list_bytes: bytes, plugin: str, version: str) -> dict[str, str]:
     return result
 
 
-def convert(zip_bytes: bytes, list_bytes: bytes, *, zip_sha256: str, list_sha256: str,
-            plugin: str = PLUGIN, version: str = VERSION) -> bytes:
+def convert(
+    zip_bytes: bytes,
+    list_bytes: bytes,
+    *,
+    zip_sha256: str,
+    list_sha256: str,
+    plugin: str = PLUGIN,
+    version: str = VERSION,
+) -> bytes:
     if sha256(zip_bytes) != zip_sha256:
         raise Refused("plugin archive digest differs from the pin")
     if sha256(list_bytes) != list_sha256:
@@ -104,7 +118,7 @@ def convert(zip_bytes: bytes, list_bytes: bytes, *, zip_sha256: str, list_sha256
                 if kind not in (0, stat.S_IFDIR) or not safe_path(name[:-1]):
                     raise Refused("directory member")
                 continue
-            relative = name[len(prefix):]
+            relative = name[len(prefix) :]
             if kind not in (0, stat.S_IFREG) or not safe_path(relative) or relative in found:
                 raise Refused("special, unsafe or repeated member")
             if info.file_size > MAX_FILE_BYTES:
@@ -140,8 +154,9 @@ def write_new(path: Path, data: bytes) -> None:
     os.chmod(path, 0o644)
 
 
-def prepare(zip_path: Path, list_path: Path, out: Path, *, zip_sha256: str = ZIP_SHA256,
-            list_sha256: str = LIST_SHA256) -> str:
+def prepare(
+    zip_path: Path, list_path: Path, out: Path, *, zip_sha256: str = ZIP_SHA256, list_sha256: str = LIST_SHA256
+) -> str:
     zip_bytes, list_bytes = zip_path.read_bytes(), list_path.read_bytes()
     tar_bytes = convert(zip_bytes, list_bytes, zip_sha256=zip_sha256, list_sha256=list_sha256)
     try:
@@ -153,8 +168,7 @@ def prepare(zip_path: Path, list_path: Path, out: Path, *, zip_sha256: str = ZIP
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("zip", type=Path)
     parser.add_argument("checksums", type=Path)
     parser.add_argument("out", type=Path)

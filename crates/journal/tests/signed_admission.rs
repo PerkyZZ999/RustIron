@@ -328,7 +328,7 @@ fn stored_rows_that_contradict_their_intent_are_refused_on_open() {
         // A link row for no recorded intent.
         "UPDATE admission_signatures SET operation_id='operation_9';",
         // A stored object that no link row names.
-        r#"INSERT INTO signed_objects VALUES('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a','{}');"#,
+        r"INSERT INTO signed_objects VALUES('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a','{}');",
         // A recorded length that is not the stored length.
         "UPDATE admission_signatures SET plan_bytes=plan_bytes+1;",
     ] {
@@ -382,7 +382,7 @@ fn migrates_to_v20(downgrade: &str, version: i64) {
             .unwrap();
         (version, tables)
     };
-    assert_eq!(read(&c), (version, if version == 19 { 1 } else { 0 }));
+    assert_eq!(read(&c), (version, i64::from(version == 19)));
     drop(c);
     assert_eq!(state.open().err(), Some(JournalError::Unavailable));
     let migrated =

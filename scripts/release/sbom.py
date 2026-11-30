@@ -10,6 +10,7 @@ The output is deterministic: there is no timestamp or random serial
 number. It records the native SQLite input from native/sqlite.toml, and no
 new tool is needed.
 """
+
 import copy
 import hashlib
 import json
@@ -29,8 +30,10 @@ def lock_packages():
 def sqlite_component():
     pin = tomllib.loads((ROOT / "native/sqlite.toml").read_text())
     return {
-        "type": "library", "bom-ref": f"native/sqlite@{pin['version']}",
-        "name": "sqlite", "version": pin["version"],
+        "type": "library",
+        "bom-ref": f"native/sqlite@{pin['version']}",
+        "name": "sqlite",
+        "version": pin["version"],
         "licenses": [{"license": {"name": "blessing (public domain)"}}],
         "hashes": [{"alg": "SHA3-256", "content": pin["archive_sha3_256"]}],
         "externalReferences": [{"type": "distribution", "url": pin["url"]}],
@@ -39,15 +42,25 @@ def sqlite_component():
 
 
 def generate():
-    meta = json.loads(subprocess.run(
-        ["cargo", "metadata", "--locked", "--offline", "--format-version", "1"],
-        cwd=ROOT, check=True, capture_output=True, text=True).stdout)
+    meta = json.loads(
+        subprocess.run(
+            ["cargo", "metadata", "--locked", "--offline", "--format-version", "1"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    )
     sums = lock_packages()
     comps = []
     for p in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
-        c = {"type": "library", "bom-ref": f"pkg:cargo/{p['name']}@{p['version']}",
-             "name": p["name"], "version": p["version"],
-             "purl": f"pkg:cargo/{p['name']}@{p['version']}"}
+        c = {
+            "type": "library",
+            "bom-ref": f"pkg:cargo/{p['name']}@{p['version']}",
+            "name": p["name"],
+            "version": p["version"],
+            "purl": f"pkg:cargo/{p['name']}@{p['version']}",
+        }
         if p.get("license"):
             c["licenses"] = [{"expression": p["license"]}]
         s = sums.get((p["name"], p["version"]))
@@ -59,12 +72,21 @@ def generate():
         comps.append(c)
     comps.append(sqlite_component())
     lock_sha = hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest()
-    return {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
-            "metadata": {"component": {"type": "application", "name": "rustiron",
-                                       "version": meta["packages"] and next(
-                                           p["version"] for p in meta["packages"] if p["name"] == "rustiron-core")},
-                         "properties": [{"name": "rustiron:cargo_lock_sha256", "value": lock_sha}]},
-             "components": comps}
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "version": 1,
+        "metadata": {
+            "component": {
+                "type": "application",
+                "name": "rustiron",
+                "version": meta["packages"]
+                and next(p["version"] for p in meta["packages"] if p["name"] == "rustiron-core"),
+            },
+            "properties": [{"name": "rustiron:cargo_lock_sha256", "value": lock_sha}],
+        },
+        "components": comps,
+    }
 
 
 def check_components(components):
@@ -122,8 +144,12 @@ def check(bom):
     if not isinstance(bom, dict):
         return ["SBOM must be an object"]
     errs = []
-    if (bom.get("bomFormat") != "CycloneDX" or bom.get("specVersion") != "1.6"
-            or type(bom.get("version")) is not int or bom["version"] != 1):
+    if (
+        bom.get("bomFormat") != "CycloneDX"
+        or bom.get("specVersion") != "1.6"
+        or type(bom.get("version")) is not int
+        or bom["version"] != 1
+    ):
         errs.append("unsupported SBOM format or version")
     components = bom.get("components")
     if not isinstance(components, list):
@@ -137,14 +163,17 @@ def check(bom):
 def selftest():
     good = generate()
     cases = [("generated", good, False)]
-    b = copy.deepcopy(good); b["components"] = [c for c in b["components"] if c["name"] != "sha2"]
+    b = copy.deepcopy(good)
+    b["components"] = [c for c in b["components"] if c["name"] != "sha2"]
     cases.append(("dropped sha2", b, True))
-    b = copy.deepcopy(good); b["components"].append({"name": "evil", "version": "1.0.0", "purl": "pkg:cargo/evil@1.0.0"})
+    b = copy.deepcopy(good)
+    b["components"].append({"name": "evil", "version": "1.0.0", "purl": "pkg:cargo/evil@1.0.0"})
     cases.append(("added evil", b, True))
     b = copy.deepcopy(good)
     for c in b["components"]:
         if c.get("hashes") and c.get("purl", "").startswith("pkg:cargo/"):
-            c["hashes"][0]["content"] = "0" * 64; break
+            c["hashes"][0]["content"] = "0" * 64
+            break
     cases.append(("altered checksum", b, True))
     b = copy.deepcopy(good)
     b["components"] = [c for c in b["components"] if c["name"] != "sqlite"]
@@ -157,7 +186,9 @@ def selftest():
     cases.append(("duplicate Cargo component", b, True))
     bad = 0
     for name, bom, want_fail in cases:
-        errs = check(bom); ok = bool(errs) == want_fail; bad += not ok
+        errs = check(bom)
+        ok = bool(errs) == want_fail
+        bad += not ok
         print(f"{'ok ' if ok else 'BAD'} {name}: {'FAIL' if errs else 'PASS'} {errs[:1]}")
     return bad == 0
 
@@ -171,11 +202,14 @@ def main(a):
             errs = check(json.loads(pathlib.Path(a[2]).read_text()))
         except (OSError, UnicodeError, json.JSONDecodeError, tomllib.TOMLDecodeError, RecursionError):
             errs = ["cannot read SBOM JSON or trusted input pins"]
-        for e in errs: print("FAIL:", e)
-        print("sbom check:", "FAIL" if errs else "PASS"); return 1 if errs else 0
+        for e in errs:
+            print("FAIL:", e)
+        print("sbom check:", "FAIL" if errs else "PASS")
+        return 1 if errs else 0
     if len(a) == 2 and a[1] == "selftest":
         return 0 if selftest() else 1
-    print(__doc__); return 2
+    print(__doc__)
+    return 2
 
 
 if __name__ == "__main__":

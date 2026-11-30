@@ -890,20 +890,7 @@ export function UsersPage() {
             />
           </div>
         ) : session ? (
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Your account</h2>
-              <span className="pill ok">{session.user.role}</span>
-            </div>
-            <dl className="kv">
-              <dt>Name</dt>
-              <dd>{session.user.name}</dd>
-              <dt>Email</dt>
-              <dd className="mono">{session.user.email}</dd>
-              <dt>Permissions</dt>
-              <dd>{roleDescriptions[session.user.role]}</dd>
-            </dl>
-          </section>
+          <YourAccountPanel session={session} />
         ) : (
           <SignInForm
             onSignedIn={async () => {
@@ -914,5 +901,25 @@ export function UsersPage() {
         )}
       </div>
     </Page>
+  );
+}
+
+/** A signed-in non-Admin's own account. */
+function YourAccountPanel({ session }: { session: NonNullable<ConsoleAuthStatus["session"]> }) {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Your account</h2>
+        <span className="pill ok">{session.user.role}</span>
+      </div>
+      <dl className="kv">
+        <dt>Name</dt>
+        <dd>{session.user.name}</dd>
+        <dt>Email</dt>
+        <dd className="mono">{session.user.email}</dd>
+        <dt>Permissions</dt>
+        <dd>{roleDescriptions[session.user.role]}</dd>
+      </dl>
+    </section>
   );
 }

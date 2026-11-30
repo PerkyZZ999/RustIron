@@ -20,9 +20,14 @@ SPEC.loader.exec_module(SQLITE)
 
 
 SOURCE_FILES = (
-    "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml",
-    "native/sqlite.toml", "scripts/prepare_sqlite.py",
-    "scripts/release/sqlite_repro.py", "scripts/release/repro_build.py",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".cargo/config.toml",
+    "native/sqlite.toml",
+    "scripts/prepare_sqlite.py",
+    "scripts/release/sqlite_repro.py",
+    "scripts/release/repro_build.py",
     "scripts/release/repro_build.sh",
 )
 
@@ -72,7 +77,9 @@ def tool_identity(requested, version_arguments):
             raise ValueError("build tool must be a regular executable")
         checksum = hashlib.file_digest(source, "sha256").hexdigest()
     version = subprocess.check_output(
-        [str(requested), *version_arguments], text=True, timeout=10,
+        [str(requested), *version_arguments],
+        text=True,
+        timeout=10,
         env={**os.environ, "LC_ALL": "C"},
     ).strip()
     if not version:
@@ -84,7 +91,9 @@ def tool_inputs(toolchain):
     tools = {}
     for name, arguments in (("cargo", ["--version"]), ("rustc", ["-vV"])):
         path = subprocess.check_output(
-            ["rustup", "which", "--toolchain", toolchain, name], text=True, timeout=10,
+            ["rustup", "which", "--toolchain", toolchain, name],
+            text=True,
+            timeout=10,
         ).strip()
         tools[name] = tool_identity(path, arguments)
     tools["cc"] = tool_identity("/usr/bin/cc", ["--version"])
@@ -100,7 +109,10 @@ def build_inputs(toolchain, host=None):
         host = next(line.removeprefix("host: ") for line in version.splitlines() if line.startswith("host: "))
     return {
         "cargo_lock_sha256": sources["sha256"]["Cargo.lock"],
-        "toolchain": toolchain, "host": host, "source_inputs": sources, "build_tools": tools,
+        "toolchain": toolchain,
+        "host": host,
+        "source_inputs": sources,
+        "build_tools": tools,
     }
 
 
@@ -127,9 +139,14 @@ def expected_binaries(metadata):
             if "bin" not in target["kind"]:
                 continue
             name = target["name"]
-            if (target.get("required-features") or not name or name in {".", ".."}
-                    or Path(name).name != name or "\\" in name
-                    or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+            if (
+                target.get("required-features")
+                or not name
+                or name in {".", ".."}
+                or Path(name).name != name
+                or "\\" in name
+                or any(ord(char) < 32 or ord(char) == 127 for char in name)
+            ):
                 raise ValueError("unsupported binary target")
             names.append(name)
     if not names or len(names) != len(set(names)):
@@ -180,14 +197,21 @@ def verify_sqlite_linkage(log, binding_id, native):
     record = records[0]
     linked = record.get("linked_libs")
     paths = record.get("linked_paths")
-    if (not isinstance(linked, list) or not all(isinstance(entry, str) for entry in linked)
-            or not isinstance(paths, list) or not all(isinstance(entry, str) for entry in paths)):
+    if (
+        not isinstance(linked, list)
+        or not all(isinstance(entry, str) for entry in linked)
+        or not isinstance(paths, list)
+        or not all(isinstance(entry, str) for entry in paths)
+    ):
         raise ValueError("invalid SQLite build-script record")
     libraries = [entry for entry in linked if entry in {"static=sqlite3", "sqlite3", "dylib=sqlite3"}]
     expected = (native / "lib").resolve()
-    if (libraries != ["static=sqlite3"] or len(paths) != 1
-            or not paths[0].startswith("native=")
-            or Path(paths[0].removeprefix("native=")).resolve() != expected):
+    if (
+        libraries != ["static=sqlite3"]
+        or len(paths) != 1
+        or not paths[0].startswith("native=")
+        or Path(paths[0].removeprefix("native=")).resolve() != expected
+    ):
         raise ValueError("SQLite linkage differs from the private native output")
     return str(expected)
 
@@ -217,7 +241,8 @@ def check(output, metadata, host):
     }
     result = compare_binaries(
         output / "target-a" / host / "release",
-        output / "target-b" / host / "release", expected,
+        output / "target-b" / host / "release",
+        expected,
     )
     result["native"] = native
     result["sqlite_link_paths"] = links
@@ -229,14 +254,26 @@ def check(output, metadata, host):
 
 def tool_environment(toolchain, tools=None):
     environment = os.environ.copy()
-    for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC", "CARGO_BUILD_RUSTC",
-                 "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_TARGET"):
+    for name in (
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "RUSTC",
+        "CARGO_BUILD_RUSTC",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "CARGO_BUILD_TARGET",
+    ):
         environment.pop(name, None)
     tools = tool_inputs(toolchain) if tools is None else tools
-    environment.update({
-        "RUSTC": tools["tools"]["rustc"]["path"], "CARGO": tools["tools"]["cargo"]["path"],
-        "RUSTC_WRAPPER": "", "RUSTC_WORKSPACE_WRAPPER": "", "RUSTUP_TOOLCHAIN": toolchain,
-    })
+    environment.update(
+        {
+            "RUSTC": tools["tools"]["rustc"]["path"],
+            "CARGO": tools["tools"]["cargo"]["path"],
+            "RUSTC_WRAPPER": "",
+            "RUSTC_WORKSPACE_WRAPPER": "",
+            "RUSTUP_TOOLCHAIN": toolchain,
+        }
+    )
     return environment
 
 
@@ -251,16 +288,29 @@ def compile_side(output, side, toolchain, host, epoch, tools):
         f"--remap-path-prefix={target}=/target",
         f"--remap-path-prefix={native}=/sqlite",
     ]
-    environment.update({
-        "SOURCE_DATE_EPOCH": str(epoch), "CARGO_INCREMENTAL": "0",
-        "CARGO_TARGET_DIR": str(target), "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags),
-    })
+    environment.update(
+        {
+            "SOURCE_DATE_EPOCH": str(epoch),
+            "CARGO_INCREMENTAL": "0",
+            "CARGO_TARGET_DIR": str(target),
+            "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags),
+        }
+    )
     command = [
         tools["tools"]["cargo"]["path"],
-        "--config", "env.SQLITE3_LIB_DIR.value=" + json.dumps(str(native / "lib")),
-        "--config", "env.SQLITE3_INCLUDE_DIR.value=" + json.dumps(str(native / "include")),
-        "build", "--release", "--locked", "--offline", "--workspace", "--bins",
-        "--target", host, "--message-format=json-render-diagnostics",
+        "--config",
+        "env.SQLITE3_LIB_DIR.value=" + json.dumps(str(native / "lib")),
+        "--config",
+        "env.SQLITE3_INCLUDE_DIR.value=" + json.dumps(str(native / "include")),
+        "build",
+        "--release",
+        "--locked",
+        "--offline",
+        "--workspace",
+        "--bins",
+        "--target",
+        host,
+        "--message-format=json-render-diagnostics",
     ]
     with (output / f"cargo-{side}.jsonl").open("w") as log:
         subprocess.run(command, cwd=ROOT, env=environment, stdout=log, check=True)
@@ -282,18 +332,22 @@ def build(output, metadata, toolchain, host, inputs=None):
         result = {"status": "different", "differences": ["native/" + name for name in native["differences"]]}
     else:
         for side in ("a", "b"):
-            commands[side] = compile_side(output, side, toolchain, host, native["source_date_epoch"], inputs["build_tools"])
+            commands[side] = compile_side(
+                output, side, toolchain, host, native["source_date_epoch"], inputs["build_tools"]
+            )
             require_unchanged_inputs(inputs)
         result = check(output, metadata, host)
         require_unchanged_inputs(inputs)
         for side in ("a", "b"):
             lines = (f"{digest}  {name}\n" for name, digest in result[f"binaries_{side}"].items())
             (output / f"sha256-{side}.txt").write_text("".join(lines))
-    result.update({
-        "commands": commands,
-        "source_date_epoch": native["source_date_epoch"],
-        **inputs,
-    })
+    result.update(
+        {
+            "commands": commands,
+            "source_date_epoch": native["source_date_epoch"],
+            **inputs,
+        }
+    )
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -307,9 +361,20 @@ def main():
         toolchain = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
         initial_inputs = build_inputs(toolchain)
         host = initial_inputs["host"]
-        metadata = json.loads(subprocess.check_output([
-            initial_inputs["build_tools"]["tools"]["cargo"]["path"], "metadata", "--locked", "--offline", "--format-version", "1",
-        ], cwd=ROOT, env=tool_environment(toolchain, initial_inputs["build_tools"])))
+        metadata = json.loads(
+            subprocess.check_output(
+                [
+                    initial_inputs["build_tools"]["tools"]["cargo"]["path"],
+                    "metadata",
+                    "--locked",
+                    "--offline",
+                    "--format-version",
+                    "1",
+                ],
+                cwd=ROOT,
+                env=tool_environment(toolchain, initial_inputs["build_tools"]),
+            )
+        )
         require_unchanged_inputs(initial_inputs)
         validate_source_layout(metadata)
         output = arguments.output.absolute()
@@ -323,8 +388,20 @@ def main():
     except FileExistsError:
         print("ERROR: output exists; choose a fresh output directory", file=sys.stderr)
         return 2
-    except (OSError, ValueError, KeyError, TypeError, StopIteration, RecursionError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        print("ERROR: build, tool/source-input, inventory or private SQLite linkage verification failed; inspect output and use unchanged inputs", file=sys.stderr)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        StopIteration,
+        RecursionError,
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+    ):
+        print(
+            "ERROR: build, tool/source-input, inventory or private SQLite linkage verification failed; inspect output and use unchanged inputs",
+            file=sys.stderr,
+        )
         return 2
     print(json.dumps(result, indent=2))
     return 1 if result["differences"] else 0

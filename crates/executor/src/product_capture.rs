@@ -196,6 +196,68 @@ pub(crate) fn capture_site_for_app_db(
     )
 }
 
+/// Steps 2 and 3, then arming and stopping the freeze: a refusal here comes
+/// before any dump or write, so the caller reports it as `NotStarted`.
+fn preflight(
+    store: &mut impl Store,
+    freeze: Option<&mut (dyn Freeze + '_)>,
+) -> Result<LockReading, ExecutorError> {
+    store.repository()?;
+    let precheck = store
+        .lock(None)
+        .map_err(|_| ExecutorError::RetentionUnverified)?;
+    if let Some(f) = freeze
+        && let Err(error) = f.arm().and_then(|()| f.stop())
+    {
+        f.thaw();
+        return Err(error);
+    }
+    Ok(precheck)
+}
+
+/// Steps 7 to 10 of an app capture: the store check, the tagged snapshot,
+/// the retention postcheck, and the `data/` manifest beside the `dump` file.
+fn verify_app(
+    store: &mut impl Store,
+    operation: &Id,
+    precheck: &LockReading,
+    indexes: &WrittenIndexes,
+    mut snapshot: CapturedSnapshot,
+    root: &str,
+    dump: &str,
+) -> CaptureOutcome {
+    let uncertain = |error, id: &str| CaptureOutcome::Uncertain {
+        error,
+        snapshot: Some(id.to_owned()),
+    };
+    if let Err(error) = store.check() {
+        return uncertain(error, &snapshot.id);
+    }
+    match store.find(operation) {
+        Ok(Some(found)) if found == snapshot.id => {
+            let evidence = store
+                .lock(Some((operation, indexes)))
+                .ok()
+                .filter(|postcheck| indexes.matches(postcheck))
+                .and_then(|postcheck| {
+                    retention_evidence::evidence(precheck, &postcheck, &snapshot.id)
+                });
+            match evidence {
+                None => uncertain(ExecutorError::RetentionUnverified, &snapshot.id),
+                Some(ev) => {
+                    snapshot.retention = Some(ev);
+                    snapshot.manifest = store.manifest(&snapshot.id).ok().and_then(|lines| {
+                        crate::manifest::from_worker_for(&lines, root, "data", dump)
+                    });
+                    CaptureOutcome::Succeeded(snapshot)
+                }
+            }
+        }
+        Ok(_) => uncertain(ExecutorError::PreconditionChanged, &snapshot.id),
+        Err(error) => uncertain(error, &snapshot.id),
+    }
+}
+
 /// W658 (D-102 C2): product capture sequence for a MariaDB or PostgreSQL 18
 /// modern app site (`data/` + consistent SQL/`pg_dump` file in `tmp/`, Object
 /// Lock precheck/postcheck, and canonical `data/` manifest).
@@ -208,18 +270,10 @@ pub(crate) fn capture_app_external_db_steps(
     remove: impl FnOnce() -> Result<(), ExecutorError>,
     mut freeze: Option<&mut dyn Freeze>,
 ) -> CaptureOutcome {
-    if let Err(error) = store.repository() {
-        return CaptureOutcome::NotStarted(error);
-    }
-    let Ok(precheck) = store.lock(None) else {
-        return CaptureOutcome::NotStarted(ExecutorError::RetentionUnverified);
+    let precheck = match preflight(store, freeze.as_deref_mut()) {
+        Ok(precheck) => precheck,
+        Err(error) => return CaptureOutcome::NotStarted(error),
     };
-    if let Some(f) = freeze.as_deref_mut()
-        && let Err(error) = f.arm().and_then(|()| f.stop())
-    {
-        f.thaw();
-        return CaptureOutcome::NotStarted(error);
-    }
     let outcome = match dump() {
         Err(error) => CaptureOutcome::NotStarted(error),
         Ok(()) => {
@@ -246,7 +300,7 @@ pub(crate) fn capture_app_external_db_steps(
                 f.thaw();
                 held
             });
-            let mut snapshot = CapturedSnapshot {
+            let snapshot = CapturedSnapshot {
                 id: written.id,
                 files: Some(written.files),
                 bytes: Some(written.bytes),
@@ -260,41 +314,15 @@ pub(crate) fn capture_app_external_db_steps(
                 },
                 retention: None,
             };
-            let uncertain = |error, id: &str| CaptureOutcome::Uncertain {
-                error,
-                snapshot: Some(id.to_owned()),
-            };
-            if let Err(error) = store.check() {
-                uncertain(error, &snapshot.id)
-            } else {
-                match store.find(operation) {
-                    Ok(Some(found)) if found == snapshot.id => {
-                        let evidence = store
-                            .lock(Some((operation, &written.indexes)))
-                            .ok()
-                            .filter(|postcheck| written.indexes.matches(postcheck))
-                            .and_then(|postcheck| {
-                                retention_evidence::evidence(&precheck, &postcheck, &snapshot.id)
-                            });
-                        match evidence {
-                            None => uncertain(ExecutorError::RetentionUnverified, &snapshot.id),
-                            Some(ev) => {
-                                snapshot.retention = Some(ev);
-                                let dump_path = crate::app_site::app_db_dump_path(root, database);
-                                snapshot.manifest =
-                                    store.manifest(&snapshot.id).ok().and_then(|lines| {
-                                        crate::manifest::from_worker_for(
-                                            &lines, root, "data", &dump_path,
-                                        )
-                                    });
-                                CaptureOutcome::Succeeded(snapshot)
-                            }
-                        }
-                    }
-                    Ok(_) => uncertain(ExecutorError::PreconditionChanged, &snapshot.id),
-                    Err(error) => uncertain(error, &snapshot.id),
-                }
-            }
+            verify_app(
+                store,
+                operation,
+                &precheck,
+                &written.indexes,
+                snapshot,
+                root,
+                &crate::app_site::app_db_dump_path(root, database),
+            )
         }
     };
     if let Some(f) = freeze.take() {
@@ -325,18 +353,10 @@ pub(crate) fn capture_app_steps(
     remove: impl FnOnce() -> Result<(), ExecutorError>,
     mut freeze: Option<&mut dyn Freeze>,
 ) -> CaptureOutcome {
-    if let Err(error) = store.repository() {
-        return CaptureOutcome::NotStarted(error);
-    }
-    let Ok(precheck) = store.lock(None) else {
-        return CaptureOutcome::NotStarted(ExecutorError::RetentionUnverified);
+    let precheck = match preflight(store, freeze.as_deref_mut()) {
+        Ok(precheck) => precheck,
+        Err(error) => return CaptureOutcome::NotStarted(error),
     };
-    if let Some(f) = freeze.as_deref_mut()
-        && let Err(error) = f.arm().and_then(|()| f.stop())
-    {
-        f.thaw();
-        return CaptureOutcome::NotStarted(error);
-    }
     let before = read_app_marker(account, &mut run);
     let worker = format!("{}/{}", crate::layout::JOB_BIN_DIR, crate::manifest::WORKER);
     let outcome = match run(Phase::AppDump, &[&worker, "app-sqlite-backup", account]) {
@@ -380,41 +400,15 @@ pub(crate) fn capture_app_steps(
             } else {
                 capture::compare(before.as_deref(), after.as_deref())
             };
-            let uncertain = |error, id: &str| CaptureOutcome::Uncertain {
-                error,
-                snapshot: Some(id.to_owned()),
-            };
-            if let Err(error) = store.check() {
-                uncertain(error, &snapshot.id)
-            } else {
-                match store.find(operation) {
-                    Ok(Some(found)) if found == snapshot.id => {
-                        let evidence = store
-                            .lock(Some((operation, &written.indexes)))
-                            .ok()
-                            .filter(|postcheck| written.indexes.matches(postcheck))
-                            .and_then(|postcheck| {
-                                retention_evidence::evidence(&precheck, &postcheck, &snapshot.id)
-                            });
-                        match evidence {
-                            None => uncertain(ExecutorError::RetentionUnverified, &snapshot.id),
-                            Some(ev) => {
-                                snapshot.retention = Some(ev);
-                                let bundle = crate::app_site::app_bundle_path(root);
-                                snapshot.manifest =
-                                    store.manifest(&snapshot.id).ok().and_then(|lines| {
-                                        crate::manifest::from_worker_for(
-                                            &lines, root, "data", &bundle,
-                                        )
-                                    });
-                                CaptureOutcome::Succeeded(snapshot)
-                            }
-                        }
-                    }
-                    Ok(_) => uncertain(ExecutorError::PreconditionChanged, &snapshot.id),
-                    Err(error) => uncertain(error, &snapshot.id),
-                }
-            }
+            verify_app(
+                store,
+                operation,
+                &precheck,
+                &written.indexes,
+                snapshot,
+                root,
+                &crate::app_site::app_bundle_path(root),
+            )
         }
     };
     if let Some(f) = freeze.take() {
@@ -436,18 +430,10 @@ pub(crate) fn capture_steps(
     mut freeze: Option<&mut dyn Freeze>,
 ) -> CaptureOutcome {
     // Steps 2 and 3 refuse before any dump or write.
-    if let Err(error) = store.repository() {
-        return CaptureOutcome::NotStarted(error);
-    }
-    let Ok(precheck) = store.lock(None) else {
-        return CaptureOutcome::NotStarted(ExecutorError::RetentionUnverified);
+    let precheck = match preflight(store, freeze.as_deref_mut()) {
+        Ok(precheck) => precheck,
+        Err(error) => return CaptureOutcome::NotStarted(error),
     };
-    if let Some(f) = freeze.as_deref_mut()
-        && let Err(error) = f.arm().and_then(|()| f.stop())
-    {
-        f.thaw();
-        return CaptureOutcome::NotStarted(error);
-    }
     // Step 5 before step 4: an equal reading after the file walk means no
     // committed change in the whole dump-to-walk window (W252).
     let before = capture::read_marker(&mut run, root, account);

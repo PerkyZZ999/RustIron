@@ -1,7 +1,7 @@
 """Unit tests for packaging/emdash-recipe.py (W602, P30, D-096)."""
+
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 from pathlib import Path

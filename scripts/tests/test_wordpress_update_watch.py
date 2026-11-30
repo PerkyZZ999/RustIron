@@ -28,8 +28,7 @@ INVENTORY = {
     "themes": [{"folder": "twentytwentyfour", "version": "1.5", "active": True}],
 }
 
-OFFERS = {"offers": [{"version": "7.2.1"}, {"version": "7.2.1"}, {"version": "7.1.5"},
-                     {"version": "7.0.9"}]}
+OFFERS = {"offers": [{"version": "7.2.1"}, {"version": "7.2.1"}, {"version": "7.1.5"}, {"version": "7.0.9"}]}
 
 
 def fake_get(url: str):
@@ -87,15 +86,25 @@ class WatchTest(unittest.TestCase):
             md5 = lambda data: hashlib.md5(data, usedforsecurity=False).hexdigest()
             answers = {
                 "https://wordpress.org/wordpress-7.1.5.zip": core_zip,
-                "https://wordpress.org/wordpress-7.1.5.zip.sha1":
-                    hashlib.sha1(core_zip, usedforsecurity=False).hexdigest().encode(),
+                "https://wordpress.org/wordpress-7.1.5.zip.sha1": hashlib.sha1(core_zip, usedforsecurity=False)
+                .hexdigest()
+                .encode(),
                 "https://api.wordpress.org/core/checksums/1.0/?version=7.1.5&locale=en_US": json.dumps(
-                    {"checksums": {**{p: md5(d) for p, d in core_files.items()},
-                                   "wp-content/index.php": md5(b"<?php\n")}}).encode(),
+                    {
+                        "checksums": {
+                            **{p: md5(d) for p, d in core_files.items()},
+                            "wp-content/index.php": md5(b"<?php\n"),
+                        }
+                    }
+                ).encode(),
                 "https://downloads.wordpress.org/plugin/akismet.5.7.2.zip": plugin_zip,
                 "https://downloads.wordpress.org/plugin-checksums/akismet/5.7.2.json": json.dumps(
-                    {"plugin": "akismet", "version": "5.7.2", "files": {
-                        p: {"sha256": hashlib.sha256(d).hexdigest()} for p, d in plugin_files.items()}}).encode(),
+                    {
+                        "plugin": "akismet",
+                        "version": "5.7.2",
+                        "files": {p: {"sha256": hashlib.sha256(d).hexdigest()} for p, d in plugin_files.items()},
+                    }
+                ).encode(),
                 "https://downloads.wordpress.org/theme/twentytwentyfour.1.6.zip": theme_zip,
             }
             return answers[url]
@@ -111,12 +120,15 @@ class WatchTest(unittest.TestCase):
             self.assertEqual([folder.name for folder in built], ["core", "extensions"])
             self.assertEqual((out / "core/components.txt").read_text(), "core wordpress 7.1.3 7.1.5\n")
             # Plugins come before themes, as the recipe orders them.
-            self.assertEqual((out / "extensions/components.txt").read_text(),
-                             "plugin akismet 5.7.1 5.7.2\ntheme twentytwentyfour 1.5 1.6\n")
+            self.assertEqual(
+                (out / "extensions/components.txt").read_text(),
+                "plugin akismet 5.7.1 5.7.2\ntheme twentytwentyfour 1.5 1.6\n",
+            )
             with tarfile.open(out / "extensions/recipe.tar") as tar:
                 manifest = tar.extractfile("manifest").read()
-            self.assertEqual((out / "extensions/recipe_digest").read_text(),
-                             hashlib.sha256(manifest).hexdigest() + "\n")
+            self.assertEqual(
+                (out / "extensions/recipe_digest").read_text(), hashlib.sha256(manifest).hexdigest() + "\n"
+            )
             # The output folder must be new.
             with self.assertRaises(FileExistsError):
                 tool.prepare(updates, out, get_bytes)

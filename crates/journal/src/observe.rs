@@ -315,6 +315,28 @@ fn read(c: &Connection) -> Result<Observation, JournalError> {
             |r| r.get(0),
         )
         .map_err(u)?;
+    let operations = read_operations(c)?;
+    let provisions = read_provisions(c)?;
+    let captures = read_captures(c)?;
+    let probes = read_probes(c)?;
+    let readoptions = read_readoptions(c)?;
+    let admissions = admissions(c)?;
+    let certificates = crate::certificate::observed(c)?;
+    Ok(Observation {
+        last_time,
+        operations,
+        provisions,
+        captures,
+        probes,
+        readoptions,
+        admissions,
+        certificates,
+    })
+}
+
+/// W880 (item 119): the observed `operations` rows, in journal order.
+fn read_operations(c: &Connection) -> Result<Vec<ObservedOperation>, JournalError> {
+    let u = storage::unavailable;
     let mut statement = c
         .prepare(
             "SELECT o.operation_id,o.resource_id,o.target_generation,o.state,o.effect_attempted,\
@@ -346,6 +368,12 @@ fn read(c: &Connection) -> Result<Observation, JournalError> {
         .map_err(u)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(u)?;
+    Ok(operations)
+}
+
+/// W880 (item 119): the observed `provisions` rows, in journal order.
+fn read_provisions(c: &Connection) -> Result<Vec<ObservedProvision>, JournalError> {
+    let u = storage::unavailable;
     let mut statement = c
         .prepare(
             "SELECT p.operation_id,p.site_id,p.hostname,p.state,\
@@ -412,6 +440,12 @@ fn read(c: &Connection) -> Result<Observation, JournalError> {
         .map_err(u)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(u)?;
+    Ok(provisions)
+}
+
+/// W880 (item 119): the observed `captures` rows, in journal order.
+fn read_captures(c: &Connection) -> Result<Vec<ObservedCapture>, JournalError> {
+    let u = storage::unavailable;
     let mut statement = c
         .prepare(
             "SELECT c.operation_id,c.site_id,c.state,c.snapshot_id,c.started_at,c.finished_at,m.method,r.retention_days,e.files,e.bytes,x.manifest_sha256,x.entries,x.regular_bytes,x.truncated,\
@@ -487,6 +521,12 @@ fn read(c: &Connection) -> Result<Observation, JournalError> {
         .map_err(u)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(u)?;
+    Ok(captures)
+}
+
+/// W880 (item 119): the observed `probes` rows, in journal order.
+fn read_probes(c: &Connection) -> Result<Vec<ObservedProbe>, JournalError> {
+    let u = storage::unavailable;
     let mut statement = c
         .prepare(
             "SELECT operation_id,site_id,snapshot_id,state,started_at,finished_at,receipt \
@@ -508,6 +548,12 @@ fn read(c: &Connection) -> Result<Observation, JournalError> {
         .map_err(u)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(u)?;
+    Ok(probes)
+}
+
+/// W880 (item 119): the observed `readoptions` rows, in journal order.
+fn read_readoptions(c: &Connection) -> Result<Vec<ObservedReadoption>, JournalError> {
+    let u = storage::unavailable;
     let mut statement = c
         .prepare(
             "SELECT operation_id,form,site_id,state,previous_epoch,evidence_sha256,refusal,rule \
@@ -530,18 +576,7 @@ fn read(c: &Connection) -> Result<Observation, JournalError> {
         .map_err(u)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(u)?;
-    let admissions = admissions(c)?;
-    let certificates = crate::certificate::observed(c)?;
-    Ok(Observation {
-        last_time,
-        operations,
-        provisions,
-        captures,
-        probes,
-        readoptions,
-        admissions,
-        certificates,
-    })
+    Ok(readoptions)
 }
 
 /// P23 (D-098): reads durable authority consumption directly from SQLite.

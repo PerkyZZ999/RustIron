@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CanonicalObject, Id, Text, Timestamp};
 
-use super::{ApprovalError, Sha256Digest, SiteId, header::Enrolled, types::*};
+use super::{ApprovalError, Sha256Digest, SiteId, types::*};
 
 const MAX_SITES: usize = 32;
 /// Plan schema without a page-cache opt-in.
@@ -396,17 +396,5 @@ pub fn check_ols_binding(
     {
         return Err(ApprovalError::BindingMismatch);
     }
-    check_signed_header!(
-        plan,
-        grant,
-        Enrolled {
-            host_id: context.host_id,
-            host_epoch: context.host_epoch,
-            profile_digest: context.profile_digest,
-            requester: context.requester,
-            issuer: context.issuer,
-            signer_policy_epoch: context.signer_policy_epoch,
-            now: context.now
-        }
-    )
+    check_signed_header!(plan, grant, context)
 }

@@ -72,7 +72,8 @@ def make_validator():
     if not formats.issubset(FormatChecker().checkers):
         raise SchemaSetupError("required format checker is missing")
     return Draft7Validator(
-        documents[ROOT_SCHEMA], registry=schema_registry(documents),
+        documents[ROOT_SCHEMA],
+        registry=schema_registry(documents),
         format_checker=FormatChecker(formats=sorted(formats)),
     )
 
@@ -109,8 +110,11 @@ def load_document(path):
 def validate(document):
     from referencing.exceptions import Unresolvable
 
-    if (not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX"
-            or document.get("specVersion") != "1.6"):
+    if (
+        not isinstance(document, dict)
+        or document.get("bomFormat") != "CycloneDX"
+        or document.get("specVersion") != "1.6"
+    ):
         raise InvalidBom("expected CycloneDX specVersion 1.6")
     declared = document.get("$schema")
     if declared is not None and declared not in (SCHEMA_URI, SCHEMA_URI.replace("http:", "https:")):

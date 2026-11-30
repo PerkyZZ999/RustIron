@@ -32,7 +32,10 @@ fn sources(directory: &Path, found: &mut Vec<std::path::PathBuf>) {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap().to_owned();
         if path.is_dir() {
-            sources(&path, found);
+            // W893: a test module tree (`admin_helper_tests/`) is test code, like `*tests.rs`.
+            if !name.ends_with("tests") {
+                sources(&path, found);
+            }
         } else if name.ends_with(".rs") && !name.ends_with("tests.rs") && name != "layout.rs" {
             found.push(path);
         }

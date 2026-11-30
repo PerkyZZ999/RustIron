@@ -1,4 +1,5 @@
 """Unit tests for packaging/wordpress-to-emdash.py (W602, P30, D-096)."""
+
 from __future__ import annotations
 
 import http.server
@@ -11,9 +12,7 @@ import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location(
-    "wp_to_emdash", ROOT / "packaging" / "wordpress-to-emdash.py"
-)
+SPEC = importlib.util.spec_from_file_location("wp_to_emdash", ROOT / "packaging" / "wordpress-to-emdash.py")
 MOD = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MOD)
 

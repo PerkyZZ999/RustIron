@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """S01 acceptance in a read-only host view with private process/network/runtime state."""
+
 from __future__ import annotations
 
 import argparse
@@ -29,21 +30,38 @@ def guard_probe(path: Path) -> dict:
     assert denied, "read-only guard missing; only the owned sentinel was touched"
     assert not Path("/run/dbus/system_bus_socket").exists()
     assert not Path("/run/docker.sock").exists()
-    effective = next(line.split()[1] for line in Path("/proc/self/status").read_text().splitlines() if line.startswith("CapEff:"))
+    effective = next(
+        line.split()[1] for line in Path("/proc/self/status").read_text().splitlines() if line.startswith("CapEff:")
+    )
     assert int(effective, 16) == 0
-    return {"protected_write_denied": True, "host_runtime_hidden": True, "effective_capabilities": effective, "uid": os.geteuid(), "namespaces": namespaces()}
+    return {
+        "protected_write_denied": True,
+        "host_runtime_hidden": True,
+        "effective_capabilities": effective,
+        "uid": os.geteuid(),
+        "namespaces": namespaces(),
+    }
 
 
 def inaccessible_doctor() -> dict:
     with tempfile.TemporaryDirectory(prefix="ri-denied-", dir="/tmp") as directory:
         path = Path(directory) / "control.sock"
-        process = subprocess.Popen([str(ROOT / "target/debug/rustiron-control"), "--socket", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        process = subprocess.Popen(
+            [str(ROOT / "target/debug/rustiron-control"), "--socket", str(path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
         try:
             deadline = time.monotonic() + 5
             while not path.exists():
                 assert process.poll() is None and time.monotonic() < deadline
                 time.sleep(0.01)
-            result = subprocess.run([str(ROOT / "target/debug/rustiron"), "--socket", str(path), "doctor", "--output", "json"], capture_output=True, timeout=8, check=True)
+            result = subprocess.run(
+                [str(ROOT / "target/debug/rustiron"), "--socket", str(path), "doctor", "--output", "json"],
+                capture_output=True,
+                timeout=8,
+                check=True,
+            )
             assert result.stderr == b""
             data = json.loads(result.stdout)["data"]["value"]
             assert data["os_name"] == {"state": "unknown", "reason": "permission_denied"}
@@ -62,9 +80,40 @@ def inaccessible_doctor() -> dict:
 
 
 def sandbox(*command: str, release: Path | None = None) -> list[str]:
-    args = ["bwrap", "--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--die-with-parent", "--new-session",
-            "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/home", "--cap-drop", "ALL",
-            "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "PYTHONDONTWRITEBYTECODE", "1", "--chdir", str(ROOT)]
+    args = [
+        "bwrap",
+        "--unshare-user",
+        "--unshare-pid",
+        "--unshare-net",
+        "--unshare-ipc",
+        "--unshare-uts",
+        "--die-with-parent",
+        "--new-session",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--tmpfs",
+        "/run",
+        "--tmpfs",
+        "/home",
+        "--cap-drop",
+        "ALL",
+        "--clearenv",
+        "--setenv",
+        "PATH",
+        "/usr/bin:/bin",
+        "--setenv",
+        "PYTHONDONTWRITEBYTECODE",
+        "1",
+        "--chdir",
+        str(ROOT),
+    ]
     if release is not None:
         args += ["--ro-bind", str(release), "/etc/os-release"]
     return [*args, "--", *command]
@@ -82,7 +131,13 @@ def main() -> None:
         print(json.dumps(inaccessible_doctor()))
         return
     assert os.getuid() == os.geteuid() != 0
-    subprocess.run(["cargo", "build", "--locked", "--workspace", "--bins"], cwd=ROOT, stdout=sys.stderr, stderr=sys.stderr, check=True)
+    subprocess.run(
+        ["cargo", "build", "--locked", "--workspace", "--bins"],
+        cwd=ROOT,
+        stdout=sys.stderr,
+        stderr=sys.stderr,
+        check=True,
+    )
     outer = namespaces()
     with tempfile.TemporaryDirectory(prefix="readonly-audit-", dir=ROOT / "target") as directory:
         sentinel = Path(directory) / "sentinel"
@@ -95,17 +150,38 @@ def main() -> None:
         # Removing isolation must fail this guard; its only write is our disposable sentinel.
         unprotected = subprocess.run(command, capture_output=True, timeout=10, check=False)
         assert unprotected.returncode != 0 and sentinel.read_text() == "guard-probe-write"
-        smoke = subprocess.run(sandbox(sys.executable, str(ROOT / "scripts/check_local_cli.py"), "--no-build"), capture_output=True, timeout=30, check=True)
+        smoke = subprocess.run(
+            sandbox(sys.executable, str(ROOT / "scripts/check_local_cli.py"), "--no-build"),
+            capture_output=True,
+            timeout=30,
+            check=True,
+        )
         release = Path(directory) / "unreadable-os-release"
         release.write_text('NAME="UNREADABLE_FIXTURE"\nVERSION_ID="fixture"\n')
         release.chmod(0)
         try:
-            denied = subprocess.run(sandbox(sys.executable, str(Path(__file__).resolve()), "--inaccessible", release=release), capture_output=True, timeout=15, check=True)
+            denied = subprocess.run(
+                sandbox(sys.executable, str(Path(__file__).resolve()), "--inaccessible", release=release),
+                capture_output=True,
+                timeout=15,
+                check=True,
+            )
         finally:
             release.chmod(0o600)
-    print(json.dumps({"task": "S01/W005", "status": "passed", "guard_probe": probe, "guard_mutation_detected": unprotected.returncode,
-                      "smoke": json.loads(smoke.stdout), "inaccessible_doctor": json.loads(denied.stdout),
-                      "limits": "constrained local acceptance, not tenant confinement, arbitrary-host audit or distinct-UID proof"}, indent=2))
+    print(
+        json.dumps(
+            {
+                "task": "S01/W005",
+                "status": "passed",
+                "guard_probe": probe,
+                "guard_mutation_detected": unprotected.returncode,
+                "smoke": json.loads(smoke.stdout),
+                "inaccessible_doctor": json.loads(denied.stdout),
+                "limits": "constrained local acceptance, not tenant confinement, arbitrary-host audit or distinct-UID proof",
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

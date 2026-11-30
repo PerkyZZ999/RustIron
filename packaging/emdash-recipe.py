@@ -15,6 +15,7 @@ special files, or setuid/setgid bits. Writes byte-reproducible bundle.tar.gz,
 manifest.sha256, and release-meta.json (or upgrade-meta.json) for staging into
 /var/lib/rustiron/app-intake/<site>/<release_id>/.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -77,9 +78,7 @@ def valid_manifest_path(rel: str) -> bool:
     if not rel or len(rel) > MAX_MANIFEST_PATH_BYTES or rel.startswith("/") or rel.endswith("/"):
         return False
     parts = rel.split("/")
-    return all(
-        part not in ("", ".", "..") and bool(MANIFEST_SEGMENT_RE.fullmatch(part)) for part in parts
-    )
+    return all(part not in ("", ".", "..") and bool(MANIFEST_SEGMENT_RE.fullmatch(part)) for part in parts)
 
 
 def is_forbidden_env_file(rel: str) -> bool:
@@ -297,9 +296,7 @@ def prepare_upgrade(
         raise Refused("upgrade target version equals baseline version")
 
     files = collect_release_tree(src)
-    lock_name, lock_sha, lic_sha = check_emdash_metadata(
-        files, to_version, entrypoint, migration_entrypoint, False
-    )
+    lock_name, lock_sha, lic_sha = check_emdash_metadata(files, to_version, entrypoint, migration_entrypoint, False)
     bundle_info = write_deterministic_bundle(files, out_dir)
     target_fingerprint = sha256_bytes(
         f"{to_version}\0{lock_sha}\0{bundle_info['manifest_sha256']}\0{migration_entrypoint}".encode()
@@ -328,9 +325,7 @@ def prepare_upgrade(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_rel = sub.add_parser("package-release")

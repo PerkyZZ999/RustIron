@@ -54,7 +54,7 @@ fn fresh() -> BootstrapFacts {
 fn the_bootstrap_predecessor_is_the_content_addressed_empty_generation() {
     let (id, empty) = bootstrap_generation();
     assert_eq!(id, generation_id(&empty));
-    assert_eq!(empty, digest(&Default::default()));
+    assert_eq!(empty, digest(&std::collections::BTreeMap::default()));
     assert!(id.as_str().starts_with('r'));
     assert!(is_bootstrap_predecessor(&id, &empty));
     let (real, real_digest) = real_generation();

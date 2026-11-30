@@ -4,7 +4,6 @@ import contextlib
 import importlib.util
 import io
 import json
-import os
 from pathlib import Path
 import stat
 import sys
@@ -35,15 +34,23 @@ class InstallWizardTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_plan_mode_emits_auditable_blueprint_without_writing_files(self):
-        code, stdout, stderr = self.run_cli([
-            "--json",
-            "--root", str(self.root),
-            "--host-id", "pilot_vps_1",
-            "--host-epoch", "epoch_1",
-            "--public-ipv4", "198.51.100.25",
-            "--issuer", "pilot_signer",
-            "--console-domain", "console.example.test",
-        ])
+        code, stdout, stderr = self.run_cli(
+            [
+                "--json",
+                "--root",
+                str(self.root),
+                "--host-id",
+                "pilot_vps_1",
+                "--host-epoch",
+                "epoch_1",
+                "--public-ipv4",
+                "198.51.100.25",
+                "--issuer",
+                "pilot_signer",
+                "--console-domain",
+                "console.example.test",
+            ]
+        )
         self.assertEqual(code, 0, stderr)
         doc = json.loads(stdout)
         self.assertEqual(doc["schema"], "rustiron-install-wizard-plan/1")
@@ -87,14 +94,22 @@ class InstallWizardTests(unittest.TestCase):
                 self.assertIn("REFUSED", err)
 
     def test_apply_writes_hardened_dropins_console_env_and_triggers_selinux_reboot_gate(self):
-        code, stdout, stderr = self.run_cli([
-            "--apply", "--json",
-            "--root", str(self.root),
-            "--host-id", "pilot_vps_1",
-            "--public-ipv4", "198.51.100.25",
-            "--ssh-port", "2222",
-            "--console-domain", "console.example.test",
-        ])
+        code, stdout, stderr = self.run_cli(
+            [
+                "--apply",
+                "--json",
+                "--root",
+                str(self.root),
+                "--host-id",
+                "pilot_vps_1",
+                "--public-ipv4",
+                "198.51.100.25",
+                "--ssh-port",
+                "2222",
+                "--console-domain",
+                "console.example.test",
+            ]
+        )
         self.assertEqual(code, 0, stderr)
         payload = json.loads(stdout)
         self.assertTrue(payload["apply_result"]["reboot_required"])
@@ -118,7 +133,9 @@ class InstallWizardTests(unittest.TestCase):
         self.assertIn("RUSTIRON_CONSOLE_ORIGIN=https://console.example.test", env_text)
         self.assertIn("RUSTIRON_CONSOLE_SETUP_TOKEN=", env_text)
         # Setup token must never appear in stdout!
-        token = next(line.split("=", 1)[1] for line in env_text.splitlines() if line.startswith("RUSTIRON_CONSOLE_SETUP_TOKEN="))
+        token = next(
+            line.split("=", 1)[1] for line in env_text.splitlines() if line.startswith("RUSTIRON_CONSOLE_SETUP_TOKEN=")
+        )
         self.assertGreaterEqual(len(token), 32)
         self.assertNotIn(token, stdout)
 
@@ -133,9 +150,12 @@ class InstallWizardTests(unittest.TestCase):
         self.assertNotIn("rustiron-requesters", unit_text)
         script = self.root / "usr/local/libexec/rustiron-console/rustiron-console-observe"
         self.assertEqual(stat.S_IMODE(script.stat().st_mode), 0o755)
-        self.assertIn("runuser -u \"$OWNER\"", script.read_text())
+        self.assertIn('runuser -u "$OWNER"', script.read_text())
         observe_unit = (self.root / "etc/systemd/system/rustiron-console-observe.service").read_text()
-        self.assertIn(f"ExecStart=/usr/local/libexec/rustiron-console/rustiron-console-observe {wizard.CONSOLE_OBSERVATION}", observe_unit)
+        self.assertIn(
+            f"ExecStart=/usr/local/libexec/rustiron-console/rustiron-console-observe {wizard.CONSOLE_OBSERVATION}",
+            observe_unit,
+        )
         timer = (self.root / "etc/systemd/system/rustiron-console-observe.timer").read_text()
         self.assertIn("OnUnitActiveSec=30s", timer)
         self.assertIn("console_admin_panel", json.dumps(payload))
@@ -145,10 +165,20 @@ class InstallWizardTests(unittest.TestCase):
         self.assertTrue((self.root / ".autorelabel").is_file())
 
     def test_interactive_prompt_uses_validated_answers(self):
-        answers = iter([
-            "vps_alpha", "epoch_2", "203.0.113.55", "22", "owner_key", "policy_2",
-            wizard.DEFAULT_ACME_DIRECTORY, "20", "yes", "panel.example.test",
-        ])
+        answers = iter(
+            [
+                "vps_alpha",
+                "epoch_2",
+                "203.0.113.55",
+                "22",
+                "owner_key",
+                "policy_2",
+                wizard.DEFAULT_ACME_DIRECTORY,
+                "20",
+                "yes",
+                "panel.example.test",
+            ]
+        )
         out = io.StringIO()
         cfg = wizard.prompt_interactive(
             wizard.WizardConfig(host_id="d", host_epoch="e", public_ipv4="203.0.113.1"),
@@ -163,14 +193,21 @@ class InstallWizardTests(unittest.TestCase):
     def test_caddy_edge_over_ols_wizard_plan_binds_ols_loopback_and_caddy_public(self):
         # W657 (D-102, Decision A1): single-IP mixed host puts Caddy on :80/:443
         # and OpenLiteSpeed on 127.0.0.1:8080.
-        code, stdout, stderr = self.run_cli([
-            "--json",
-            "--root", str(self.root),
-            "--host-id", "mixed_vps_1",
-            "--public-ipv4", "198.51.100.25",
-            "--ingress-mode", "caddy_edge_over_ols",
-            "--ols-loopback-port", "8080",
-        ])
+        code, stdout, stderr = self.run_cli(
+            [
+                "--json",
+                "--root",
+                str(self.root),
+                "--host-id",
+                "mixed_vps_1",
+                "--public-ipv4",
+                "198.51.100.25",
+                "--ingress-mode",
+                "caddy_edge_over_ols",
+                "--ols-loopback-port",
+                "8080",
+            ]
+        )
         self.assertEqual(code, 0, stderr)
         doc = json.loads(stdout)
         enroll_step = next(s for s in doc["steps"] if s["id"] == "host_enrollment_and_dropins")
@@ -184,23 +221,33 @@ class InstallWizardTests(unittest.TestCase):
         self.assertIn("caddy", doc["host_inspection"]["packages"])
 
         # caddy_multi_ip without distinct --caddy-ipv4 is refused.
-        code, _, err = self.run_cli([
-            "--root", str(self.root),
-            "--public-ipv4", "198.51.100.25",
-            "--ingress-mode", "caddy_multi_ip",
-        ])
+        code, _, err = self.run_cli(
+            [
+                "--root",
+                str(self.root),
+                "--public-ipv4",
+                "198.51.100.25",
+                "--ingress-mode",
+                "caddy_multi_ip",
+            ]
+        )
         self.assertEqual(code, 1)
         self.assertIn("REFUSED", err)
 
     def test_enable_postgres_emits_pinned_pgdg_18_and_hardened_loopback_step(self):
         # W658 (D-102 Decision C2): --enable-postgres adds the PGDG 18.7+ setup step.
-        code, stdout, stderr = self.run_cli([
-            "--json",
-            "--root", str(self.root),
-            "--host-id", "pg_vps_1",
-            "--public-ipv4", "198.51.100.26",
-            "--enable-postgres",
-        ])
+        code, stdout, stderr = self.run_cli(
+            [
+                "--json",
+                "--root",
+                str(self.root),
+                "--host-id",
+                "pg_vps_1",
+                "--public-ipv4",
+                "198.51.100.26",
+                "--enable-postgres",
+            ]
+        )
         self.assertEqual(code, 0, stderr)
         doc = json.loads(stdout)
         self.assertIn("postgresql18", doc["host_inspection"]["packages"])

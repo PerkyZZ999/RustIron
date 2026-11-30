@@ -34,8 +34,13 @@ def unique_object(pairs: list[tuple]) -> dict:
 
 
 def parse(value: str) -> dict:
-    result = json.loads(value, parse_int=unsigned, parse_float=reject_float,
-                        parse_constant=reject_float, object_pairs_hook=unique_object)
+    result = json.loads(
+        value,
+        parse_int=unsigned,
+        parse_float=reject_float,
+        parse_constant=reject_float,
+        object_pairs_hook=unique_object,
+    )
     assert isinstance(result, dict)
     return result
 
@@ -50,9 +55,11 @@ def product_vectors(fixtures: Path) -> int:
             # These records have printable ASCII member names and flat values
             # or arrays of scalars, so Python sorting matches UTF-16 ordering.
             assert all(key.isascii() and key.isprintable() for key in parsed)
-            assert all(isinstance(value, (int, str)) or (
-                isinstance(value, list) and all(isinstance(item, str) for item in value)
-            ) for value in parsed.values())
+            assert all(
+                isinstance(value, (int, str))
+                or (isinstance(value, list) and all(isinstance(item, str) for item in value))
+                for value in parsed.values()
+            )
             encoded = json.dumps(parsed, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
             assert encoded == vector[f"{kind}_canonical"], (vector["name"], kind)
         digest = hashlib.sha256(b"rustiron/plan/v1\0" + vector["plan_canonical"].encode()).hexdigest()
@@ -65,8 +72,7 @@ def ascii_members(value: object) -> bool:
     recursive key sort matches UTF-16 ordering; values are JSON scalars,
     arrays or objects without floats (the parser already refuses floats)."""
     if isinstance(value, dict):
-        return all(key.isascii() and key.isprintable() and ascii_members(item)
-                   for key, item in value.items())
+        return all(key.isascii() and key.isprintable() and ascii_members(item) for key, item in value.items())
     if isinstance(value, list):
         return all(ascii_members(item) for item in value)
     return isinstance(value, (bool, int, str))
@@ -149,8 +155,7 @@ def ols_cache_on_vectors(fixtures: Path) -> int:
         assert digest == vector["plan_digest"] == parse(vector["grant_canonical"])["plan_digest"]
     opt_in = parse(vectors[0]["plan_canonical"])
     assert opt_in["schema_version"] == 2 and "page_cache_opt_out" not in opt_in
-    assert opt_in["page_cache"] == {"site_id": "blog5", "recipe_id": CACHE_ON,
-                                    "recipe_digest": CACHE_ON_RECIPE_DIGEST}
+    assert opt_in["page_cache"] == {"site_id": "blog5", "recipe_id": CACHE_ON, "recipe_digest": CACHE_ON_RECIPE_DIGEST}
     opt_out = parse(vectors[1]["plan_canonical"])
     assert opt_out["schema_version"] == 3 and "page_cache" not in opt_out
     assert opt_out["page_cache_opt_out"] == {"site_id": "blog5", "recipe_id": CACHE_ON}
@@ -172,8 +177,10 @@ def readopt_vectors(fixtures: Path) -> int:
         assert plan["verb"] == "site_readopt" and plan["form"] == vector["name"]
         assert plan["previous_epoch"] != plan["host_epoch"]
         effects = plan["expected_effects"]
-        assert not any(effects[key] for key in ("creates_account", "creates_database",
-                                                "traffic_activation", "network_access", "sets_quota"))
+        assert not any(
+            effects[key]
+            for key in ("creates_account", "creates_database", "traffic_activation", "network_access", "sets_quota")
+        )
         if plan["form"] == "site":
             assert effects["records_ownership"] is True and "records_generation" not in effects
             assert grant["site_ids"] == [plan["site_id"]] and "targets" not in grant
@@ -217,20 +224,29 @@ def standing_vectors(fixtures: Path) -> int:
         grant_sha = hashlib.sha256(vector["grant_canonical"].encode()).hexdigest()
         assert grant_sha == vector["grant_sha256"]
         for run in vector["runs"]:
-            material = b"\0".join([b"rustiron/standing-capture-run/v1", grant_sha.encode(),
-                                    run["site_id"].encode(), str(run["window"]).encode()])
+            material = b"\0".join(
+                [
+                    b"rustiron/standing-capture-run/v1",
+                    grant_sha.encode(),
+                    run["site_id"].encode(),
+                    str(run["window"]).encode(),
+                ]
+            )
             h = hashlib.sha256(material).hexdigest()
             assert run["site_id"] in plan["site_ids"] and 0 <= run["window"] < runs
             assert (run["operation_id"], run["idempotency_key"], run["grant_id"], run["nonce"]) == (
-                "sc_" + h[:32], "sk_" + h[32:], "sg_" + h[:32], "sn_" + h[32:]), run
+                "sc_" + h[:32],
+                "sk_" + h[32:],
+                "sg_" + h[:32],
+                "sn_" + h[32:],
+            ), run
     return len(vectors)
 
 
 def json_keys_ascii(value: object) -> bool:
     """Like ascii_members, and also allows null leaves (receipt bodies have them)."""
     if isinstance(value, dict):
-        return all(key.isascii() and key.isprintable() and json_keys_ascii(item)
-                   for key, item in value.items())
+        return all(key.isascii() and key.isprintable() and json_keys_ascii(item) for key, item in value.items())
     if isinstance(value, list):
         return all(json_keys_ascii(item) for item in value)
     return value is None or isinstance(value, (bool, int, str))
@@ -243,8 +259,13 @@ def sshsig_verifies(armored: str, message: str, public_key: str, namespace: str)
         allowed, signature = os.path.join(folder, "allowed"), os.path.join(folder, "sig")
         Path(allowed).write_text(f'receipt namespaces="{namespace}" {public_key}\n')
         Path(signature).write_text(armored)
-        result = subprocess.run([keygen, "-Y", "verify", "-f", allowed, "-I", "receipt", "-n", namespace,
-                                 "-s", signature], input=message.encode(), capture_output=True, timeout=30)
+        result = subprocess.run(
+            [keygen, "-Y", "verify", "-f", allowed, "-I", "receipt", "-n", namespace, "-s", signature],
+            input=message.encode(),
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
     return result.returncode == 0
 
 
@@ -261,8 +282,9 @@ def receipt_signature_vectors(fixtures: Path) -> int:
     private = base64.b64decode(key["openssh_private_body_b64"])
     assert private.startswith(b"openssh-key-v1\0")
     blob = base64.b64decode(key["public_key"].split()[1])
-    assert blob in private and blob.endswith(bytes.fromhex(
-        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"))
+    assert blob in private and blob.endswith(
+        bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+    )
     for item in (key, other):
         digest = hashlib.sha256(base64.b64decode(item["public_key"].split()[1])).digest()
         assert item["fingerprint"] == "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
@@ -278,8 +300,9 @@ def receipt_signature_vectors(fixtures: Path) -> int:
         assert sshsig_verifies(vector["armored"], encoded, key["public_key"], namespace), vector["name"]
         assert not sshsig_verifies(vector["armored"], encoded, other["public_key"], namespace)
         tampered = encoded.replace('"status":"not_run"', '"status":"pass"', 1)
-        assert tampered != encoded and not sshsig_verifies(vector["armored"], tampered, key["public_key"],
-                                                           namespace), vector["name"]
+        assert tampered != encoded and not sshsig_verifies(vector["armored"], tampered, key["public_key"], namespace), (
+            vector["name"]
+        )
         bodies[vector["name"]] = parsed
     # Generic coverage: the extended body is the capture body plus one member.
     extended = dict(bodies["extended"])
@@ -296,10 +319,18 @@ def receipt_signature_vectors(fixtures: Path) -> int:
 
 DESTINATION_VECTORS = (
     # (projection, digest file, port, egress profile)
-    ("docs/validation/S10-W307/projection.json", "docs/validation/S10-W307/projection-digest.txt",
-     443, "ipv4_tcp_443_v1"),
-    ("docs/validation/S10-W352/projection-port.json",
-     "docs/validation/S10-W352/projection-port-digest.txt", 9443, "ipv4_tcp_port_v1"),
+    (
+        "docs/validation/S10-W307/projection.json",
+        "docs/validation/S10-W307/projection-digest.txt",
+        443,
+        "ipv4_tcp_443_v1",
+    ),
+    (
+        "docs/validation/S10-W352/projection-port.json",
+        "docs/validation/S10-W352/projection-port-digest.txt",
+        9443,
+        "ipv4_tcp_port_v1",
+    ),
 )
 
 
@@ -325,20 +356,28 @@ def main() -> None:
         assert parse(vector["input"]) == parse(vector["canonical"]), vector["name"]
         actual = hashlib.sha256(b"rustiron/plan/v1\0" + vector["canonical"].encode()).hexdigest()
         assert actual == vector["plan_digest"], vector["name"]
-    print(json.dumps({"status": "passed", "vectors": len(vectors), "product_pairs": product_vectors(fixtures),
-                      "site_v2_pairs": site_vectors(fixtures),
-                      "ols_v2_pairs": ols_vectors(fixtures),
-                      "ols_v3_pairs": ols_v3_vectors(fixtures),
-                      "ols_cache_on_pairs": ols_cache_on_vectors(fixtures),
-                      "readopt_pairs": readopt_vectors(fixtures),
-                      "standing_capture_pairs": standing_vectors(fixtures),
-                      "receipt_signature_vectors": receipt_signature_vectors(fixtures),
-                      "destination_projections": destination_vectors(),
-                      "parser": "Python stdlib json independent of serde_json",
-                      "hash": "Python hashlib SHA-256 independent of RustCrypto",
-                      "signature": "OpenSSH ssh-keygen -Y verify of vectors that a standard-library Python generator signed",
-                      "limits": "golden value/digest agreement and ASCII-key product, site v2, OLS v2 and v3, re-adoption, standing capture, receipt body and "
-                                "destination projection canonicalization only"}))
+    print(
+        json.dumps(
+            {
+                "status": "passed",
+                "vectors": len(vectors),
+                "product_pairs": product_vectors(fixtures),
+                "site_v2_pairs": site_vectors(fixtures),
+                "ols_v2_pairs": ols_vectors(fixtures),
+                "ols_v3_pairs": ols_v3_vectors(fixtures),
+                "ols_cache_on_pairs": ols_cache_on_vectors(fixtures),
+                "readopt_pairs": readopt_vectors(fixtures),
+                "standing_capture_pairs": standing_vectors(fixtures),
+                "receipt_signature_vectors": receipt_signature_vectors(fixtures),
+                "destination_projections": destination_vectors(),
+                "parser": "Python stdlib json independent of serde_json",
+                "hash": "Python hashlib SHA-256 independent of RustCrypto",
+                "signature": "OpenSSH ssh-keygen -Y verify of vectors that a standard-library Python generator signed",
+                "limits": "golden value/digest agreement and ASCII-key product, site v2, OLS v2 and v3, re-adoption, standing capture, receipt body and "
+                "destination projection canonicalization only",
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

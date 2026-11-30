@@ -85,9 +85,7 @@ class SbomTests(unittest.TestCase):
         self.assert_rejected()
 
     def test_duplicate_lock_provenance_is_rejected(self):
-        self.bom["metadata"]["properties"].append(
-            copy.deepcopy(self.bom["metadata"]["properties"][0])
-        )
+        self.bom["metadata"]["properties"].append(copy.deepcopy(self.bom["metadata"]["properties"][0]))
         self.assert_rejected()
 
     def test_wrong_document_format_is_rejected(self):
@@ -111,7 +109,10 @@ class SbomTests(unittest.TestCase):
             source.write_text('{"CANARY_UNTRUSTED_SBOM":')
             result = subprocess.run(
                 ["python3", str(ROOT / "scripts/release/sbom.py"), "check", str(source)],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
             )
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("Traceback", result.stderr)

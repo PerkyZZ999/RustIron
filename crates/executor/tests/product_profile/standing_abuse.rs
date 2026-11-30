@@ -413,7 +413,7 @@ fn w394_standing_run_abuse_is_refused_before_any_record() {
     let reply = valid.submit(&mut m.executor, &operation, &key);
     assert_eq!(reply.state, Some(OutcomeState::Failed), "{reply:?}");
     assert_eq!(m.runs(), 2);
-    assert!(m.fixture.replay_state() != before);
+    assert_ne!(m.fixture.replay_state(), before);
 }
 
 /// The exact replay of an admitted operation with the journal behind its

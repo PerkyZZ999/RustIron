@@ -393,10 +393,11 @@ fn stored(
     c: &rusqlite::Connection,
     intent: &RestoreIntent,
 ) -> Result<Option<(bool, SiteRestore)>, JournalError> {
-    let row = match select(c, "operation_id=?1", intent.operation_id.as_str())? {
-        Some(row) => Some(row),
-        None => select(c, "idempotency_key=?1", intent.idempotency_key.as_str())?,
-    };
+    let row = crate::signed::by_operation_or_key(
+        intent.operation_id.as_str(),
+        intent.idempotency_key.as_str(),
+        |clause, value| select(c, clause, value),
+    )?;
     let Some((texts, expires_at, state)) = row else {
         return Ok(None);
     };
@@ -626,13 +627,14 @@ impl FixtureJournal {
         intent: &RestoreIntent,
         now: Timestamp,
     ) -> Result<Admitted<SiteRestore>, JournalError> {
-        let signed = self.take_signed(&crate::signed::Expected {
-            plan_digest: &intent.plan_digest,
-            grant_digest: &intent.grant_digest,
-        })?;
-        if intent.host_id != self.host_id || intent.host_epoch != self.host_epoch {
-            return Err(JournalError::Conflict);
-        }
+        let signed = self.take_signed_for_host(
+            &crate::signed::Expected {
+                plan_digest: &intent.plan_digest,
+                grant_digest: &intent.grant_digest,
+            },
+            &intent.host_id,
+            &intent.host_epoch,
+        )?;
         let transaction = self
             .connection
             .transaction()

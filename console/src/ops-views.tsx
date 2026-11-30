@@ -16,7 +16,7 @@ import {
 import { isRealHost, useData } from "./data";
 import { SiteActionsConsole } from "./databases-and-site-ops";
 import { FirewallRuleBuilderPanel } from "./server-ops-pages";
-import { CopyId, Crumbs, Glyph, Page, TableScroll } from "./ui";
+import { CopyId, Crumbs, Glyph, Page, TableScroll, FactCard } from "./ui";
 
 function findServiceActive(
   services: { unit: string | null; active: string | null }[] | undefined,
@@ -95,34 +95,26 @@ export function HostAlertsPage() {
       </div>
 
       <section className="grid g4" aria-label="Alert check-in summary">
-        <article className="panel metric">
-          <div className="m-head">Delivery channel</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            Uptime Kuma
-          </div>
-          <div className="m-detail">Push heartbeat &amp; email notifications</div>
-        </article>
-        <article className="panel metric">
-          <div className="m-head">Check-in timer</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            {isLive ? (timerState ?? "Not observed") : "Every 2 min"}
-          </div>
-          <div className="m-detail">rustiron-alert-checkin.timer</div>
-        </article>
-        <article className="panel metric">
-          <div className="m-head">Failure detection</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            Dead-man switch
-          </div>
-          <div className="m-detail">Alerts automatically if the server stops responding</div>
-        </article>
-        <article className="panel metric">
-          <div className="m-head">Payload privacy</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            Redacted codes
-          </div>
-          <div className="m-detail">No secrets, logs, or site data sent externally</div>
-        </article>
+        <FactCard
+          head="Delivery channel"
+          value="Uptime Kuma"
+          detail="Push heartbeat & email notifications"
+        />
+        <FactCard
+          head="Check-in timer"
+          value={isLive ? (timerState ?? "Not observed") : "Every 2 min"}
+          detail="rustiron-alert-checkin.timer"
+        />
+        <FactCard
+          head="Failure detection"
+          value="Dead-man switch"
+          detail="Alerts automatically if the server stops responding"
+        />
+        <FactCard
+          head="Payload privacy"
+          value="Redacted codes"
+          detail="No secrets, logs, or site data sent externally"
+        />
       </section>
 
       <div className="grid g2">
@@ -228,20 +220,8 @@ function FirewallSummaryCards({
         </div>
         <div className="m-detail">Managed firewalld zone</div>
       </article>
-      <article className="panel metric">
-        <div className="m-head">Status</div>
-        <div className="m-val" style={{ fontSize: 20 }}>
-          {cards.status}
-        </div>
-        <div className="m-detail">Firewall daemon state</div>
-      </article>
-      <article className="panel metric">
-        <div className="m-head">MariaDB access</div>
-        <div className="m-val" style={{ fontSize: 20 }}>
-          {cards.db}
-        </div>
-        <div className="m-detail">zz-rustiron-loopback.cnf</div>
-      </article>
+      <FactCard head="Status" value={cards.status} detail="Firewall daemon state" />
+      <FactCard head="MariaDB access" value={cards.db} detail="zz-rustiron-loopback.cnf" />
       <article className="panel metric">
         <div className="m-head">Admin ports</div>
         <div className="m-val" style={{ fontSize: 20 }}>

@@ -3,7 +3,7 @@
 // submitted on /plans/submit; other pages link there.
 import { consoleRequest } from "./console-request";
 import { Link } from "@/components/console/link";
-import { ArrowRight, KeyRound } from "lucide-react";
+import { ArrowRight, ChevronDown, KeyRound, ShieldCheck } from "lucide-react";
 
 import { Glyph } from "./ui";
 
@@ -69,5 +69,21 @@ export function SubmitSignedFilesPanel() {
         </Link>
       </div>
     </section>
+  );
+}
+
+/** W859 (item 84): the closed "Submit signed … plan" disclosure with the guided submit panel. */
+export function SubmitSignedDisclosure({ title }: { title: string }) {
+  return (
+    <details className="disclose">
+      <summary>
+        <Glyph icon={ShieldCheck} />
+        <span>{title}</span>
+        <Glyph icon={ChevronDown} className="chev" />
+      </summary>
+      <div className="d-body">
+        <SubmitSignedFilesPanel />
+      </div>
+    </details>
   );
 }

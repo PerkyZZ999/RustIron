@@ -7,11 +7,12 @@ RustIron is experimental pre-release software. No version below is a supported p
 
 ## [Unreleased]
 
-### Fixed
+## [0.4.0] — 2026-11-30
 
-- **Checks on every pull request.** A GitHub Actions workflow runs the Rust, Python, and Console checks from `CONTRIBUTING.md`, and the public repository now builds and passes its tests on its own.
+### Added
+
+- **Checks on every pull request.** A GitHub Actions workflow runs the Rust, Python, and Console checks from `CONTRIBUTING.md`, and the public repository now builds and passes its tests on its own. The Python code is also checked with Ruff (`ruff.toml`).
 - **AI agents can read RustIron's service logs.** On your server, `rustiron_service_logs` returns the newest log lines of one RustIron service (executor, coordinator, admin helper, Caddy, site cron, or scheduled backups), with known secret shapes hidden and each line cut to 600 characters. The agent's account gets no access to other services' logs: the shipped `sudoers` rule allows one exact `journalctl` command per service.
-- **Updating an older host.** `rustiron-updater.py` reads the journal's schema version itself, so a host installed before v0.3 is asked for `--migrate-journal` instead of being left with a stopped executor. With that flag it now leaves the services stopped, copies the journal safely, migrates it, and starts them. A failed product step says what is left and that running `apply` again finishes it.
 - **Five more plan types from the CLI and for AI agents.** `rustiron plan create` (and `rustiron_plan_draft`) now builds `site-update` (WordPress core, plugins, themes), `certificate-issue`, `site-quota`, `site-restore`, and `site-clone`, all checked by the closed plan contracts.
 - **Every change records when it was admitted.** The journal (schema 46) keeps the time the server admitted each signed change, and the Activity page shows it. Updating a server asks for `--migrate-journal`.
 - **An Activity page shows who did what.** Under Safety: each change and the key that signed it, sign-ins (including failed ones and where they came from), user changes, and AI agent sessions and drafts. Admins and Operators see everything; Viewers see the changes. The Console keeps its sign-in log for 90 days.
@@ -19,10 +20,24 @@ RustIron is experimental pre-release software. No version below is a supported p
 - **`rustiron plan grant` makes the grant for a plan.** Before, only lab scripts could make the `grant.json` you sign. The new command reads your plan, checks the grant the way the server will, and writes it; you still sign it yourself.
 - **Submit a signed plan in three steps.** The new "Submit a signed plan" page takes plan.json, grant.json, and your signature, shows the server's check before anything changes, and then follows the change. If the answer is lost, "Ask the server again" can never start the change twice.
 - **Update WordPress and renew HTTPS for several sites at once.** On Websites, "Update WordPress" shows one signed-plan command per chosen website; on Domains, you can now choose several domains, and "Renew HTTPS" shows one per hostname. Nothing changes until you sign and submit each plan.
-- **No blank page while a page loads.** On a slow first load, a Console page now shows its frame until it is ready.
+- **The update check finds new releases by itself.** `rustiron-updater.py check` reads the signed `releases.json` published with each release on GitHub Releases when you give it no file or address, and checks its signature as before. `--write-result FILE` saves the answer for the Console.
+- **Signed changes through an AI agent on a production server.** "Connect an AI agent" now shows how to let an agent submit a plan you signed on a production server, for one change at a time and within tighter limits (a grant lasts at most one hour), and how to turn it off again. It was tried once under supervision on a pilot server first.
+
+### Changed
+
 - **Config activation warns before it stops serving a site.** Every review of a `config-activate` plan says the web server then serves only the sites it names; on a host, the AI agent draft tool lists the managed sites the draft leaves out.
 - **A shorter backup lock is allowed.** A backup destination may now lock backups for 7 days or more (was 30), in both the enrollment check and the backup job, which now share one value. 30 days stays the recommended default.
+- **A tidier codebase, with no change in behaviour.** The largest Rust and Console files are split into smaller modules, repeated code goes through shared helpers, and every linter and formatter the project uses reports nothing. This includes `ruff format` for the Python tools, now checked on every pull request.
+
+### Fixed
+
+- **A unit that will not stop is no longer silent.** When an app deploy stops or disables a unit on a best-effort basis and that fails, RustIron now writes a line naming the unit to the journal; the deploy goes on as before.
+- **Updating an older host.** `rustiron-updater.py` reads the journal's schema version itself, so a host installed before v0.3 is asked for `--migrate-journal` instead of being left with a stopped executor. With that flag it now leaves the services stopped, copies the journal safely, migrates it, and starts them. A failed product step says what is left and that running `apply` again finishes it.
+- **No blank page while a page loads.** On a slow first load, a Console page now shows its frame until it is ready.
 - **No SELinux denials when the Console restarts.** The Console service starts with `bun src/server.ts`; the updater changes that one line on existing hosts.
+- **Backup receipts fetched by an AI agent verify.** `rustiron_evidence_export` now also returns `receipt_json_hex`, the exact receipt, so its signature checks; the readable fields stay escaped for safety.
+- **An AI agent knows to wait while a change runs.** While an operation runs, `rustiron_operation_status` cannot answer yet; its error now says so and asks the agent to retry, instead of looking like a failure.
+
 
 ## [0.3.0] — 2026-11-28
 

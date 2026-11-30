@@ -47,14 +47,19 @@ export function OwnerBadge({
   );
 }
 
-/** Compact open-findings panel shown beside Resource history on Host Overview (overview.html). */
-export function OverviewFindingsPanel() {
-  const data = useData();
-  const findings = isRealHost(data.source)
+/** W897 (item 133): the host's findings: live ones from the observation, or the fixture's. */
+export function hostFindings(data: ReturnType<typeof useData>): DiagnosisFinding[] {
+  return isRealHost(data.source)
     ? data.observation
       ? liveFindings(data.observation, data.machine)
       : []
     : fixtureFindings;
+}
+
+/** Compact open-findings panel shown beside Resource history on Host Overview (overview.html). */
+export function OverviewFindingsPanel() {
+  const data = useData();
+  const findings = hostFindings(data);
   const open = findings.filter((f) => f.state !== "ok");
   const passedCount = findings.length - open.length;
 

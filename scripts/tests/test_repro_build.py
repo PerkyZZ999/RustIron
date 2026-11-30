@@ -22,9 +22,19 @@ def metadata():
     return {
         "workspace_members": ["member"],
         "packages": [
-            {"id": "member", "name": "member", "source": None,
-             "manifest_path": str(REPRO.ROOT / "crates/member/Cargo.toml"), "targets": [{"kind": ["bin"], "name": "rustiron"}]},
-            {"id": "dependency", "name": "dependency", "source": "registry+fixture", "targets": [{"kind": ["bin"], "name": "dependency-tool"}]},
+            {
+                "id": "member",
+                "name": "member",
+                "source": None,
+                "manifest_path": str(REPRO.ROOT / "crates/member/Cargo.toml"),
+                "targets": [{"kind": ["bin"], "name": "rustiron"}],
+            },
+            {
+                "id": "dependency",
+                "name": "dependency",
+                "source": "registry+fixture",
+                "targets": [{"kind": ["bin"], "name": "dependency-tool"}],
+            },
         ],
     }
 
@@ -103,10 +113,15 @@ class ReproBuildTests(unittest.TestCase):
 
     def test_inherited_compiler_and_wrappers_are_overridden(self):
         toolchain = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
-        with patch.dict(os.environ, {
-            "RUSTC": "/usr/bin/false", "RUSTC_WRAPPER": "/usr/bin/false",
-            "RUSTC_WORKSPACE_WRAPPER": "/usr/bin/false", "CARGO_ENCODED_RUSTFLAGS": "invalid",
-        }):
+        with patch.dict(
+            os.environ,
+            {
+                "RUSTC": "/usr/bin/false",
+                "RUSTC_WRAPPER": "/usr/bin/false",
+                "RUSTC_WORKSPACE_WRAPPER": "/usr/bin/false",
+                "CARGO_ENCODED_RUSTFLAGS": "invalid",
+            },
+        ):
             environment = REPRO.tool_environment(toolchain)
         self.assertEqual(environment["RUSTC_WRAPPER"], "")
         self.assertEqual(environment["RUSTC_WORKSPACE_WRAPPER"], "")
@@ -116,11 +131,17 @@ class ReproBuildTests(unittest.TestCase):
 
     def link_record(self, directory):
         source = self.output / "cargo.jsonl"
-        source.write_text(json.dumps({
-            "reason": "build-script-executed", "package_id": "binding",
-            "linked_paths": ["native=" + str(directory / "lib")],
-            "linked_libs": ["static=sqlite3", "m"],
-        }) + "\n")
+        source.write_text(
+            json.dumps(
+                {
+                    "reason": "build-script-executed",
+                    "package_id": "binding",
+                    "linked_paths": ["native=" + str(directory / "lib")],
+                    "linked_libs": ["static=sqlite3", "m"],
+                }
+            )
+            + "\n"
+        )
         return source
 
     def test_expected_static_sqlite_link_path_passes(self):
@@ -159,21 +180,30 @@ class CompleteReproTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.output = Path(self.temporary.name)
         self.metadata = metadata()
-        self.metadata["packages"].append({"id": "binding", "name": "libsqlite3-sys", "source": "registry+fixture", "targets": []})
+        self.metadata["packages"].append(
+            {"id": "binding", "name": "libsqlite3-sys", "source": "registry+fixture", "targets": []}
+        )
         for side in ("a", "b"):
             native = self.output / "native" / side
             shutil.copytree(REPRO.SQLITE.BUILD.DEST, native)
             release = self.output / ("target-" + side) / "fixture-host/release"
             release.mkdir(parents=True)
             ReproBuildTests.binary(release, "rustiron", b"same binary")
-            (self.output / ("cargo-" + side + ".jsonl")).write_text(json.dumps({
-                "reason": "build-script-executed", "package_id": "binding",
-                "linked_paths": ["native=" + str(native / "lib")],
-                "linked_libs": ["static=sqlite3"],
-            }) + "\n")
+            (self.output / ("cargo-" + side + ".jsonl")).write_text(
+                json.dumps(
+                    {
+                        "reason": "build-script-executed",
+                        "package_id": "binding",
+                        "linked_paths": ["native=" + str(native / "lib")],
+                        "linked_libs": ["static=sqlite3"],
+                    }
+                )
+                + "\n"
+            )
         self.inputs = {
             "cargo_lock_sha256": hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest(),
-            "toolchain": "1.99.1", "host": "fixture-host",
+            "toolchain": "1.99.1",
+            "host": "fixture-host",
             "source_inputs": REPRO.source_inputs(ROOT),
             "build_tools": REPRO.tool_inputs("1.99.1"),
         }
@@ -248,32 +278,49 @@ class SourceInputTests(unittest.TestCase):
         self.root = Path(self.temporary.name) / "source"
         self.root.mkdir()
         files = [
-            "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml",
-            "native/sqlite.toml", "scripts/prepare_sqlite.py",
-            "scripts/release/sqlite_repro.py", "scripts/release/repro_build.py",
-            "scripts/release/repro_build.sh", "crates/member/Cargo.toml",
-            "crates/member/src/main.rs", "crates/member/src/asset.php",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            ".cargo/config.toml",
+            "native/sqlite.toml",
+            "scripts/prepare_sqlite.py",
+            "scripts/release/sqlite_repro.py",
+            "scripts/release/repro_build.py",
+            "scripts/release/repro_build.sh",
+            "crates/member/Cargo.toml",
+            "crates/member/src/main.rs",
+            "crates/member/src/asset.php",
         ]
         for name in files:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("fixture " + name)
-        self.tools = {"profile": "rustiron-build-tools-v1", "tools": {
-            name: {"requested_path": "/fixture/" + name, "path": "/fixture/" + name,
-                   "sha256": "0" * 64, "version": "fixture"}
-            for name in ("cargo", "rustc", "cc", "ar")
-        }}
-        tool_patch = patch.object(REPRO, "tool_inputs", create=True,
-                                  side_effect=lambda _toolchain: json.loads(json.dumps(self.tools)))
+        self.tools = {
+            "profile": "rustiron-build-tools-v1",
+            "tools": {
+                name: {
+                    "requested_path": "/fixture/" + name,
+                    "path": "/fixture/" + name,
+                    "sha256": "0" * 64,
+                    "version": "fixture",
+                }
+                for name in ("cargo", "rustc", "cc", "ar")
+            },
+        }
+        tool_patch = patch.object(
+            REPRO, "tool_inputs", create=True, side_effect=lambda _toolchain: json.loads(json.dumps(self.tools))
+        )
         tool_patch.start()
         self.addCleanup(tool_patch.stop)
         self.inputs = {
             "cargo_lock_sha256": hashlib.sha256((self.root / "Cargo.lock").read_bytes()).hexdigest(),
-            "toolchain": "fixture-toolchain", "host": "fixture-host",
+            "toolchain": "fixture-toolchain",
+            "host": "fixture-host",
             "build_tools": self.tools,
-            "source_inputs": {"profile": "rustiron-worktree-v1", "sha256": {
-                name: hashlib.sha256((self.root / name).read_bytes()).hexdigest() for name in files
-            }},
+            "source_inputs": {
+                "profile": "rustiron-worktree-v1",
+                "sha256": {name: hashlib.sha256((self.root / name).read_bytes()).hexdigest() for name in files},
+            },
         }
         self.output = Path(self.temporary.name) / "output"
         self.output.mkdir()
@@ -356,11 +403,18 @@ class SourceInputTests(unittest.TestCase):
 
     def test_inputs_changed_during_native_build_stop_before_rust_builds(self):
         destination = self.output / "new"
+
         def native_build(_output):
             (self.root / "crates/member/src/main.rs").write_text("changed during native build")
             return {"differences": [], "source_date_epoch": 1}
-        with patch.object(REPRO.SQLITE, "build", side_effect=native_build), patch.object(
-            REPRO, "compile_side", side_effect=AssertionError("Rust compilation must not start"),
+
+        with (
+            patch.object(REPRO.SQLITE, "build", side_effect=native_build),
+            patch.object(
+                REPRO,
+                "compile_side",
+                side_effect=AssertionError("Rust compilation must not start"),
+            ),
         ):
             with self.assertRaises(ValueError):
                 REPRO.build(destination, self.build_metadata(), "fixture-toolchain", "fixture-host")
@@ -368,12 +422,19 @@ class SourceInputTests(unittest.TestCase):
 
     def test_inputs_changed_during_first_rust_build_stop_before_second(self):
         destination = self.output / "new"
+
         def compile_side(_output, side, *_arguments):
             self.assertEqual(side, "a", "second build must not start after an input change")
             (self.root / "crates/member/src/main.rs").write_text("changed during first Rust build")
             return {}
-        with patch.object(REPRO.SQLITE, "build", return_value={"differences": [], "source_date_epoch": 1}), patch.object(
-            REPRO, "compile_side", side_effect=compile_side,
+
+        with (
+            patch.object(REPRO.SQLITE, "build", return_value={"differences": [], "source_date_epoch": 1}),
+            patch.object(
+                REPRO,
+                "compile_side",
+                side_effect=compile_side,
+            ),
         ):
             with self.assertRaises(ValueError):
                 REPRO.build(destination, self.build_metadata(), "fixture-toolchain", "fixture-host")
@@ -383,33 +444,53 @@ class SourceInputTests(unittest.TestCase):
         document = self.build_metadata()
         outside = Path(self.temporary.name) / "Cargo.toml"
         outside.write_text("external local dependency")
-        document["packages"].append({
-            "id": "external", "name": "external", "source": None,
-            "manifest_path": str(outside), "targets": [],
-        })
+        document["packages"].append(
+            {
+                "id": "external",
+                "name": "external",
+                "source": None,
+                "manifest_path": str(outside),
+                "targets": [],
+            }
+        )
         with patch.object(REPRO.SQLITE, "build", side_effect=AssertionError("native build must not start")):
             with self.assertRaises(ValueError):
                 REPRO.build(self.output / "new", document, "fixture-toolchain", "fixture-host")
 
     def test_inputs_changed_during_comparison_cannot_publish_a_result(self):
         destination = self.output / "new"
+
         def compare(*_arguments):
             (self.root / "crates/member/src/main.rs").write_text("changed during comparison")
             return {"differences": [], "binaries_a": {}, "binaries_b": {}}
-        with patch.object(REPRO.SQLITE, "build", return_value={"differences": [], "source_date_epoch": 1}), patch.object(
-            REPRO, "compile_side", return_value={},
-        ), patch.object(REPRO, "check", side_effect=compare):
+
+        with (
+            patch.object(REPRO.SQLITE, "build", return_value={"differences": [], "source_date_epoch": 1}),
+            patch.object(
+                REPRO,
+                "compile_side",
+                return_value={},
+            ),
+            patch.object(REPRO, "check", side_effect=compare),
+        ):
             with self.assertRaises(ValueError):
                 REPRO.build(destination, self.build_metadata(), "fixture-toolchain", "fixture-host")
         self.assertFalse((destination / "result.json").exists())
 
     def test_tool_changed_during_native_build_stops_before_rust(self):
         destination = self.output / "new"
+
         def native_build(_output):
             self.tools["tools"]["cc"]["sha256"] = "1" * 64
             return {"differences": [], "source_date_epoch": 1}
-        with patch.object(REPRO.SQLITE, "build", side_effect=native_build), patch.object(
-            REPRO, "compile_side", side_effect=AssertionError("Rust compilation must not start"),
+
+        with (
+            patch.object(REPRO.SQLITE, "build", side_effect=native_build),
+            patch.object(
+                REPRO,
+                "compile_side",
+                side_effect=AssertionError("Rust compilation must not start"),
+            ),
         ):
             with self.assertRaises(ValueError):
                 REPRO.build(destination, self.build_metadata(), "fixture-toolchain", "fixture-host")
@@ -418,7 +499,9 @@ class SourceInputTests(unittest.TestCase):
     @staticmethod
     def build_metadata():
         document = metadata()
-        document["packages"].append({"id": "binding", "name": "libsqlite3-sys", "source": "registry+fixture", "targets": []})
+        document["packages"].append(
+            {"id": "binding", "name": "libsqlite3-sys", "source": "registry+fixture", "targets": []}
+        )
         return document
 
 
@@ -493,14 +576,18 @@ class ToolIdentityTests(unittest.TestCase):
 
     def test_recorded_cargo_and_rustc_override_inherited_selection(self):
         tools = {"tools": {"cargo": {"path": str(self.tool)}, "rustc": {"path": str(self.tool)}}}
-        with patch.dict(os.environ, {"CARGO": "/usr/bin/false", "RUSTC": "/usr/bin/false", "RUSTUP_TOOLCHAIN": "wrong"}):
+        with patch.dict(
+            os.environ, {"CARGO": "/usr/bin/false", "RUSTC": "/usr/bin/false", "RUSTUP_TOOLCHAIN": "wrong"}
+        ):
             environment = REPRO.tool_environment("fixture", tools)
         self.assertEqual(environment["CARGO"], str(self.tool))
         self.assertEqual(environment["RUSTC"], str(self.tool))
         self.assertEqual(environment["RUSTUP_TOOLCHAIN"], "fixture")
 
     def test_compilation_executes_the_recorded_cargo_binary(self):
-        self.tool.write_text("#!/usr/bin/python3\nimport json,os,sys\nprint(json.dumps({'args':sys.argv[1:], 'rustc':os.environ['RUSTC'], 'cargo':os.environ['CARGO']}))\n")
+        self.tool.write_text(
+            "#!/usr/bin/python3\nimport json,os,sys\nprint(json.dumps({'args':sys.argv[1:], 'rustc':os.environ['RUSTC'], 'cargo':os.environ['CARGO']}))\n"
+        )
         tools = {"tools": {"cargo": {"path": str(self.tool)}, "rustc": {"path": "/fixture/rustc"}}}
         result = REPRO.compile_side(self.directory, "a", "fixture", "host", 1, tools)
         observed = json.loads((self.directory / "cargo-a.jsonl").read_text())

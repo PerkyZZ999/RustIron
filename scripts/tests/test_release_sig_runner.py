@@ -34,9 +34,14 @@ class ReleaseRunnerTests(unittest.TestCase):
 
     def run_helper(self, source=True):
         arguments = [str(SCRIPT)] + ([str(self.source)] if source else [])
-        process = subprocess.Popen(arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   text=True, env={**os.environ, "TMPDIR": str(self.scratch)},
-                                   start_new_session=True)
+        process = subprocess.Popen(
+            arguments,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env={**os.environ, "TMPDIR": str(self.scratch)},
+            start_new_session=True,
+        )
         try:
             output, error = process.communicate(timeout=5)
         except subprocess.TimeoutExpired:

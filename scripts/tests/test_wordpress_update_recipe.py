@@ -20,8 +20,11 @@ tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tool)
 
 PLUGIN = {"hello.php": b"<?php\n/* Plugin Name: Hello\nVersion: 1.7.2 */\n", "readme.txt": b"readme\n"}
-THEME = {"style.css": b"/*\nTheme Name: T\n * Version: 1.3\n*/\n", "index.php": b"<?php\n",
-         "parts/header.html": b"<header/>\n"}
+THEME = {
+    "style.css": b"/*\nTheme Name: T\n * Version: 1.3\n*/\n",
+    "index.php": b"<?php\n",
+    "parts/header.html": b"<header/>\n",
+}
 
 
 def sha(data: bytes) -> str:
@@ -30,6 +33,7 @@ def sha(data: bytes) -> str:
 
 def make_zip(slug: str, files: dict, extra=(), symlink=None) -> bytes:
     out = io.BytesIO()
+
     # A fixed entry time: two builds a second apart give the same bytes.
     def entry(name: str) -> zipfile.ZipInfo:
         return zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
@@ -48,27 +52,44 @@ def make_zip(slug: str, files: dict, extra=(), symlink=None) -> bytes:
 
 
 def checksums(slug: str, version: str, files: dict) -> bytes:
-    return json.dumps({"plugin": slug, "version": version,
-                       "files": {path: {"md5": "x", "sha256": sha(data)} for path, data in files.items()}}).encode()
+    return json.dumps(
+        {
+            "plugin": slug,
+            "version": version,
+            "files": {path: {"md5": "x", "sha256": sha(data)} for path, data in files.items()},
+        }
+    ).encode()
 
 
 def plugin_entry(**changes):
-    entry = {"kind": "plugin", "slug": "hello-dolly", "version": "1.7.2",
-             "zip": make_zip("hello-dolly", PLUGIN), "list": checksums("hello-dolly", "1.7.2", PLUGIN)}
+    entry = {
+        "kind": "plugin",
+        "slug": "hello-dolly",
+        "version": "1.7.2",
+        "zip": make_zip("hello-dolly", PLUGIN),
+        "list": checksums("hello-dolly", "1.7.2", PLUGIN),
+    }
     entry.update(changes)
     return (entry["kind"], entry["slug"], entry["version"], entry["zip"], entry["list"])
 
 
 def theme_entry(**changes):
-    entry = {"kind": "theme", "slug": "twentytwentyfour", "version": "1.3",
-             "zip": make_zip("twentytwentyfour", THEME), "list": None}
+    entry = {
+        "kind": "theme",
+        "slug": "twentytwentyfour",
+        "version": "1.3",
+        "zip": make_zip("twentytwentyfour", THEME),
+        "list": None,
+    }
     entry.update(changes)
     return (entry["kind"], entry["slug"], entry["version"], entry["zip"], entry["list"])
 
 
-CORE = {"index.php": b"<?php\nrequire 'wp-blog-header.php';\n",
-        "wp-admin/about.php": b"<?php\n",
-        "wp-includes/version.php": b"<?php\n$wp_version = '7.1.5';\n$wp_db_version = 60717;\n"}
+CORE = {
+    "index.php": b"<?php\nrequire 'wp-blog-header.php';\n",
+    "wp-admin/about.php": b"<?php\n",
+    "wp-includes/version.php": b"<?php\n$wp_version = '7.1.5';\n$wp_db_version = 60717;\n",
+}
 CORE_CONTENT = {"wp-content/index.php": b"<?php\n", "wp-content/themes/t/style.css": b"/* Theme */\n"}
 
 
@@ -88,8 +109,14 @@ def core_list(files: dict, nested_version=None) -> bytes:
 def core_entry(**changes):
     every = {**CORE, **CORE_CONTENT}
     archive = make_zip("wordpress", every)
-    entry = {"kind": "core", "slug": "wordpress", "version": "7.1.5", "zip": archive,
-             "list": core_list(every), "published": f"{sha1(archive)}\n".encode()}
+    entry = {
+        "kind": "core",
+        "slug": "wordpress",
+        "version": "7.1.5",
+        "zip": archive,
+        "list": core_list(every),
+        "published": f"{sha1(archive)}\n".encode(),
+    }
     entry.update(changes)
     return (entry["kind"], entry["slug"], entry["version"], entry["zip"], entry["list"], entry["published"])
 
@@ -102,22 +129,26 @@ class RecipeTest(unittest.TestCase):
         lines = manifest.decode().splitlines()
         self.assertEqual(lines[0], "rustiron-wordpress-update/1")
         plugin_listing = "".join(f"{sha(PLUGIN[p])}  {p}\n" for p in sorted(PLUGIN)).encode()
-        self.assertEqual(lines[1], "plugin hello-dolly 1.7.2 "
-                         f"{sha(make_zip('hello-dolly', PLUGIN))} {sha(plugin_listing)}")
+        self.assertEqual(
+            lines[1], f"plugin hello-dolly 1.7.2 {sha(make_zip('hello-dolly', PLUGIN))} {sha(plugin_listing)}"
+        )
         self.assertTrue(lines[2].startswith("theme twentytwentyfour 1.3 "))
         with tarfile.open(fileobj=io.BytesIO(recipe)) as tar:
             members = tar.getmembers()
             self.assertEqual(members[0].name, "manifest")
             self.assertEqual(tar.extractfile(members[0]).read(), manifest)
             names = [member.name for member in members]
-            self.assertEqual(names[1:4], ["plugin-hello-dolly.files", "plugin/hello-dolly/hello.php",
-                                          "plugin/hello-dolly/readme.txt"])
+            self.assertEqual(
+                names[1:4],
+                ["plugin-hello-dolly.files", "plugin/hello-dolly/hello.php", "plugin/hello-dolly/readme.txt"],
+            )
             self.assertIn("theme/twentytwentyfour/parts/header.html", names)
             self.assertEqual(tar.extractfile("plugin-hello-dolly.files").read(), plugin_listing)
             for member in members:
                 self.assertTrue(member.isreg())
-                self.assertEqual((member.mode, member.mtime, member.uid, member.gid, member.uname),
-                                 (0o644, 0, 0, 0, ""))
+                self.assertEqual(
+                    (member.mode, member.mtime, member.uid, member.gid, member.uname), (0o644, 0, 0, 0, "")
+                )
 
     def test_each_refusal_names_no_content(self):
         cases = [
@@ -150,8 +181,7 @@ class RecipeTest(unittest.TestCase):
         # W518-F1: Akismet ships `logo@2x.png`; Twenty Twenty-Four ships
         # variable fonts named with a comma.
         files = {**PLUGIN, "_inc/img/logo@2x.png": b"png", "fonts/A_wdth,wght.woff2": b"f"}
-        entry = plugin_entry(zip=make_zip("hello-dolly", files),
-                             list=checksums("hello-dolly", "1.7.2", files))
+        entry = plugin_entry(zip=make_zip("hello-dolly", files), list=checksums("hello-dolly", "1.7.2", files))
         recipe, _ = tool.build([entry])
         with tarfile.open(fileobj=io.BytesIO(recipe)) as tar:
             self.assertIn("plugin/hello-dolly/fonts/A_wdth,wght.woff2", tar.getnames())
@@ -169,9 +199,21 @@ class RecipeTest(unittest.TestCase):
             (folder / "t.zip").write_bytes(make_zip("twentytwentyfour", THEME))
             out = folder / "out"
             out.mkdir()
-            command = [sys.executable, "-I", str(SCRIPT), str(out), "--plugin", "hello-dolly", "1.7.2",
-                       str(folder / "p.zip"), str(folder / "p.json"),
-                       "--theme", "twentytwentyfour", "1.3", str(folder / "t.zip")]
+            command = [
+                sys.executable,
+                "-I",
+                str(SCRIPT),
+                str(out),
+                "--plugin",
+                "hello-dolly",
+                "1.7.2",
+                str(folder / "p.zip"),
+                str(folder / "p.json"),
+                "--theme",
+                "twentytwentyfour",
+                "1.3",
+                str(folder / "t.zip"),
+            ]
             first = subprocess.run(command, capture_output=True, text=True, check=False)
             self.assertEqual(first.returncode, 0, first.stderr)
             recipe = (out / "recipe.tar").read_bytes()
@@ -214,8 +256,13 @@ class RecipeTest(unittest.TestCase):
             [core_entry(list=None)],
             [core_entry(list=core_list({**every, "wp-admin/extra.php": b"x"}))],
             [core_entry(list=core_list({k: v for k, v in every.items() if k != "index.php"}))],
-            [core_entry(zip=make_zip("wordpress", changed), list=core_list(every),
-                        published=f"{sha1(make_zip('wordpress', changed))}".encode())],
+            [
+                core_entry(
+                    zip=make_zip("wordpress", changed),
+                    list=core_list(every),
+                    published=f"{sha1(make_zip('wordpress', changed))}".encode(),
+                )
+            ],
             [core_entry(version="7.1.4")],
             [core_entry(list=json.dumps({"checksums": {"index.php": "x"}}).encode())],
             [core_entry(), plugin_entry()],
@@ -234,9 +281,22 @@ class RecipeTest(unittest.TestCase):
             (folder / "c.json").write_bytes(core_list({**CORE, **CORE_CONTENT}))
             out = folder / "out"
             out.mkdir()
-            done = subprocess.run([sys.executable, "-I", str(SCRIPT), str(out), "--core", "7.1.5",
-                                   str(folder / "w.zip"), str(folder / "w.zip.sha1"), str(folder / "c.json")],
-                                  capture_output=True, text=True, check=False)
+            done = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    str(SCRIPT),
+                    str(out),
+                    "--core",
+                    "7.1.5",
+                    str(folder / "w.zip"),
+                    str(folder / "w.zip.sha1"),
+                    str(folder / "c.json"),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn("core wordpress 7.1.5 ", done.stdout)
 

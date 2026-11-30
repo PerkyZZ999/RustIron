@@ -691,13 +691,14 @@ impl FixtureJournal {
         intent: &ScrubIntent,
         now: Timestamp,
     ) -> Result<Admitted<ImportScrub>, JournalError> {
-        let signed = self.take_signed(&crate::signed::Expected {
-            plan_digest: &intent.plan_digest,
-            grant_digest: &intent.grant_digest,
-        })?;
-        if intent.host_id != self.host_id || intent.host_epoch != self.host_epoch {
-            return Err(JournalError::Conflict);
-        }
+        let signed = self.take_signed_for_host(
+            &crate::signed::Expected {
+                plan_digest: &intent.plan_digest,
+                grant_digest: &intent.grant_digest,
+            },
+            &intent.host_id,
+            &intent.host_epoch,
+        )?;
         let transaction = self
             .connection
             .transaction()

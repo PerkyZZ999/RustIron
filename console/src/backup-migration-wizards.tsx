@@ -4,10 +4,8 @@ import { Link } from "@/components/console/link";
 import {
   ArrowLeftRight,
   CalendarClock,
-  ChevronDown,
   HardDriveUpload,
   RotateCcw,
-  ShieldCheck,
   TriangleAlert,
 } from "lucide-react";
 import { useState } from "react";
@@ -26,7 +24,8 @@ import {
 } from "./cli-commands";
 import { useData } from "./data";
 import { CopyButton, Glyph } from "./ui";
-import { SubmitSignedFilesPanel } from "./write-panel";
+import { SubmitSignedDisclosure } from "./write-panel";
+import { ButtonTabs } from "./page-parts";
 
 type BackupActionTab = "capture" | "probe" | "restore";
 
@@ -109,31 +108,18 @@ export function BackupRestoreActionsPanel() {
         <CopyButton text={cmd} label="Copy backup or restore command" />
       </div>
 
-      <div
-        className="row"
-        style={{ gap: 6, flexWrap: "wrap" }}
-        role="tablist"
-        aria-label="Backup actions"
-      >
-        {(
+      <ButtonTabs
+        label="Backup actions"
+        tabs={
           [
             ["capture", "Backup now"],
             ["probe", "Test restore probe"],
             ["restore", "Guided site restore"],
           ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            className={tab === id ? "btn primary sm" : "btn quiet sm"}
-            onClick={() => setTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+        }
+        current={tab}
+        onSelect={setTab}
+      />
 
       {tab === "restore" ? (
         <div className="attention warn" role="alert">
@@ -185,16 +171,7 @@ export function BackupRestoreActionsPanel() {
 
       <pre className="code signed-bytes">{cmd}</pre>
 
-      <details className="disclose">
-        <summary>
-          <Glyph icon={ShieldCheck} />
-          <span>Submit signed backup or restore plan</span>
-          <Glyph icon={ChevronDown} className="chev" />
-        </summary>
-        <div className="d-body">
-          <SubmitSignedFilesPanel />
-        </div>
-      </details>
+      <SubmitSignedDisclosure title="Submit signed backup or restore plan" />
     </section>
   );
 }
@@ -296,16 +273,7 @@ export function BackupScheduleWizard() {
 
       <pre className="code signed-bytes">{cmd}</pre>
 
-      <details className="disclose">
-        <summary>
-          <Glyph icon={ShieldCheck} />
-          <span>Submit signed backup schedule</span>
-          <Glyph icon={ChevronDown} className="chev" />
-        </summary>
-        <div className="d-body">
-          <SubmitSignedFilesPanel />
-        </div>
-      </details>
+      <SubmitSignedDisclosure title="Submit signed backup schedule" />
     </section>
   );
 }
@@ -486,16 +454,7 @@ export function MigrationWizardsPanel() {
 
       <pre className="code signed-bytes">{cmd}</pre>
 
-      <details className="disclose">
-        <summary>
-          <Glyph icon={ShieldCheck} />
-          <span>Submit signed migration plan</span>
-          <Glyph icon={ChevronDown} className="chev" />
-        </summary>
-        <div className="d-body">
-          <SubmitSignedFilesPanel />
-        </div>
-      </details>
+      <SubmitSignedDisclosure title="Submit signed migration plan" />
     </section>
   );
 }

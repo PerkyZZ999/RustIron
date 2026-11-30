@@ -118,6 +118,37 @@ impl FixtureJournal {
     }
 }
 
+impl FixtureJournal {
+    /// [`take_signed`](Self::take_signed), then the intent's host and epoch:
+    /// another host or epoch is `Conflict`, after the staged admission is
+    /// taken, as every record call did inline.
+    pub(crate) fn take_signed_for_host(
+        &mut self,
+        expected: &Expected<'_>,
+        host_id: &Id,
+        host_epoch: &Id,
+    ) -> Result<Option<Checked>, JournalError> {
+        let signed = self.take_signed(expected)?;
+        if *host_id != self.host_id || *host_epoch != self.host_epoch {
+            return Err(JournalError::Conflict);
+        }
+        Ok(signed)
+    }
+}
+
+/// The row an admission finds first by its operation id, then by its
+/// idempotency key, through the module's own `select`.
+pub(crate) fn by_operation_or_key<T>(
+    operation_id: &str,
+    idempotency_key: &str,
+    mut select: impl FnMut(&str, &str) -> Result<Option<T>, JournalError>,
+) -> Result<Option<T>, JournalError> {
+    match select("operation_id=?1", operation_id)? {
+        Some(row) => Ok(Some(row)),
+        None => select("idempotency_key=?1", idempotency_key),
+    }
+}
+
 /// Inserts the link row and each object within the bound that is not
 /// already stored. Called only for a new intent.
 pub(crate) fn insert(

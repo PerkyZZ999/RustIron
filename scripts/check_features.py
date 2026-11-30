@@ -41,17 +41,20 @@ def main() -> None:
         environment["CARGO_TARGET_DIR"] = str(ROOT / "target/features")
         # Only the disposable manifests/lock change when deriving the no-dev graph.
         subprocess.run(
-            ["cargo", "hack", "metadata", "--workspace", "--remove-dev-deps",
-             "--offline", "--format-version", "1"],
-            cwd=isolated, env=environment, stdout=subprocess.DEVNULL, check=True,
+            ["cargo", "hack", "metadata", "--workspace", "--remove-dev-deps", "--offline", "--format-version", "1"],
+            cwd=isolated,
+            env=environment,
+            stdout=subprocess.DEVNULL,
+            check=True,
         )
         if not locked_packages(isolated / "Cargo.lock") <= baseline:
             raise RuntimeError("feature graph selected a package/version/source/checksum outside Cargo.lock")
         flags = ["--feature-powerset", "--depth", "2"] if args.deep else ["--each-feature"]
         subprocess.run(
-            ["cargo", "hack", "check", "--locked", "--offline", "--workspace",
-             "--no-dev-deps", *flags],
-            cwd=isolated, env=environment, check=True,
+            ["cargo", "hack", "check", "--locked", "--offline", "--workspace", "--no-dev-deps", *flags],
+            cwd=isolated,
+            env=environment,
+            check=True,
         )
 
 

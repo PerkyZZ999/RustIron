@@ -59,14 +59,18 @@ def raw_request(path: Path, data: bytes) -> dict:
 def cli(path: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [str(ROOT / "target/debug/rustiron"), "--socket", str(path), *args],
-        capture_output=True, timeout=8, check=False,
+        capture_output=True,
+        timeout=8,
+        check=False,
     )
 
 
 def control(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [str(ROOT / "target/debug/rustiron-control"), *args],
-        capture_output=True, timeout=8, check=False,
+        capture_output=True,
+        timeout=8,
+        check=False,
     )
 
 
@@ -74,7 +78,8 @@ def control(*args: str) -> subprocess.CompletedProcess:
 def inventory_daemon(path: Path, state: Path):
     process = subprocess.Popen(
         [str(ROOT / "target/debug/rustiron-control"), "--socket", str(path), "--state-dir", str(state)],
-        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
     )
     try:
         deadline = time.monotonic() + 5
@@ -102,8 +107,10 @@ def inventory_cases(directory: Path, cases: list[str]) -> None:
     assert control("--state-dir", str(state), "--init-state").returncode == 0
     path = directory / "inventory.sock"
     report = {
-        "schema_version": 1, "report": {"reported_at": 42, "source": "operator_report"},
-        "complete": True, "sites": [
+        "schema_version": 1,
+        "report": {"reported_at": 42, "source": "operator_report"},
+        "complete": True,
+        "sites": [
             {"site_id": "site-a", "name": "Fixture A", "configuration_generation": "gen-a"},
             {"site_id": "site-b", "name": "Fixture B", "configuration_generation": None},
         ],
@@ -167,13 +174,18 @@ def inventory_cases(directory: Path, cases: list[str]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--no-build", action="store_true", help="Use prebuilt locked-workspace binaries in an isolated acceptance run")
+    parser.add_argument(
+        "--no-build", action="store_true", help="Use prebuilt locked-workspace binaries in an isolated acceptance run"
+    )
     args = parser.parse_args()
     assert os.getuid() == os.geteuid() != 0, "run as the ordinary development user"
     if not args.no_build:
         subprocess.run(
             ["cargo", "build", "--locked", "--workspace", "--bins"],
-            cwd=ROOT, check=True, stdout=sys.stderr, stderr=sys.stderr,
+            cwd=ROOT,
+            check=True,
+            stdout=sys.stderr,
+            stderr=sys.stderr,
         )
     before = snapshots()
     cases = []
@@ -182,7 +194,8 @@ def main() -> None:
         path = Path(directory) / "control.sock"
         process = subprocess.Popen(
             [str(ROOT / "target/debug/rustiron-control"), "--socket", str(path)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
         )
         try:
             ready_deadline = time.monotonic() + 5
@@ -251,21 +264,32 @@ def main() -> None:
         inode = path.stat().st_ino
         repeat = subprocess.run(
             [str(ROOT / "target/debug/rustiron-control"), "--socket", str(path)],
-            capture_output=True, timeout=3, check=False,
+            capture_output=True,
+            timeout=3,
+            check=False,
         )
         assert repeat.returncode == 7 and path.stat().st_ino == inode
         cases.append("stale_socket_refused_without_unlink_or_replacement")
         inventory_cases(Path(directory), cases)
     after = snapshots()
     assert before == after, "sampled host configuration changed during read-only smoke"
-    print(json.dumps({
-        "task": "S01 local inspection and inventory", "status": "passed", "uid": os.geteuid(),
-        "duration_seconds": round(time.monotonic() - started, 3), "cases": cases,
-        "doctor_json": report, "doctor_human": human.stdout.decode(),
-        "sampled_config_sha256": before,
-        "distinct_uid_scenario": "not_run; ordinary-user environment, no identity changes",
-        "limits": "same-UID development socket; sampled files only, not full host/VM/security acceptance",
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "task": "S01 local inspection and inventory",
+                "status": "passed",
+                "uid": os.geteuid(),
+                "duration_seconds": round(time.monotonic() - started, 3),
+                "cases": cases,
+                "doctor_json": report,
+                "doctor_human": human.stdout.decode(),
+                "sampled_config_sha256": before,
+                "distinct_uid_scenario": "not_run; ordinary-user environment, no identity changes",
+                "limits": "same-UID development socket; sampled files only, not full host/VM/security acceptance",
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

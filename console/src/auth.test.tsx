@@ -295,7 +295,9 @@ describe("Console Better Auth accounts & UI (W629)", () => {
       globalThis.fetch = origFetch;
     }
   });
+});
 
+describe("Console auth helpers (W629)", () => {
   it("reads the setup key out of the otpauth link in groups of four (W729)", () => {
     expect(setupKey("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&issuer=y")).toBe(
       "JBSW Y3DP EHPK 3PXP",
@@ -336,7 +338,9 @@ describe("Console Better Auth accounts & UI (W629)", () => {
     const seen = new Set(generateRecoveryCodes(400).join("").replaceAll("-", ""));
     expect(seen.size).toBe(31);
   });
+});
 
+describe("Console Better Auth backend hardening (W629)", () => {
   it("enforces WAL, synchronous=FULL, and fail-closed user_version checks (W644 M-04)", () => {
     const dir = mkdtempSync(join(tmpdir(), "ri-auth-m04-"));
     const dbPath = join(dir, "auth.sqlite");

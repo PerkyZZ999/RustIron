@@ -21,7 +21,7 @@ Orchestrate **WordPress**, full-stack **Node.js 22** / **Bun 1.4** / static SPA 
 </p>
 
 <p>
-  <a href="#whats-new-in-v03">What's New</a> ·
+  <a href="#whats-new-in-v04">What's New</a> ·
   <a href="#console-admin-panel">Screenshots</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#key-features">Key Features</a> ·
@@ -40,16 +40,17 @@ Orchestrate **WordPress**, full-stack **Node.js 22** / **Bun 1.4** / static SPA 
 
 ---
 
-## What's New in v0.3
+## What's New in v0.4
 
 | Area | What changed |
 | :--- | :--- |
-| **A simpler Console** | Every page opens with one sentence on how things are, with technical details folded away. Tiles, meters, and charts animate gently and stop when you ask for reduced motion. |
-| **Lists for a few entries or hundreds** | Websites, Domains, Apps, Databases, Backups, and Operations list problems first. Search, sorting, and pages appear as a list grows; 50 rows per page by default. |
-| **Choose several at once** | Back up or test a restore of several websites, or restart several apps: the Console writes one signed-plan command per entry for you to review and sign offline. Nothing changes from the browser. |
-| **Plans you can read** | Each plan says what it will do, a risk word set by the kind of change, who is affected, and what happens if it fails. "Check it, then sign on your computer" is always open. |
-| **AI agents over MCP** | `rustiron-mcp` ships with the product and connects over SSH through a fixed `sudoers` rule. New read-only tools (host summary, certificates, backups, diagnoses), unsigned plan drafts, the guides as resources, ready-made prompts, and MCP `2025-06-18`. |
-| **Guides** | Docs & KB in Markdown, shared with [docs.rustiron.app](https://docs.rustiron.app): guides for the Console, for AI agents, and the RustIron agent skill. |
+| **Submit signed plans from the Console** | A "Submit a signed plan" page takes your plan, grant, and signature, shows the server's check before anything changes, and follows the change. `rustiron plan grant` writes the grant you sign. |
+| **An Activity page** | Who signed each change, sign-ins (failed ones too, and where from), user changes, and AI agent sessions and drafts, with the time the server admitted each change. |
+| **More from AI agents** | Agents can read RustIron's service logs, leave a draft plan in your inbox, and build five more plan types. On a production server you can now let an agent submit a plan you signed, one change at a time, within tight limits. |
+| **Several sites at once** | Update WordPress on several websites or renew HTTPS on several domains: one signed-plan command per entry, for you to review and sign. |
+| **Updates that find themselves** | `rustiron-updater.py check` reads the signed release index published with each release. Older hosts are asked to migrate their journal instead of being left stopped. |
+| **Backups** | A backup lock of 7 days or more is allowed (30 stays the default). Receipts fetched by an AI agent now verify. |
+| **A tidier codebase** | Large files split, repeated code shared, and every linter and formatter clean, with no change in behaviour. |
 
 Earlier versions and the full notes for each release are in the [Changelog](CHANGELOG.md).
 
@@ -229,10 +230,10 @@ For AlmaLinux 10 hosts, RustIron ships an interactive setup wizard, a signed rel
 sudo python3 packaging/rustiron-install-wizard.py
 
 # Pack & sign a unified release bundle (off-host signing workstation, namespace rustiron-release-v1)
-python3 scripts/release/bundle_release.py pack   --version 0.3.0   --stage-dir /path/to/staged-release   --out-dir /path/to/dist   --console-dir console   --signing-key ~/.ssh/rustiron_release_ed25519
+python3 scripts/release/bundle_release.py pack   --version 0.4.0   --stage-dir /path/to/staged-release   --out-dir /path/to/dist   --console-dir console   --signing-key ~/.ssh/rustiron_release_ed25519
 
 # Verify and atomically apply a signed bundle on the host (with automatic rollback on failure)
-sudo python3 packaging/rustiron-updater.py apply   --bundle rustiron-0.3.0-almalinux10-x86_64.tar.gz   --release-signers /etc/rustiron/release-allowed-signers   --release-signer-id release_signer
+sudo python3 packaging/rustiron-updater.py apply   --bundle rustiron-0.4.0-almalinux10-x86_64.tar.gz   --release-signers /etc/rustiron/release-allowed-signers   --release-signer-id release_signer
 ```
 
 See [Packaging & Installer Guide](packaging/README.md), [Release Bundler Guide](scripts/release/README.md), [Runbook 16: Product Update](docs/operator/16-PRODUCT-UPDATE.md), and [Runbook 38: Console Production Deployment](docs/operator/38-CONSOLE-PRODUCTION-DEPLOYMENT.md).

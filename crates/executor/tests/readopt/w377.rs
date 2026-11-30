@@ -654,5 +654,5 @@ fn w377_a_refused_readoption_shows_no_stored_status_to_another_peer() {
     let status: Value = serde_json::from_slice(&round_trip(&mut executor, query)).unwrap();
     assert_eq!(status["error"]["code"], "UNAUTHORIZED_PEER");
     assert!(status["data"].is_null());
-    assert!(replay_state(&lab) == before);
+    assert_eq!(replay_state(&lab), before);
 }

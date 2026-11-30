@@ -46,8 +46,9 @@ class UpdateProductTests(unittest.TestCase):
             (self.target / name).chmod(mode)
         self.record = {
             "schema": installer.INSTALL_RECORD_SCHEMA,
-            "payload": {name: {"sha256": self.old[name], "mode": mode}
-                        for name, mode in installer.PAYLOAD_MODES.items()},
+            "payload": {
+                name: {"sha256": self.old[name], "mode": mode} for name, mode in installer.PAYLOAD_MODES.items()
+            },
             "shipped_parent_sha256": self.old[installer.PARENT_TEMPLATE],
         }
         self.record_content = (json.dumps(self.record, indent=1, sort_keys=True) + "\n").encode()
@@ -71,8 +72,9 @@ class UpdateProductTests(unittest.TestCase):
         self.assertEqual(updater.compatibility(self.record, added, self.target), [])
         self.assertEqual(updater.added(self.record, added), [extra])
         (self.target / extra).write_bytes(b"planted\n")
-        self.assertIn("exists but is not in the install record",
-                      updater.compatibility(self.record, added, self.target)[0])
+        self.assertIn(
+            "exists but is not in the install record", updater.compatibility(self.record, added, self.target)[0]
+        )
         # W734 (QA-03): a new folder inside a product tree may be created; one elsewhere may not.
         nested = {**self.new, "usr/lib/rustiron-nowhere/x": digest(b"x")}
         self.assertIn("does not exist", updater.compatibility(self.record, nested, self.target)[0])
@@ -100,16 +102,27 @@ class UpdateProductTests(unittest.TestCase):
         self.assertEqual(updater.compatibility(record, digests, self.target), [])
         created, dropped = updater.added(record, digests), updater.removed(record, digests)
         self.assertEqual((created, dropped), ([added], [gone]))
-        with mock.patch.object(updater, "busy_units", return_value=[]), \
-                mock.patch.object(updater, "active_units", return_value=[]), \
-                mock.patch.object(updater, "stop_units"), mock.patch.object(updater, "start_units"), \
-                mock.patch.object(updater, "finish_host") as finish, \
-                mock.patch.object(updater, "utc_stamp", return_value="20261117T000000Z"), \
-                contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(updater, "busy_units", return_value=[]),
+            mock.patch.object(updater, "active_units", return_value=[]),
+            mock.patch.object(updater, "stop_units"),
+            mock.patch.object(updater, "start_units"),
+            mock.patch.object(updater, "finish_host") as finish,
+            mock.patch.object(updater, "utc_stamp", return_value="20261117T000000Z"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             folder = updater.execute(
-                self.target, [], content, lambda folder: updater.new_record(record, digests, folder, dropped),
-                lambda name: (lambda: iter((b"new timer\n",))), digests, "update", self.owner,
-                created=created, dropped=dropped)
+                self.target,
+                [],
+                content,
+                lambda folder: updater.new_record(record, digests, folder, dropped),
+                lambda name: lambda: iter((b"new timer\n",)),
+                digests,
+                "update",
+                self.owner,
+                created=created,
+                dropped=dropped,
+            )
         finish.assert_called_once_with(self.target, [added])
         self.assertEqual((self.target / added).read_bytes(), b"new timer\n")
         self.assertFalse((self.target / gone).exists())
@@ -121,19 +134,32 @@ class UpdateProductTests(unittest.TestCase):
         manifest = json.loads((folder / updater.UPDATE_MANIFEST).read_text())
         self.assertEqual((manifest["added"], manifest["removed"]), ([added], [gone]))
         # The rollback restores the removed file and removes the added one.
-        record2, content2, old_content, old_digests, names, restored, deleted, folders = updater.plan_rollback(
-            folder, self.target, self.owner)
+        _record2, content2, old_content, old_digests, names, restored, deleted, folders = updater.plan_rollback(
+            folder, self.target, self.owner
+        )
         self.assertEqual((names, restored, deleted, folders), ([], [gone], [added], []))
         kept = folder / updater.FILES
-        with mock.patch.object(updater, "busy_units", return_value=[]), \
-                mock.patch.object(updater, "active_units", return_value=[]), \
-                mock.patch.object(updater, "stop_units"), mock.patch.object(updater, "start_units"), \
-                mock.patch.object(updater, "finish_host"), \
-                mock.patch.object(updater, "utc_stamp", return_value="20261117T000001Z"), \
-                contextlib.redirect_stdout(io.StringIO()):
-            updater.execute(self.target, names, content2, lambda _folder: old_content,
-                            lambda name: updater.chunks_of(kept / name), old_digests, "rollback", self.owner,
-                            created=restored, dropped=deleted)
+        with (
+            mock.patch.object(updater, "busy_units", return_value=[]),
+            mock.patch.object(updater, "active_units", return_value=[]),
+            mock.patch.object(updater, "stop_units"),
+            mock.patch.object(updater, "start_units"),
+            mock.patch.object(updater, "finish_host"),
+            mock.patch.object(updater, "utc_stamp", return_value="20261117T000001Z"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            updater.execute(
+                self.target,
+                names,
+                content2,
+                lambda _folder: old_content,
+                lambda name: updater.chunks_of(kept / name),
+                old_digests,
+                "rollback",
+                self.owner,
+                created=restored,
+                dropped=deleted,
+            )
         self.assertEqual((self.target / gone).read_bytes(), f"old {gone}\n".encode())
         self.assertFalse((self.target / added).exists())
         self.assertEqual((self.target / updater.RECORD).read_bytes(), content)
@@ -154,20 +180,29 @@ class UpdateProductTests(unittest.TestCase):
         digests = {**self.old, dropin: digest(b"[Journal]\nStorage=persistent\n")}
         self.assertEqual(updater.compatibility(record, digests, self.target), [])
         other = "etc/systemd/other.conf.d/x.conf"
-        self.assertIn("does not exist",
-                      updater.compatibility(record, {**digests, other: digest(b"x")}, self.target)[0])
+        self.assertIn("does not exist", updater.compatibility(record, {**digests, other: digest(b"x")}, self.target)[0])
         created = updater.added(record, digests)
         self.assertEqual(created, [dropin])
-        with mock.patch.object(updater, "busy_units", return_value=[]), \
-                mock.patch.object(updater, "active_units", return_value=[]), \
-                mock.patch.object(updater, "stop_units"), mock.patch.object(updater, "start_units"), \
-                mock.patch.object(updater, "finish_host") as finish, \
-                mock.patch.object(updater, "utc_stamp", return_value="20261118T000000Z"), \
-                contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(updater, "busy_units", return_value=[]),
+            mock.patch.object(updater, "active_units", return_value=[]),
+            mock.patch.object(updater, "stop_units"),
+            mock.patch.object(updater, "start_units"),
+            mock.patch.object(updater, "finish_host") as finish,
+            mock.patch.object(updater, "utc_stamp", return_value="20261118T000000Z"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             folder = updater.execute(
-                self.target, [], content, lambda folder: updater.new_record(record, digests, folder),
-                lambda name: (lambda: iter((b"[Journal]\nStorage=persistent\n",))), digests, "update",
-                self.owner, created=created)
+                self.target,
+                [],
+                content,
+                lambda folder: updater.new_record(record, digests, folder),
+                lambda name: lambda: iter((b"[Journal]\nStorage=persistent\n",)),
+                digests,
+                "update",
+                self.owner,
+                created=created,
+            )
         finish.assert_called_once_with(self.target, [folder_name, dropin])
         self.assertEqual(stat.S_IMODE((self.target / folder_name).stat().st_mode), 0o755)
         manifest = json.loads((folder / updater.UPDATE_MANIFEST).read_text())
@@ -176,16 +211,29 @@ class UpdateProductTests(unittest.TestCase):
         self.assertIn(folder_name, after["created_directories"])
         *_, names, restored, deleted, folders = updater.plan_rollback(folder, self.target, self.owner)
         self.assertEqual((deleted, folders), ([dropin], [folder_name]))
-        record2, content2, old_content, old_digests, *_ = updater.plan_rollback(folder, self.target, self.owner)
-        with mock.patch.object(updater, "busy_units", return_value=[]), \
-                mock.patch.object(updater, "active_units", return_value=[]), \
-                mock.patch.object(updater, "stop_units"), mock.patch.object(updater, "start_units"), \
-                mock.patch.object(updater, "finish_host"), \
-                mock.patch.object(updater, "utc_stamp", return_value="20261118T000001Z"), \
-                contextlib.redirect_stdout(io.StringIO()):
-            updater.execute(self.target, names, content2, lambda _folder: old_content,
-                            lambda name: updater.chunks_of(folder / updater.FILES / name), old_digests,
-                            "rollback", self.owner, created=restored, dropped=deleted, remove_empty=folders)
+        _record2, content2, old_content, old_digests, *_ = updater.plan_rollback(folder, self.target, self.owner)
+        with (
+            mock.patch.object(updater, "busy_units", return_value=[]),
+            mock.patch.object(updater, "active_units", return_value=[]),
+            mock.patch.object(updater, "stop_units"),
+            mock.patch.object(updater, "start_units"),
+            mock.patch.object(updater, "finish_host"),
+            mock.patch.object(updater, "utc_stamp", return_value="20261118T000001Z"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            updater.execute(
+                self.target,
+                names,
+                content2,
+                lambda _folder: old_content,
+                lambda name: updater.chunks_of(folder / updater.FILES / name),
+                old_digests,
+                "rollback",
+                self.owner,
+                created=restored,
+                dropped=deleted,
+                remove_empty=folders,
+            )
         self.assertFalse((self.target / folder_name).exists())
         self.assertEqual((self.target / updater.RECORD).read_bytes(), content)
 
@@ -206,37 +254,62 @@ class UpdateProductTests(unittest.TestCase):
         digests = {**self.old, **{name: digest(name.encode()) for name in files}}
         self.assertEqual(updater.compatibility(record, digests, self.target), [])
         outside = "etc/somewhere-new/x.conf"
-        self.assertIn("does not exist",
-                      updater.compatibility(record, {**digests, outside: digest(b"x")}, self.target)[0])
+        self.assertIn(
+            "does not exist", updater.compatibility(record, {**digests, outside: digest(b"x")}, self.target)[0]
+        )
         created = updater.added(record, digests)
         self.assertEqual(sorted(created), files)
-        with mock.patch.object(updater, "busy_units", return_value=[]), \
-                mock.patch.object(updater, "active_units", return_value=[]), \
-                mock.patch.object(updater, "stop_units"), mock.patch.object(updater, "start_units"), \
-                mock.patch.object(updater, "finish_host"), \
-                mock.patch.object(updater, "utc_stamp", return_value="20261127T000000Z"), \
-                contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(updater, "busy_units", return_value=[]),
+            mock.patch.object(updater, "active_units", return_value=[]),
+            mock.patch.object(updater, "stop_units"),
+            mock.patch.object(updater, "start_units"),
+            mock.patch.object(updater, "finish_host"),
+            mock.patch.object(updater, "utc_stamp", return_value="20261127T000000Z"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             folder = updater.execute(
-                self.target, [], content, lambda folder: updater.new_record(record, digests, folder),
-                lambda name: (lambda: iter((name.encode(),))), digests, "update",
-                self.owner, created=created)
+                self.target,
+                [],
+                content,
+                lambda folder: updater.new_record(record, digests, folder),
+                lambda name: lambda: iter((name.encode(),)),
+                digests,
+                "update",
+                self.owner,
+                created=created,
+            )
         self.assertEqual(stat.S_IMODE((self.target / folder_name).stat().st_mode), 0o755)
         for name in files:
             self.assertEqual((self.target / name).read_bytes(), name.encode())
         manifest = json.loads((folder / updater.UPDATE_MANIFEST).read_text())
         self.assertEqual(manifest["created_folders"], [folder_name])
-        record2, content2, old_content, old_digests, names, restored, deleted, folders = \
-            updater.plan_rollback(folder, self.target, self.owner)
+        _record2, content2, old_content, old_digests, names, restored, deleted, folders = updater.plan_rollback(
+            folder, self.target, self.owner
+        )
         self.assertEqual((sorted(deleted), folders), (files, [folder_name]))
-        with mock.patch.object(updater, "busy_units", return_value=[]), \
-                mock.patch.object(updater, "active_units", return_value=[]), \
-                mock.patch.object(updater, "stop_units"), mock.patch.object(updater, "start_units"), \
-                mock.patch.object(updater, "finish_host"), \
-                mock.patch.object(updater, "utc_stamp", return_value="20261127T000001Z"), \
-                contextlib.redirect_stdout(io.StringIO()):
-            updater.execute(self.target, names, content2, lambda _folder: old_content,
-                            lambda name: updater.chunks_of(folder / updater.FILES / name), old_digests,
-                            "rollback", self.owner, created=restored, dropped=deleted, remove_empty=folders)
+        with (
+            mock.patch.object(updater, "busy_units", return_value=[]),
+            mock.patch.object(updater, "active_units", return_value=[]),
+            mock.patch.object(updater, "stop_units"),
+            mock.patch.object(updater, "start_units"),
+            mock.patch.object(updater, "finish_host"),
+            mock.patch.object(updater, "utc_stamp", return_value="20261127T000001Z"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            updater.execute(
+                self.target,
+                names,
+                content2,
+                lambda _folder: old_content,
+                lambda name: updater.chunks_of(folder / updater.FILES / name),
+                old_digests,
+                "rollback",
+                self.owner,
+                created=restored,
+                dropped=deleted,
+                remove_empty=folders,
+            )
         self.assertFalse((self.target / folder_name).exists())
         self.assertEqual((self.target / updater.RECORD).read_bytes(), content)
 
@@ -246,15 +319,25 @@ class UpdateProductTests(unittest.TestCase):
         for name in ("etc/rustiron-caddy/generations", "etc/rustiron-caddy"):
             (self.target / name).rmdir()
         record, content = updater.load_record(self.target, self.owner)
-        with mock.patch.object(updater, "busy_units", return_value=[]), \
-                mock.patch.object(updater, "active_units", return_value=[]), \
-                mock.patch.object(updater, "stop_units"), mock.patch.object(updater, "start_units"), \
-                mock.patch.object(updater, "finish_host") as finish, \
-                mock.patch.object(updater, "utc_stamp", return_value="20261127T000002Z"), \
-                contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(updater, "busy_units", return_value=[]),
+            mock.patch.object(updater, "active_units", return_value=[]),
+            mock.patch.object(updater, "stop_units"),
+            mock.patch.object(updater, "start_units"),
+            mock.patch.object(updater, "finish_host") as finish,
+            mock.patch.object(updater, "utc_stamp", return_value="20261127T000002Z"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             folder = updater.execute(
-                self.target, [], content, lambda folder: updater.new_record(record, self.old, folder),
-                lambda name: (lambda: iter(())), self.old, "update", self.owner)
+                self.target,
+                [],
+                content,
+                lambda folder: updater.new_record(record, self.old, folder),
+                lambda name: lambda: iter(()),
+                self.old,
+                "update",
+                self.owner,
+            )
         made = ["etc/rustiron-caddy", "etc/rustiron-caddy/generations"]
         finish.assert_called_once_with(self.target, made)
         for name in made:
@@ -263,7 +346,7 @@ class UpdateProductTests(unittest.TestCase):
         after, _ = updater.load_record(self.target, self.owner)
         self.assertEqual(after["state_directories"], made)
         self.assertNotIn("etc/rustiron-caddy", after.get("created_directories", []))
-        *_, names, restored, deleted, folders = updater.plan_rollback(folder, self.target, self.owner)
+        *_, _names, _restored, _deleted, folders = updater.plan_rollback(folder, self.target, self.owner)
         with contextlib.redirect_stdout(io.StringIO()):
             updater.remove_folders(self.target, folders)
         self.assertFalse((self.target / "etc/rustiron-caddy").exists())
@@ -284,13 +367,16 @@ class UpdateProductTests(unittest.TestCase):
     def test_a_changed_journald_dropin_restarts_journald(self):
         runner = mock.Mock()
         updater.finish_host(self.target, [preflight.JOURNALD_DROPIN], runner)
-        self.assertEqual(runner.call_args_list[-2:],
-                         [mock.call("/usr/bin/systemctl", "restart", "systemd-journald.service"),
-                          mock.call("/usr/bin/journalctl", "--flush")])
+        self.assertEqual(
+            runner.call_args_list[-2:],
+            [
+                mock.call("/usr/bin/systemctl", "restart", "systemd-journald.service"),
+                mock.call("/usr/bin/journalctl", "--flush"),
+            ],
+        )
         runner.reset_mock()
         updater.finish_host(self.target, ["usr/bin/rustiron"], runner)
-        self.assertNotIn(mock.call("/usr/bin/systemctl", "restart", "systemd-journald.service"),
-                         runner.call_args_list)
+        self.assertNotIn(mock.call("/usr/bin/systemctl", "restart", "systemd-journald.service"), runner.call_args_list)
 
     def test_a_changed_sysusers_file_creates_its_identities(self):
         runner = mock.Mock()
@@ -302,8 +388,10 @@ class UpdateProductTests(unittest.TestCase):
         for members, expected in ((["rustiron-coordinator"], True), ([], False)):
             runner = mock.Mock()
             group = mock.Mock(gr_mem=members)
-            with mock.patch.object(updater.grp, "getgrnam", return_value=group), \
-                    mock.patch.object(installer, "prepare_acme_state"):
+            with (
+                mock.patch.object(updater.grp, "getgrnam", return_value=group),
+                mock.patch.object(installer, "prepare_acme_state"),
+            ):
                 updater.finish_host(Path("/"), [installer.SYSUSERS], runner)
             call = mock.call("/usr/bin/gpasswd", "-d", "rustiron-coordinator", "rustiron-requesters")
             self.assertEqual(call in runner.call_args_list, expected)
@@ -342,21 +430,31 @@ class UpdateProductTests(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o7777, 0o755)
 
     def test_new_record_adds_the_identities_of_the_new_sysusers_file(self):
-        record = {**self.record, "users": ["rustiron-coordinator"],
-                  "groups": ["rustiron-coordinator", "rustiron-requesters"]}
+        record = {
+            **self.record,
+            "users": ["rustiron-coordinator"],
+            "groups": ["rustiron-coordinator", "rustiron-requesters"],
+        }
         written = json.loads(updater.new_record(record, {}, "var/lib/rustiron/updates/x"))
         self.assertEqual(written["users"], ["rustiron-coordinator", "rustiron-acme", "rustiron-caddy"])
-        self.assertEqual(written["groups"], ["rustiron-coordinator", "rustiron-requesters", "rustiron-agents", "rustiron-acme", "rustiron-caddy"])
+        self.assertEqual(
+            written["groups"],
+            ["rustiron-coordinator", "rustiron-requesters", "rustiron-agents", "rustiron-acme", "rustiron-caddy"],
+        )
 
     def test_new_record_changes_only_digests_and_adds_the_history(self):
         content = updater.new_record(self.record, self.new, "var/lib/rustiron/updates/X")
         written = json.loads(content)
-        self.assertEqual(written["payload"]["usr/libexec/rustiron/rustiron-executor"]["sha256"],
-                         self.new["usr/libexec/rustiron/rustiron-executor"])
+        self.assertEqual(
+            written["payload"]["usr/libexec/rustiron/rustiron-executor"]["sha256"],
+            self.new["usr/libexec/rustiron/rustiron-executor"],
+        )
         self.assertEqual(written["updates"], ["var/lib/rustiron/updates/X"])
         self.assertEqual(self.record.get("updates"), None)
-        self.assertEqual({k: v for k, v in written.items() if k not in ("payload", "updates")},
-                         {k: v for k, v in self.record.items() if k != "payload"})
+        self.assertEqual(
+            {k: v for k, v in written.items() if k not in ("payload", "updates")},
+            {k: v for k, v in self.record.items() if k != "payload"},
+        )
 
     def test_busy_and_active_units_are_parsed(self):
         lister = mock.Mock(return_value="rustiron-probe-rp_1-fetch-2.service loaded active running x\n")
@@ -398,7 +496,9 @@ class UpdateProductTests(unittest.TestCase):
         module = f"{installer.MODULE_DIR}/rustiron_php.pp"
         updater.finish_host(self.target, ["usr/bin/rustiron", module], runner)
         self.assertEqual(runner.call_args_list[0], mock.call("/usr/sbin/semodule", "-i", f"/{module}"))
-        self.assertEqual(runner.call_args_list[1], mock.call("/usr/sbin/restorecon", "-v", "/usr/bin/rustiron", f"/{module}"))
+        self.assertEqual(
+            runner.call_args_list[1], mock.call("/usr/sbin/restorecon", "-v", "/usr/bin/rustiron", f"/{module}")
+        )
         runner.reset_mock()
         updater.finish_host(self.target, ["usr/bin/rustiron"], runner)
         self.assertNotIn("/usr/sbin/semodule", [call.args[0] for call in runner.call_args_list])
@@ -407,16 +507,25 @@ class UpdateProductTests(unittest.TestCase):
         sources = {name: new_bytes for name in names}
         digests = {**self.old, **{name: digest(new_bytes) for name in names}}
         record, content = updater.load_record(self.target, self.owner)
-        with mock.patch.object(updater, "busy_units", return_value=[]), \
-                mock.patch.object(updater, "active_units", return_value=["rustiron-executor.service"]), \
-                mock.patch.object(updater, "stop_units") as stop, \
-                mock.patch.object(updater, "start_units") as start, \
-                mock.patch.object(updater, "finish_host") as finish, \
-                mock.patch.object(updater, "utc_stamp", return_value="20261115T000000Z"), \
-                contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(updater, "busy_units", return_value=[]),
+            mock.patch.object(updater, "active_units", return_value=["rustiron-executor.service"]),
+            mock.patch.object(updater, "stop_units") as stop,
+            mock.patch.object(updater, "start_units") as start,
+            mock.patch.object(updater, "finish_host") as finish,
+            mock.patch.object(updater, "utc_stamp", return_value="20261115T000000Z"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             folder = updater.execute(
-                self.target, names, content, lambda folder: updater.new_record(record, digests, folder),
-                lambda name: (lambda: iter((sources[name],))), digests, "update", self.owner)
+                self.target,
+                names,
+                content,
+                lambda folder: updater.new_record(record, digests, folder),
+                lambda name: lambda: iter((sources[name],)),
+                digests,
+                "update",
+                self.owner,
+            )
         stop.assert_called_once_with(["rustiron-executor.service"])
         start.assert_called_once_with(["rustiron-executor.service"])
         finish.assert_called_once()
@@ -435,7 +544,8 @@ class UpdateProductTests(unittest.TestCase):
         self.assertEqual(updater.drift(self.target, record, self.owner), [])
 
         _record, _content, old_content, old_digests, names, restored, dropped, _folders = updater.plan_rollback(
-            folder, self.target, self.owner)
+            folder, self.target, self.owner
+        )
         self.assertEqual((names, restored, dropped), ([name], [], []))
         self.assertEqual(old_content, self.record_content)
         self.assertEqual(old_digests[name], self.old[name])
@@ -453,9 +563,13 @@ class UpdateProductTests(unittest.TestCase):
             updater.plan_rollback(self.target / "elsewhere", self.target, self.owner)
 
     def test_a_busy_operation_stops_before_any_change(self):
-        with mock.patch.object(updater, "busy_units", return_value=["rustiron-capture-x.service"]), \
-                self.assertRaisesRegex(updater.Refused, "operation unit active"):
-            updater.execute(self.target, ["usr/bin/rustiron"], self.record_content, None, None, self.new, "update", self.owner)
+        with (
+            mock.patch.object(updater, "busy_units", return_value=["rustiron-capture-x.service"]),
+            self.assertRaisesRegex(updater.Refused, "operation unit active"),
+        ):
+            updater.execute(
+                self.target, ["usr/bin/rustiron"], self.record_content, None, None, self.new, "update", self.owner
+            )
         self.assertFalse((self.target / updater.UPDATES).exists())
 
     def test_plan_update_refuses_unsigned_staging_without_explicit_opt_in(self):
@@ -484,15 +598,24 @@ class UpdateProductTests(unittest.TestCase):
             "signer_id": "release-owner",
             "sha256sums_sha256": "b" * 64,
         }
-        with mock.patch.object(updater, "busy_units", return_value=[]), \
-                mock.patch.object(updater, "active_units", return_value=[]), \
-                mock.patch.object(updater, "stop_units"), mock.patch.object(updater, "start_units"), \
-                mock.patch.object(updater, "finish_host"), \
-                mock.patch.object(updater, "utc_stamp", return_value="20261124T000000Z"), \
-                contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(updater, "busy_units", return_value=[]),
+            mock.patch.object(updater, "active_units", return_value=[]),
+            mock.patch.object(updater, "stop_units"),
+            mock.patch.object(updater, "start_units"),
+            mock.patch.object(updater, "finish_host"),
+            mock.patch.object(updater, "utc_stamp", return_value="20261124T000000Z"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             folder = updater.execute(
-                self.target, [name], content, lambda f: updater.new_record(record, digests, f),
-                lambda _n: (lambda: iter((new_bytes,))), digests, "update", self.owner,
+                self.target,
+                [name],
+                content,
+                lambda f: updater.new_record(record, digests, f),
+                lambda _n: lambda: iter((new_bytes,)),
+                digests,
+                "update",
+                self.owner,
                 release_signature=sig_meta,
             )
         manifest = json.loads((folder / updater.UPDATE_MANIFEST).read_text())

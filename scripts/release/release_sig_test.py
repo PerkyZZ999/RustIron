@@ -24,8 +24,9 @@ class TestFailure(Exception):
 
 
 def invoke(arguments):
-    return subprocess.run(list(map(str, arguments)), capture_output=True, text=True,
-                          timeout=COMMAND_TIMEOUT_SECONDS)
+    return subprocess.run(
+        list(map(str, arguments)), capture_output=True, text=True, timeout=COMMAND_TIMEOUT_SECONDS, check=False
+    )
 
 
 def checked(label, arguments):
@@ -65,8 +66,7 @@ def source_payloads(source):
 def staged_payloads(directory):
     descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        return {name.decode("utf-8"): checksum
-                for name, checksum in release_manifest.manifest_entries(descriptor)}
+        return {name.decode("utf-8"): checksum for name, checksum in release_manifest.manifest_entries(descriptor)}
     finally:
         os.close(descriptor)
 
@@ -101,8 +101,10 @@ def generate_keys(directory):
     directory.mkdir(mode=0o700)
     key, other = directory / "key", directory / "other"
     for path in (key, other):
-        checked("synthetic key generation", ["ssh-keygen", "-q", "-t", "ed25519", "-N", "",
-                                              "-C", "synthetic-release-test", "-f", path])
+        checked(
+            "synthetic key generation",
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "synthetic-release-test", "-f", path],
+        )
     allowed = directory / "allowed"
     fields = key.with_suffix(".pub").read_text().split()
     allowed.write_text(IDENTITY + " " + " ".join(fields[:2]) + "\n")
@@ -163,8 +165,10 @@ def exercise(source):
 
         directory = work / "plan"
         shutil.copytree(template, directory)
-        checked("plan-namespace signing", ["ssh-keygen", "-q", "-Y", "sign", "-n", "rustiron-plan-v1",
-                                             "-f", key, directory / "SHA256SUMS"])
+        checked(
+            "plan-namespace signing",
+            ["ssh-keygen", "-q", "-Y", "sign", "-n", "rustiron-plan-v1", "-f", key, directory / "SHA256SUMS"],
+        )
         outcomes.append(expect("plan namespace signature", 1, directory, allowed))
     return all(outcomes)
 

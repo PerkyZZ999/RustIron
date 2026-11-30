@@ -17,7 +17,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import os
 from pathlib import Path
@@ -40,30 +40,32 @@ MAX_OSV_BATCH = 500
 MAX_SUMMARY_CHARS = 240
 
 # Host RPM packages monitored against AlmaLinux 10 security errata.
-WATCHED_ALMA_RPMS = frozenset({
-    "almalinux-release",
-    "caddy",
-    "dovecot",
-    "firewalld",
-    "glibc",
-    "kernel",
-    "mariadb",
-    "mariadb-server",
-    "nodejs",
-    "openssh",
-    "openssh-clients",
-    "openssh-server",
-    "openssl",
-    "openssl-libs",
-    "postfix",
-    "postgresql18",
-    "postgresql18-libs",
-    "postgresql18-server",
-    "restic",
-    "selinux-policy",
-    "selinux-policy-targeted",
-    "systemd",
-})
+WATCHED_ALMA_RPMS = frozenset(
+    {
+        "almalinux-release",
+        "caddy",
+        "dovecot",
+        "firewalld",
+        "glibc",
+        "kernel",
+        "mariadb",
+        "mariadb-server",
+        "nodejs",
+        "openssh",
+        "openssh-clients",
+        "openssh-server",
+        "openssl",
+        "openssl-libs",
+        "postfix",
+        "postgresql18",
+        "postgresql18-libs",
+        "postgresql18-server",
+        "restic",
+        "selinux-policy",
+        "selinux-policy-targeted",
+        "systemd",
+    }
+)
 
 CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 VERSION_PARTS = re.compile(r"[0-9]+(\.[0-9]+)*")
@@ -308,10 +310,7 @@ def query_osv(
     findings: list[dict] = []
     for start in range(0, len(packages), MAX_OSV_BATCH):
         batch = packages[start : start + MAX_OSV_BATCH]
-        queries = [
-            {"package": {"name": name, "ecosystem": ecosystem}, "version": version}
-            for name, version in batch
-        ]
+        queries = [{"package": {"name": name, "ecosystem": ecosystem}, "version": version} for name, version in batch]
         answer = fetcher(OSV_QUERYBATCH_URL, {"queries": queries}, timeout)
         if not isinstance(answer, dict) or not isinstance(answer.get("results"), list):
             raise WatchError(f"malformed OSV response for {source_tag}")
@@ -325,17 +324,19 @@ def query_osv(
                 if not isinstance(vuln, dict) or not isinstance(vuln.get("id"), str):
                     continue
                 sev, sla = osv_severity(vuln)
-                findings.append({
-                    "source": source_tag,
-                    "component": sanitize_text(name, 128),
-                    "installed_version": sanitize_text(version, 64),
-                    "advisory_id": sanitize_text(vuln["id"], 64),
-                    "severity": sev,
-                    "sla_hours": sla,
-                    "fixed_version": osv_fixed_version(vuln, ecosystem, name),
-                    "summary": sanitize_text(vuln.get("summary") or vuln.get("details") or ""),
-                    "next_action": "Review advisory, prepare tested patch, run all 27 gates, and request owner signature.",
-                })
+                findings.append(
+                    {
+                        "source": source_tag,
+                        "component": sanitize_text(name, 128),
+                        "installed_version": sanitize_text(version, 64),
+                        "advisory_id": sanitize_text(vuln["id"], 64),
+                        "severity": sev,
+                        "sla_hours": sla,
+                        "fixed_version": osv_fixed_version(vuln, ecosystem, name),
+                        "summary": sanitize_text(vuln.get("summary") or vuln.get("details") or ""),
+                        "next_action": "Review advisory, prepare tested patch, run all 27 gates, and request owner signature.",
+                    }
+                )
     return findings
 
 
@@ -461,17 +462,19 @@ def query_almalinux_errata(
             matched.add((name, fixed))
         for name, fixed in sorted(matched):
             installed = (installed_rpms or {}).get(name, "watched_stack_rpm")
-            findings.append({
-                "source": "almalinux_errata",
-                "component": name,
-                "installed_version": sanitize_text(installed, 64),
-                "advisory_id": sanitize_text(err_id, 64),
-                "severity": sev,
-                "sla_hours": sla,
-                "fixed_version": sanitize_text(fixed, 64) or None,
-                "summary": sanitize_text(erratum.get("title") or erratum.get("description") or ""),
-                "next_action": "Verify fixed RPM on AlmaLinux 10, rehearse update on disposable VM, and schedule owner-approved maintenance.",
-            })
+            findings.append(
+                {
+                    "source": "almalinux_errata",
+                    "component": name,
+                    "installed_version": sanitize_text(installed, 64),
+                    "advisory_id": sanitize_text(err_id, 64),
+                    "severity": sev,
+                    "sla_hours": sla,
+                    "fixed_version": sanitize_text(fixed, 64) or None,
+                    "summary": sanitize_text(erratum.get("title") or erratum.get("description") or ""),
+                    "next_action": "Verify fixed RPM on AlmaLinux 10, rehearse update on disposable VM, and schedule owner-approved maintenance.",
+                }
+            )
     return findings
 
 
@@ -496,17 +499,19 @@ def check_support_matrix(
         raise WatchError("invalid support-matrix timing fields")
 
     if now_unix > reviewed_unix + review_days * 86400:
-        findings.append({
-            "source": "support_matrix",
-            "component": "support_matrix",
-            "installed_version": sanitize_text(matrix.get("reviewed") or "", 32),
-            "advisory_id": "MATRIX-REVIEW-OVERDUE",
-            "severity": "moderate",
-            "sla_hours": 168,
-            "fixed_version": None,
-            "summary": f"Support matrix review is past its {review_days}-day review window.",
-            "next_action": "Review upstream versions and EOL dates in crates/control/support-matrix.json.",
-        })
+        findings.append(
+            {
+                "source": "support_matrix",
+                "component": "support_matrix",
+                "installed_version": sanitize_text(matrix.get("reviewed") or "", 32),
+                "advisory_id": "MATRIX-REVIEW-OVERDUE",
+                "severity": "moderate",
+                "sla_hours": 168,
+                "fixed_version": None,
+                "summary": f"Support matrix review is past its {review_days}-day review window.",
+                "next_action": "Review upstream versions and EOL dates in crates/control/support-matrix.json.",
+            }
+        )
 
     machine = (observation or {}).get("machine") if isinstance(observation, dict) else None
     stack = machine.get("stack") if isinstance(machine, dict) else None
@@ -526,29 +531,33 @@ def check_support_matrix(
         eol_unix = comp.get("end_of_life_unix")
         if isinstance(eol_unix, int):
             if now_unix >= eol_unix:
-                findings.append({
-                    "source": "support_matrix",
-                    "component": name,
-                    "installed_version": series,
-                    "advisory_id": f"EOL-EXPIRED-{name.upper()}",
-                    "severity": "critical",
-                    "sla_hours": 48,
-                    "fixed_version": None,
-                    "summary": f"{name} series {series} reached end of life ({comp.get('end_of_life')}).",
-                    "next_action": "Plan a supported-series upgrade and rehearse on a disposable VM.",
-                })
+                findings.append(
+                    {
+                        "source": "support_matrix",
+                        "component": name,
+                        "installed_version": series,
+                        "advisory_id": f"EOL-EXPIRED-{name.upper()}",
+                        "severity": "critical",
+                        "sla_hours": 48,
+                        "fixed_version": None,
+                        "summary": f"{name} series {series} reached end of life ({comp.get('end_of_life')}).",
+                        "next_action": "Plan a supported-series upgrade and rehearse on a disposable VM.",
+                    }
+                )
             elif now_unix + warn_days * 86400 >= eol_unix:
-                findings.append({
-                    "source": "support_matrix",
-                    "component": name,
-                    "installed_version": series,
-                    "advisory_id": f"EOL-SOON-{name.upper()}",
-                    "severity": "moderate",
-                    "sla_hours": 168,
-                    "fixed_version": None,
-                    "summary": f"{name} series {series} is within {warn_days} days of EOL ({comp.get('end_of_life')}).",
-                    "next_action": "Prepare next supported-series decision and lab upgrade rehearsal.",
-                })
+                findings.append(
+                    {
+                        "source": "support_matrix",
+                        "component": name,
+                        "installed_version": series,
+                        "advisory_id": f"EOL-SOON-{name.upper()}",
+                        "severity": "moderate",
+                        "sla_hours": 168,
+                        "fixed_version": None,
+                        "summary": f"{name} series {series} is within {warn_days} days of EOL ({comp.get('end_of_life')}).",
+                        "next_action": "Prepare next supported-series decision and lab upgrade rehearsal.",
+                    }
+                )
 
         if observation is None:
             continue
@@ -571,29 +580,33 @@ def check_support_matrix(
             continue
 
         if not in_series(actual, series):
-            findings.append({
-                "source": "support_matrix",
-                "component": name,
-                "installed_version": sanitize_text(actual, 64),
-                "advisory_id": f"UNSUPPORTED-SERIES-{name.upper()}",
-                "severity": "high",
-                "sla_hours": 48,
-                "fixed_version": minimum,
-                "summary": f"Observed {name} {actual} is outside supported series {series}.",
-                "next_action": "Rehearse upgrade to supported series on disposable VM before owner approval.",
-            })
+            findings.append(
+                {
+                    "source": "support_matrix",
+                    "component": name,
+                    "installed_version": sanitize_text(actual, 64),
+                    "advisory_id": f"UNSUPPORTED-SERIES-{name.upper()}",
+                    "severity": "high",
+                    "sla_hours": 48,
+                    "fixed_version": minimum,
+                    "summary": f"Observed {name} {actual} is outside supported series {series}.",
+                    "next_action": "Rehearse upgrade to supported series on disposable VM before owner approval.",
+                }
+            )
         elif version_less(actual, minimum) is True:
-            findings.append({
-                "source": "support_matrix",
-                "component": name,
-                "installed_version": sanitize_text(actual, 64),
-                "advisory_id": f"BELOW-MINIMUM-{name.upper()}",
-                "severity": "high",
-                "sla_hours": 48,
-                "fixed_version": minimum,
-                "summary": f"Observed {name} {actual} is older than reviewed minimum {minimum}.",
-                "next_action": "Apply reviewed stack update procedure and re-observe host.",
-            })
+            findings.append(
+                {
+                    "source": "support_matrix",
+                    "component": name,
+                    "installed_version": sanitize_text(actual, 64),
+                    "advisory_id": f"BELOW-MINIMUM-{name.upper()}",
+                    "severity": "high",
+                    "sla_hours": 48,
+                    "fixed_version": minimum,
+                    "summary": f"Observed {name} {actual} is older than reviewed minimum {minimum}.",
+                    "next_action": "Apply reviewed stack update procedure and re-observe host.",
+                }
+            )
 
     return findings
 
@@ -656,8 +669,8 @@ def run_watch(
     timeout: int = 20,
     fetcher=None,
 ) -> tuple[dict, int]:
-    now = int(datetime.now(timezone.utc).timestamp()) if now_unix is None else now_unix
-    checked_at = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = int(datetime.now(UTC).timestamp()) if now_unix is None else now_unix
+    checked_at = datetime.fromtimestamp(now, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     crates = parse_cargo_lock(repo_root / "Cargo.lock")
     npm_pkgs = parse_bun_lock(repo_root / "console/bun.lock")

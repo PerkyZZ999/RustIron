@@ -17,6 +17,7 @@ Security invariants:
   - Enforces exact Rust contract ceilings (50,000 files, 512 MiB unpacked, 256-byte paths).
   - Emits exact, shell-quoted `scp` staging and `rustiron plan create app-deploy` commands.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -198,9 +199,7 @@ def valid_manifest_path(rel: str) -> bool:
     if not rel or len(rel) > MAX_MANIFEST_PATH_BYTES or rel.startswith("/") or rel.endswith("/"):
         return False
     parts = rel.split("/")
-    return all(
-        part not in ("", ".", "..") and bool(MANIFEST_SEGMENT_RE.fullmatch(part)) for part in parts
-    )
+    return all(part not in ("", ".", "..") and bool(MANIFEST_SEGMENT_RE.fullmatch(part)) for part in parts)
 
 
 def valid_health_path(path: str) -> bool:
@@ -528,16 +527,12 @@ def pack_release(
         "deploy_plan_argv": deploy_argv,
         "deploy_plan_command": " ".join(shlex.quote(part) for part in deploy_argv),
     }
-    (out_dir / "release-meta.json").write_text(
-        json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    (out_dir / "release-meta.json").write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return meta
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_presets = sub.add_parser("presets", help="List built-in full-stack framework presets")

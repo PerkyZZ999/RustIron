@@ -41,12 +41,14 @@ class AdvisoryWatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             bundle = Path(tmp) / "bundle.json"
             bundle.write_text(
-                json.dumps({
-                    "schema": "rustiron-advisory-bundle/1",
-                    "osv_crates": {},
-                    "osv_npm": {},
-                    "almalinux_errata": {"data": []},
-                }),
+                json.dumps(
+                    {
+                        "schema": "rustiron-advisory-bundle/1",
+                        "osv_crates": {},
+                        "osv_npm": {},
+                        "almalinux_errata": {"data": []},
+                    }
+                ),
                 encoding="utf-8",
             )
             report, code = WATCH.run_watch(
@@ -70,52 +72,62 @@ class AdvisoryWatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             bundle = Path(tmp) / "bundle.json"
             bundle.write_text(
-                json.dumps({
-                    "schema": "rustiron-advisory-bundle/1",
-                    "osv_crates": {
-                        f"serde@{serde_ver}": [{
-                            "id": "RUSTSEC-2026-9999",
-                            "summary": "Critical parser bug\x1b[31m injected",
-                            "database_specific": {"severity": "CRITICAL"},
-                            "affected": [{
-                                "package": {"ecosystem": "crates.io", "name": "serde"},
-                                "ranges": [{"events": [{"fixed": "9.9.9"}]}],
-                            }],
-                        }]
-                    },
-                    "osv_npm": {
-                        f"react@{react_ver}": [{
-                            "id": "GHSA-xxxx-yyyy-zzzz",
-                            "summary": "Moderate hydration issue",
-                            "database_specific": {"severity": "MODERATE"},
-                            "affected": [{
-                                "package": {"ecosystem": "npm", "name": "react"},
-                                "ranges": [{"events": [{"fixed": "19.9.9"}]}],
-                            }],
-                        }]
-                    },
-                    "almalinux_errata": {
-                        "data": [
-                            {
-                                "id": "ALSA-2026:9001",
-                                "type": "security",
-                                "severity": "Important",
-                                "title": "mariadb-server security update",
-                                "packages": [
-                                    {"name": "mariadb-server", "version": "10.11.99", "release": "1.el10"},
-                                    {"name": "firefox", "version": "140.0", "release": "1.el10"},
-                                ],
-                            },
-                            {
-                                "id": "ALBA-2026:9002",
-                                "type": "bugfix",
-                                "severity": "Moderate",
-                                "title": "non-security bugfix ignored",
-                                "packages": [{"name": "systemd", "version": "257", "release": "9.el10"}],
-                            },
-                        ]
-                    },
-                }),
+                json.dumps(
+                    {
+                        "schema": "rustiron-advisory-bundle/1",
+                        "osv_crates": {
+                            f"serde@{serde_ver}": [
+                                {
+                                    "id": "RUSTSEC-2026-9999",
+                                    "summary": "Critical parser bug\x1b[31m injected",
+                                    "database_specific": {"severity": "CRITICAL"},
+                                    "affected": [
+                                        {
+                                            "package": {"ecosystem": "crates.io", "name": "serde"},
+                                            "ranges": [{"events": [{"fixed": "9.9.9"}]}],
+                                        }
+                                    ],
+                                }
+                            ]
+                        },
+                        "osv_npm": {
+                            f"react@{react_ver}": [
+                                {
+                                    "id": "GHSA-xxxx-yyyy-zzzz",
+                                    "summary": "Moderate hydration issue",
+                                    "database_specific": {"severity": "MODERATE"},
+                                    "affected": [
+                                        {
+                                            "package": {"ecosystem": "npm", "name": "react"},
+                                            "ranges": [{"events": [{"fixed": "19.9.9"}]}],
+                                        }
+                                    ],
+                                }
+                            ]
+                        },
+                        "almalinux_errata": {
+                            "data": [
+                                {
+                                    "id": "ALSA-2026:9001",
+                                    "type": "security",
+                                    "severity": "Important",
+                                    "title": "mariadb-server security update",
+                                    "packages": [
+                                        {"name": "mariadb-server", "version": "10.11.99", "release": "1.el10"},
+                                        {"name": "firefox", "version": "140.0", "release": "1.el10"},
+                                    ],
+                                },
+                                {
+                                    "id": "ALBA-2026:9002",
+                                    "type": "bugfix",
+                                    "severity": "Moderate",
+                                    "title": "non-security bugfix ignored",
+                                    "packages": [{"name": "systemd", "version": "257", "release": "9.el10"}],
+                                },
+                            ]
+                        },
+                    }
+                ),
                 encoding="utf-8",
             )
             report, code = WATCH.run_watch(
@@ -161,9 +173,7 @@ class AdvisoryWatchTests(unittest.TestCase):
                         "type": "security",
                         "severity": "Important",
                         "title": "postfix epoch fix",
-                        "packages": [
-                            {"name": "postfix", "epoch": "2", "version": "3.8.5", "release": "1.el10"}
-                        ],
+                        "packages": [{"name": "postfix", "epoch": "2", "version": "3.8.5", "release": "1.el10"}],
                     },
                 ]
             }
@@ -182,30 +192,34 @@ class AdvisoryWatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             bundle = Path(tmp) / "bundle.json"
             bundle.write_text(
-                json.dumps({
-                    "schema": "rustiron-advisory-bundle/1",
-                    "osv_crates": {},
-                    "osv_npm": {},
-                    "almalinux_errata": {"data": []},
-                }),
+                json.dumps(
+                    {
+                        "schema": "rustiron-advisory-bundle/1",
+                        "osv_crates": {},
+                        "osv_npm": {},
+                        "almalinux_errata": {"data": []},
+                    }
+                ),
                 encoding="utf-8",
             )
             obs = Path(tmp) / "obs.json"
             obs.write_text(
-                json.dumps({
-                    "schema": "rustiron-lab-observation/1",
-                    "host": {"host_id": "lab", "host_epoch": "e1", "packages": []},
-                    "machine": {
-                        "schema": "rustiron-host-status/1",
-                        "os": {"version": "10.3"},
-                        "stack": {
-                            "openlitespeed": "1.8.0",
-                            "mariadb": "10.11.10",
-                            "php": ["8.4.27"],
-                            "powerdns": None,
+                json.dumps(
+                    {
+                        "schema": "rustiron-lab-observation/1",
+                        "host": {"host_id": "lab", "host_epoch": "e1", "packages": []},
+                        "machine": {
+                            "schema": "rustiron-host-status/1",
+                            "os": {"version": "10.3"},
+                            "stack": {
+                                "openlitespeed": "1.8.0",
+                                "mariadb": "10.11.10",
+                                "php": ["8.4.27"],
+                                "powerdns": None,
+                            },
                         },
-                    },
-                }),
+                    }
+                ),
                 encoding="utf-8",
             )
             # 2028-03-01: past MariaDB EOL (2028-02-16) and past matrix review window.
@@ -230,31 +244,35 @@ class AdvisoryWatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             bundle = Path(tmp) / "bundle.json"
             bundle.write_text(
-                json.dumps({
-                    "schema": "rustiron-advisory-bundle/1",
-                    "osv_crates": {},
-                    "osv_npm": {},
-                    "almalinux_errata": {"data": []},
-                }),
+                json.dumps(
+                    {
+                        "schema": "rustiron-advisory-bundle/1",
+                        "osv_crates": {},
+                        "osv_npm": {},
+                        "almalinux_errata": {"data": []},
+                    }
+                ),
                 encoding="utf-8",
             )
             obs = Path(tmp) / "obs.json"
             obs.write_text(
-                json.dumps({
-                    "schema": "rustiron-lab-observation/1",
-                    "host": {"host_id": "lab", "host_epoch": "e1", "packages": []},
-                    "machine": {
-                        "schema": "rustiron-host-status/1",
-                        "os": {"version": "10.3"},
-                        "stack": {
-                            "openlitespeed": "1.9.4",
-                            "mariadb": "10.11.18",
-                            "php": ["8.4.28"],
-                            "caddy": "2.9.1",
-                            "postgresql": "18.6",
+                json.dumps(
+                    {
+                        "schema": "rustiron-lab-observation/1",
+                        "host": {"host_id": "lab", "host_epoch": "e1", "packages": []},
+                        "machine": {
+                            "schema": "rustiron-host-status/1",
+                            "os": {"version": "10.3"},
+                            "stack": {
+                                "openlitespeed": "1.9.4",
+                                "mariadb": "10.11.18",
+                                "php": ["8.4.28"],
+                                "caddy": "2.9.1",
+                                "postgresql": "18.6",
+                            },
                         },
-                    },
-                }),
+                    }
+                ),
                 encoding="utf-8",
             )
             report, code = WATCH.run_watch(
@@ -270,21 +288,23 @@ class AdvisoryWatchTests(unittest.TestCase):
 
             # Updating to 2.10.0 and 18.7 clears both findings.
             obs.write_text(
-                json.dumps({
-                    "schema": "rustiron-lab-observation/1",
-                    "host": {"host_id": "lab", "host_epoch": "e1", "packages": []},
-                    "machine": {
-                        "schema": "rustiron-host-status/1",
-                        "os": {"version": "10.3"},
-                        "stack": {
-                            "openlitespeed": "1.9.4",
-                            "mariadb": "10.11.18",
-                            "php": ["8.4.28"],
-                            "caddy": "2.10.0",
-                            "postgresql": "18.7",
+                json.dumps(
+                    {
+                        "schema": "rustiron-lab-observation/1",
+                        "host": {"host_id": "lab", "host_epoch": "e1", "packages": []},
+                        "machine": {
+                            "schema": "rustiron-host-status/1",
+                            "os": {"version": "10.3"},
+                            "stack": {
+                                "openlitespeed": "1.9.4",
+                                "mariadb": "10.11.18",
+                                "php": ["8.4.28"],
+                                "caddy": "2.10.0",
+                                "postgresql": "18.7",
+                            },
                         },
-                    },
-                }),
+                    }
+                ),
                 encoding="utf-8",
             )
             clean_report, clean_code = WATCH.run_watch(

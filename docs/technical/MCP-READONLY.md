@@ -24,8 +24,8 @@ Roadmap: [P17](../planning/ROADMAP.md#p17--expose-read-only-workstation-local-mc
 | `rustiron_doctor` | `ReadCommand::Doctor` | `{}` |
 | `rustiron_site_list` | `ReadCommand::SiteList` | `{ "limit"?: 1..=100, "cursor"?: string \| null }` |
 | `rustiron_site_inspect` | `ReadCommand::SiteInspect` | `{ "site_id": Id }` |
-| `rustiron_operation_status` | `ReadCommand::OperationStatus` | `{ "operation_id": Id }` |
-| `rustiron_evidence_export` | `ReadCommand::EvidenceExport` | `{ "operation_id": Id }` |
+| `rustiron_operation_status` | `ReadCommand::OperationStatus`; a `DEPENDENCY_UNAVAILABLE` reply carries a retry `hint` (the executor answers after a running operation ends, W904) | `{ "operation_id": Id }` |
+| `rustiron_evidence_export` | `ReadCommand::EvidenceExport`, plus `receipt_json_hex`: the exact receipt JSON, hex-encoded, so the escaping of strings cannot break its signature (W904) | `{ "operation_id": Id }` |
 | `rustiron_host_summary` | `ReadCommand::HostSummary` (D-104), host facts, site states, counts | `{}` |
 | `rustiron_certificate_status` | `ReadCommand::HostSummary`, certificates only | `{}` |
 | `rustiron_backup_status` | `ReadCommand::HostSummary`, newest capture and probe per site | `{ "site_id"?: Id }` |

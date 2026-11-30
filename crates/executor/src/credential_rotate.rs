@@ -354,6 +354,39 @@ fn log_outcome(outcome: RotateOutcome, stage: &'static str) {
     );
 }
 
+/// Checks that `db.cnf` logs in, draws a password unlike `old_password`, and
+/// sets it on the MariaDB user. `Err(outcome)` is the logged outcome to
+/// return: `NeedsAttention` when the change failed and the old file no longer
+/// logs in.
+fn alter_to_new_password(
+    cnf_path: &Path,
+    account: &str,
+    old_password: &str,
+) -> Result<Result<String, RotateOutcome>, ExecutorError> {
+    if verify_db_cnf(cnf_path, account).is_err() {
+        log_outcome(RotateOutcome::Failed, "precheck_db_login");
+        return Ok(Err(RotateOutcome::Failed));
+    }
+    let mut new_password = provision::random_secret()?;
+    if new_password == old_password {
+        new_password = provision::random_secret()?;
+    }
+    if new_password == old_password {
+        log_outcome(RotateOutcome::Failed, "entropy_collision");
+        return Ok(Err(RotateOutcome::Failed));
+    }
+    if alter_mariadb_password(account, &new_password).is_err() {
+        let outcome = if verify_db_cnf(cnf_path, account).is_ok() {
+            RotateOutcome::Failed
+        } else {
+            RotateOutcome::NeedsAttention
+        };
+        log_outcome(outcome, "alter_user");
+        return Ok(Err(outcome));
+    }
+    Ok(Ok(new_password))
+}
+
 /// Executes one signed `site_credential_rotate` (`mariadb_user_password`)
 /// operation inside the root admin helper, including 1-attempt bounded
 /// compensation on post-`ALTER USER` failure.
@@ -383,29 +416,10 @@ pub(crate) fn rotate_mariadb_password(
         return Ok(RotateOutcome::Failed);
     };
     let cnf_path = private.join("db.cnf");
-    if verify_db_cnf(&cnf_path, &layout.account).is_err() {
-        log_outcome(RotateOutcome::Failed, "precheck_db_login");
-        return Ok(RotateOutcome::Failed);
-    }
-
-    let mut new_password = provision::random_secret()?;
-    if new_password == old_password {
-        new_password = provision::random_secret()?;
-    }
-    if new_password == old_password {
-        log_outcome(RotateOutcome::Failed, "entropy_collision");
-        return Ok(RotateOutcome::Failed);
-    }
-
-    if alter_mariadb_password(&layout.account, &new_password).is_err() {
-        let outcome = if verify_db_cnf(&cnf_path, &layout.account).is_ok() {
-            RotateOutcome::Failed
-        } else {
-            RotateOutcome::NeedsAttention
-        };
-        log_outcome(outcome, "alter_user");
-        return Ok(outcome);
-    }
+    let new_password = match alter_to_new_password(&cnf_path, &layout.account, &old_password)? {
+        Ok(password) => password,
+        Err(outcome) => return Ok(outcome),
+    };
 
     // MariaDB user password is now `new_password`. Any failure below triggers
     // the single bounded compensation attempt back to `old_password`.
@@ -527,29 +541,10 @@ pub(crate) fn rotate_app_mariadb_password(
         return Ok(RotateOutcome::Failed);
     }
     let cnf_path = private.join("db.cnf");
-    if verify_db_cnf(&cnf_path, &layout.account).is_err() {
-        log_outcome(RotateOutcome::Failed, "precheck_db_login");
-        return Ok(RotateOutcome::Failed);
-    }
-
-    let mut new_password = provision::random_secret()?;
-    if new_password == old_password {
-        new_password = provision::random_secret()?;
-    }
-    if new_password == old_password {
-        log_outcome(RotateOutcome::Failed, "entropy_collision");
-        return Ok(RotateOutcome::Failed);
-    }
-
-    if alter_mariadb_password(&layout.account, &new_password).is_err() {
-        let outcome = if verify_db_cnf(&cnf_path, &layout.account).is_ok() {
-            RotateOutcome::Failed
-        } else {
-            RotateOutcome::NeedsAttention
-        };
-        log_outcome(outcome, "alter_user");
-        return Ok(outcome);
-    }
+    let new_password = match alter_to_new_password(&cnf_path, &layout.account, &old_password)? {
+        Ok(password) => password,
+        Err(outcome) => return Ok(outcome),
+    };
 
     let has_worker = facts.worker_entrypoint.is_some();
     let apply_stage: Result<(), &'static str> = (|| {

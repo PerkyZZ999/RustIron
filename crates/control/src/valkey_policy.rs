@@ -19,6 +19,31 @@ const MIN_EVIDENCE_REPEATS: u64 = 5;
 const MIN_MEMORY_MIB: u64 = 16;
 const MAX_SITE_MEMORY_MIB: u64 = 512;
 
+/// W870 (item 112): the behaviours a site's plan must have verified: the field, the
+/// failure code, and what the site must do.
+const REQUIRED_BEHAVIOURS: [(&str, &str, &str); 4] = [
+    (
+        "outage_graceful_bypass",
+        "OUTAGE_BEHAVIOR_UNVERIFIED",
+        "must gracefully bypass Valkey on outage without fatal errors.",
+    ),
+    (
+        "staleness_invalidation_verified",
+        "STALENESS_BEHAVIOR_UNVERIFIED",
+        "must verify object-cache invalidation and data-staleness bounds.",
+    ),
+    (
+        "clean_disable_verified",
+        "CLEAN_DISABLE_UNVERIFIED",
+        "must verify clean disable without residual drop-in failure.",
+    ),
+    (
+        "private_auth_cart_checkout_safe",
+        "PRIVATE_CACHE_SAFETY_FAILED",
+        "must verify private, auth, cart, and checkout routes remain uncached/isolated.",
+    ),
+];
+
 /// Evaluates an optional per-site Valkey deployment plan against P21 rules.
 pub(crate) fn verify(doc: &Value) -> Value {
     if doc["schema"].as_str() != Some(INPUT_SCHEMA) {
@@ -148,25 +173,10 @@ pub(crate) fn verify(doc: &Value) -> Value {
 
         // 4. Operational safety checks: outage fallback, staleness, clean disable, private/auth/cart/checkout safety
         let beh = &site["behavior"];
-        if beh["outage_graceful_bypass"].as_bool() != Some(true) {
-            failures.push(format!(
-                "OUTAGE_BEHAVIOR_UNVERIFIED: site `{esc}` must gracefully bypass Valkey on outage without fatal errors."
-            ));
-        }
-        if beh["staleness_invalidation_verified"].as_bool() != Some(true) {
-            failures.push(format!(
-                "STALENESS_BEHAVIOR_UNVERIFIED: site `{esc}` must verify object-cache invalidation and data-staleness bounds."
-            ));
-        }
-        if beh["clean_disable_verified"].as_bool() != Some(true) {
-            failures.push(format!(
-                "CLEAN_DISABLE_UNVERIFIED: site `{esc}` must verify clean disable without residual drop-in failure."
-            ));
-        }
-        if beh["private_auth_cart_checkout_safe"].as_bool() != Some(true) {
-            failures.push(format!(
-                "PRIVATE_CACHE_SAFETY_FAILED: site `{esc}` must verify private, auth, cart, and checkout routes remain uncached/isolated."
-            ));
+        for (field, code, requirement) in REQUIRED_BEHAVIOURS {
+            if beh[field].as_bool() != Some(true) {
+                failures.push(format!("{code}: site `{esc}` {requirement}"));
+            }
         }
 
         site_reports.push(json!({

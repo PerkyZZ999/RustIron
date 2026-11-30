@@ -2,7 +2,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  lazyRouteComponent,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -10,88 +9,86 @@ import { Link } from "@/components/console/link";
 import { SearchX } from "lucide-react";
 
 import { type AppTab, APP_TABS } from "./app-tabs";
+import { lazyPage } from "./lazy-page";
 import { Shell } from "./shell";
 import { EmptyState, Page, PageSkeleton } from "./ui";
 
 // W707 (follow-up 32): each page module loads with its first route, so the
 // first load holds only the shell and the page it opens.
 const loadAccountsPages = () => import("./accounts-pages");
-const LoginPage = lazyRouteComponent(loadAccountsPages, "LoginPage");
-const UsersPage = lazyRouteComponent(loadAccountsPages, "UsersPage");
+const LoginPage = lazyPage(loadAccountsPages, "LoginPage");
+const UsersPage = lazyPage(loadAccountsPages, "UsersPage");
 
 const loadDatabasesAndSiteOps = () => import("./databases-and-site-ops");
-const DatabasesPage = lazyRouteComponent(loadDatabasesAndSiteOps, "DatabasesPage");
+const DatabasesPage = lazyPage(loadDatabasesAndSiteOps, "DatabasesPage");
 
 const loadHostingWizards = () => import("./hosting-wizards");
-const AddDomainPage = lazyRouteComponent(loadHostingWizards, "AddDomainPage");
-const CreateWebsitePage = lazyRouteComponent(loadHostingWizards, "CreateWebsitePage");
+const AddDomainPage = lazyPage(loadHostingWizards, "AddDomainPage");
+const CreateWebsitePage = lazyPage(loadHostingWizards, "CreateWebsitePage");
 
 const loadKbPages = () => import("./kb-pages");
-const KnowledgeBaseArticlePage = lazyRouteComponent(loadKbPages, "KnowledgeBaseArticlePage");
-const KnowledgeBaseHomePage = lazyRouteComponent(loadKbPages, "KnowledgeBaseHomePage");
+const KnowledgeBaseArticlePage = lazyPage(loadKbPages, "KnowledgeBaseArticlePage");
+const KnowledgeBaseHomePage = lazyPage(loadKbPages, "KnowledgeBaseHomePage");
 
 const loadMailPages = () => import("./mail-pages");
-const EmailManagementPage = lazyRouteComponent(loadMailPages, "EmailManagementPage");
+const EmailManagementPage = lazyPage(loadMailPages, "EmailManagementPage");
 
 const loadOpsViews = () => import("./ops-views");
-const HostAlertsPage = lazyRouteComponent(loadOpsViews, "HostAlertsPage");
-const HostFirewallPage = lazyRouteComponent(loadOpsViews, "HostFirewallPage");
-const SiteMaintenancePage = lazyRouteComponent(loadOpsViews, "SiteMaintenancePage");
+const HostAlertsPage = lazyPage(loadOpsViews, "HostAlertsPage");
+const HostFirewallPage = lazyPage(loadOpsViews, "HostFirewallPage");
+const SiteMaintenancePage = lazyPage(loadOpsViews, "SiteMaintenancePage");
 
 const loadHostPages = () => import("./host-pages");
-const HostMetrics = lazyRouteComponent(loadHostPages, "HostMetrics");
-const HostServices = lazyRouteComponent(loadHostPages, "HostServices");
-const Overview = lazyRouteComponent(loadHostPages, "Overview");
+const HostMetrics = lazyPage(loadHostPages, "HostMetrics");
+const HostServices = lazyPage(loadHostPages, "HostServices");
+const Overview = lazyPage(loadHostPages, "Overview");
 
 const loadSitePages = () => import("./site-pages");
-const SiteConfiguration = lazyRouteComponent(loadSitePages, "SiteConfiguration");
-const SiteOperations = lazyRouteComponent(loadSitePages, "SiteOperations");
-const SiteOverview = lazyRouteComponent(loadSitePages, "SiteOverview");
-const SiteRecovery = lazyRouteComponent(loadSitePages, "SiteRecovery");
-const SitesPage = lazyRouteComponent(loadSitePages, "SitesPage");
+const SiteConfiguration = lazyPage(loadSitePages, "SiteConfiguration");
+const SiteOperations = lazyPage(loadSitePages, "SiteOperations");
+const SiteOverview = lazyPage(loadSitePages, "SiteOverview");
+const SiteRecovery = lazyPage(loadSitePages, "SiteRecovery");
+const SitesPage = lazyPage(loadSitePages, "SitesPage");
 
 const loadOperationPages = () => import("./operation-pages");
-const OperationDetail = lazyRouteComponent(loadOperationPages, "OperationDetail");
-const OperationsPage = lazyRouteComponent(loadOperationPages, "OperationsPage");
-const PlanDetail = lazyRouteComponent(loadOperationPages, "PlanDetail");
+const OperationDetail = lazyPage(loadOperationPages, "OperationDetail");
+const OperationsPage = lazyPage(loadOperationPages, "OperationsPage");
+const PlanDetail = lazyPage(loadOperationPages, "PlanDetail");
 
 const loadRecoveryPages = () => import("./recovery-pages");
-const ArtifactPage = lazyRouteComponent(loadRecoveryPages, "ArtifactPage");
-const ReceiptPage = lazyRouteComponent(loadRecoveryPages, "ReceiptPage");
-const RecoveryPage = lazyRouteComponent(loadRecoveryPages, "RecoveryPage");
+const ArtifactPage = lazyPage(loadRecoveryPages, "ArtifactPage");
+const ReceiptPage = lazyPage(loadRecoveryPages, "ReceiptPage");
+const RecoveryPage = lazyPage(loadRecoveryPages, "RecoveryPage");
 
 const loadSettingsPages = () => import("./settings-pages");
-const SettingsPage = lazyRouteComponent(loadSettingsPages, "SettingsPage");
-const StatesPage = lazyRouteComponent(loadSettingsPages, "StatesPage");
+const SettingsPage = lazyPage(loadSettingsPages, "SettingsPage");
+const StatesPage = lazyPage(loadSettingsPages, "StatesPage");
 
 const loadPlanWorkflow = () => import("./plan-workflow");
-const PlanNew = lazyRouteComponent(loadPlanWorkflow, "PlanNew");
-const PlanReview = lazyRouteComponent(loadPlanWorkflow, "PlanReview");
-const PlanSubmit = lazyRouteComponent(() => import("./plan-submit"), "PlanSubmit");
-const AgentDraftPage = lazyRouteComponent(() => import("./agent-drafts"), "AgentDraftPage");
-const ActivityPage = lazyRouteComponent(() => import("./activity-page"), "ActivityPage");
+const PlanNew = lazyPage(loadPlanWorkflow, "PlanNew");
+const PlanReview = lazyPage(loadPlanWorkflow, "PlanReview");
+const PlanSubmit = lazyPage(() => import("./plan-submit"), "PlanSubmit");
+const AgentDraftPage = lazyPage(() => import("./agent-drafts"), "AgentDraftPage");
+const ActivityPage = lazyPage(() => import("./activity-page"), "ActivityPage");
 
 const loadPlatformPages = () => import("./platform-pages");
-const AppDetailPage = lazyRouteComponent(loadPlatformPages, "AppDetailPage");
-const AppsPage = lazyRouteComponent(loadPlatformPages, "AppsPage");
-const DomainsPage = lazyRouteComponent(loadPlatformPages, "DomainsPage");
-const HostDiagnosesPage = lazyRouteComponent(loadPlatformPages, "HostDiagnosesPage");
-const HostUpdatesPage = lazyRouteComponent(loadPlatformPages, "HostUpdatesPage");
-const MigrationPage = lazyRouteComponent(loadPlatformPages, "MigrationPage");
+const AppDetailPage = lazyPage(loadPlatformPages, "AppDetailPage");
+const AppsPage = lazyPage(loadPlatformPages, "AppsPage");
+const DomainsPage = lazyPage(loadPlatformPages, "DomainsPage");
+const HostDiagnosesPage = lazyPage(loadPlatformPages, "HostDiagnosesPage");
+const HostUpdatesPage = lazyPage(loadPlatformPages, "HostUpdatesPage");
+const MigrationPage = lazyPage(loadPlatformPages, "MigrationPage");
 
 const loadPlatformSubviews = () => import("./platform-subviews");
-const DomainDetailPage = lazyRouteComponent(loadPlatformSubviews, "DomainDetailPage");
-const DomainDnsPage = lazyRouteComponent(loadPlatformSubviews, "DomainDnsPage");
-const EmDashMigrationDetailPage = lazyRouteComponent(
-  loadPlatformSubviews,
-  "EmDashMigrationDetailPage",
-);
-const RecoverySchedulesPage = lazyRouteComponent(loadPlatformSubviews, "RecoverySchedulesPage");
-const RecoveryStorePage = lazyRouteComponent(loadPlatformSubviews, "RecoveryStorePage");
+const DomainDetailPage = lazyPage(loadPlatformSubviews, "DomainDetailPage");
+const DomainDnsPage = lazyPage(loadPlatformSubviews, "DomainDnsPage");
+const EmDashMigrationDetailPage = lazyPage(loadPlatformSubviews, "EmDashMigrationDetailPage");
+const RecoverySchedulesPage = lazyPage(loadPlatformSubviews, "RecoverySchedulesPage");
+const RecoveryStorePage = lazyPage(loadPlatformSubviews, "RecoveryStorePage");
 
 const loadServerOpsPages = () => import("./server-ops-pages");
-const HostCronPage = lazyRouteComponent(loadServerOpsPages, "HostCronPage");
-const HostLogsPage = lazyRouteComponent(loadServerOpsPages, "HostLogsPage");
+const HostCronPage = lazyPage(loadServerOpsPages, "HostCronPage");
+const HostLogsPage = lazyPage(loadServerOpsPages, "HostLogsPage");
 
 const rootRoute = createRootRoute({
   component: () => (

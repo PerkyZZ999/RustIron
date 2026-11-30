@@ -20,6 +20,7 @@ Follows D-096:
   zero unrewritten source links, and live 301 redirects against a target EmDash
   lab site.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,7 +28,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import sqlite3
 import stat
 import sys
@@ -244,10 +244,7 @@ def plan_migration(
         doc["body"] = rewrite_text(doc["body"])
         doc["excerpt"] = rewrite_text(doc["excerpt"])
 
-    redirects = [
-        {"from": src_p, "to": dst_p, "status": 301}
-        for src_p, dst_p in sorted(permalink_map.items())
-    ]
+    redirects = [{"from": src_p, "to": dst_p, "status": 301} for src_p, dst_p in sorted(permalink_map.items())]
     attachments.sort(key=lambda a: a["rel_path"])
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -351,7 +348,9 @@ def verify_migration(
         code, hdrs, _body = http_get(base_url, redir["from"], host_header)
         loc = hdrs.get("location", "")
         if code != redir["status"] or not (loc == redir["to"] or loc.endswith(redir["to"])):
-            failures.append(f"redirect {redir['from']} expected {redir['status']} -> {redir['to']}, got {code} -> {loc}")
+            failures.append(
+                f"redirect {redir['from']} expected {redir['status']} -> {redir['to']}, got {code} -> {loc}"
+            )
         else:
             checked["redirects"] += 1
 
@@ -374,9 +373,7 @@ def verify_migration(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_plan = sub.add_parser("plan")

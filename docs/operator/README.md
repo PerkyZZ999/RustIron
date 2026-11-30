@@ -31,3 +31,4 @@ Operational procedures for enrolling, updating, backing up, diagnosing, and reco
 - [34 Developer Platform](34-DEVELOPER-PLATFORM.md)
 - [35 Site Credential Rotation](35-SITE-CREDENTIAL-ROTATION.md)
 - [38 Console Production Deployment](38-CONSOLE-PRODUCTION-DEPLOYMENT.md)
+- [39 Console Design Review](39-CONSOLE-DESIGN-REVIEW.md)

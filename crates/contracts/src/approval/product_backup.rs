@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{CanonicalObject, Id, Text, Timestamp};
 
 use super::{
-    ApprovalError, CaptureRecipe, ProbeProfile, Sha256Digest, SiteId, SnapshotId, header::Enrolled,
+    ApprovalError, CaptureRecipe, ProbeProfile, Sha256Digest, SiteId, SnapshotId,
     types::valid_window,
 };
 
@@ -255,17 +255,5 @@ pub fn check_product_backup_binding(
     {
         return Err(ApprovalError::BindingMismatch);
     }
-    check_signed_header!(
-        plan,
-        grant,
-        Enrolled {
-            host_id: context.host_id,
-            host_epoch: context.host_epoch,
-            profile_digest: context.profile_digest,
-            requester: context.requester,
-            issuer: context.issuer,
-            signer_policy_epoch: context.signer_policy_epoch,
-            now: context.now
-        }
-    )
+    check_signed_header!(plan, grant, context)
 }

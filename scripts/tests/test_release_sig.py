@@ -23,7 +23,8 @@ class ReleaseSignatureTests(unittest.TestCase):
         self.key = self.root / "key"
         subprocess.run(
             ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(self.key)],
-            check=True, capture_output=True,
+            check=True,
+            capture_output=True,
         )
         self.allowed = self.root / "allowed"
         self.allowed.write_text("release-test " + self.key.with_suffix(".pub").read_text())
@@ -33,7 +34,10 @@ class ReleaseSignatureTests(unittest.TestCase):
     def run_tool(self, command, *arguments, check=True):
         return subprocess.run(
             [str(SCRIPT), command, str(self.release), *map(str, arguments)],
-            check=check, capture_output=True, text=True, timeout=10,
+            check=check,
+            capture_output=True,
+            text=True,
+            timeout=10,
         )
 
     def verify(self):
@@ -43,9 +47,19 @@ class ReleaseSignatureTests(unittest.TestCase):
         (self.release / "SHA256SUMS").write_text(content)
         (self.release / "SHA256SUMS.sig").unlink()
         subprocess.run(
-            ["ssh-keygen", "-q", "-Y", "sign", "-n", "rustiron-release-v1",
-             "-f", str(self.key), str(self.release / "SHA256SUMS")],
-            check=True, capture_output=True,
+            [
+                "ssh-keygen",
+                "-q",
+                "-Y",
+                "sign",
+                "-n",
+                "rustiron-release-v1",
+                "-f",
+                str(self.key),
+                str(self.release / "SHA256SUMS"),
+            ],
+            check=True,
+            capture_output=True,
         )
 
     def assert_rejected(self):

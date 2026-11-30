@@ -30,6 +30,7 @@ the namespace rustiron-receipt-v1. A verified signature shows that the host
 receipt key signed these bytes. It is still self-attested: root on that
 host could sign anything with that key.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -43,9 +44,13 @@ import sys
 import tempfile
 
 FIELDS = (
-    "artifacts_complete", "repository_integrity_checked", "decryption_tested",
-    "application_consistency_assessed", "restored_in_isolation",
-    "health_checks_passed", "independent_copy_confirmed",
+    "artifacts_complete",
+    "repository_integrity_checked",
+    "decryption_tested",
+    "application_consistency_assessed",
+    "restored_in_isolation",
+    "health_checks_passed",
+    "independent_copy_confirmed",
 )
 STATUSES = {"pass", "fail", "unknown", "not_run"}
 AGGREGATES = {"healthy", "backup_healthy", "overall", "verdict", "ok"}
@@ -78,9 +83,7 @@ def problems(document: dict) -> list[str]:
                 found.append(f"{name}: needs an allowed status and a scope")
                 continue
             observed = entry.get("observed_at", None)
-            if "observed_at" in entry and not (
-                type(observed) is int and observed >= 0
-            ):
+            if "observed_at" in entry and not (type(observed) is int and observed >= 0):
                 found.append(f"{name}: observed_at must be a non-negative integer")
             refs = entry.get("evidence_refs")
             if "evidence_refs" in entry and not (
@@ -89,9 +92,7 @@ def problems(document: dict) -> list[str]:
                 found.append(f"{name}: evidence_refs must be an array of non-empty strings")
             limits = entry.get("limitations")
             if "limitations" in entry and not (
-                isinstance(limits, list)
-                and limits
-                and all(isinstance(item, str) and item for item in limits)
+                isinstance(limits, list) and limits and all(isinstance(item, str) and item for item in limits)
             ):
                 found.append(f"{name}: limitations must be non-empty strings")
     for key in AGGREGATES & set(body):
@@ -101,11 +102,17 @@ def problems(document: dict) -> list[str]:
     if not body.get("limitations"):
         found.append("limitations must be stated")
     if "unclaimed_snapshot" in body and not unclaimed_ok(body):
-        found.append("unclaimed_snapshot needs a failed capture without a snapshot, a 64 lowercase hex id, claimed false and a scope")
+        found.append(
+            "unclaimed_snapshot needs a failed capture without a snapshot, a 64 lowercase hex id, claimed false and a scope"
+        )
     if isinstance(body.get("retention"), dict) and not retention_ok(body):
-        found.append("retention evidence needs a succeeded capture, passed before and after checks, and one COMPLIANCE version per object that names the snapshot once and covers the days")
+        found.append(
+            "retention evidence needs a succeeded capture, passed before and after checks, and one COMPLIANCE version per object that names the snapshot once and covers the days"
+        )
     if "refusal" in body and not refusal_ok(body):
-        found.append("refusal needs a failed capture without a snapshot and a code of 1 to 64 characters A-Z, 0-9 and _")
+        found.append(
+            "refusal needs a failed capture without a snapshot and a code of 1 to 64 characters A-Z, 0-9 and _"
+        )
     found.extend(label_problems(document))
     return found
 
@@ -133,8 +140,11 @@ def label_problems(document: dict) -> list[str]:
     if signature.get("namespace") != NAMESPACE:
         found.append(f"signature namespace must be {NAMESPACE}")
     armored = signature.get("armored")
-    if not (isinstance(armored, str) and armored.startswith("-----BEGIN SSH SIGNATURE-----\n")
-            and armored.endswith("-----END SSH SIGNATURE-----\n")):
+    if not (
+        isinstance(armored, str)
+        and armored.startswith("-----BEGIN SSH SIGNATURE-----\n")
+        and armored.endswith("-----END SSH SIGNATURE-----\n")
+    ):
         found.append("signature armored must be one armored SSH signature")
     return found
 
@@ -173,8 +183,12 @@ def signature_problems(document: dict, public_key: str) -> list[str]:
         try:
             result = subprocess.run(
                 [keygen, "-Y", "verify", "-f", allowed, "-I", "receipt", "-n", NAMESPACE, "-s", signed],
-                input=canonical(document["body"]), capture_output=True, timeout=30,
-                env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+                input=canonical(document["body"]),
+                capture_output=True,
+                timeout=30,
+                env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                check=False,
+            )
         except (OSError, subprocess.SubprocessError):
             return [*found, "ssh-keygen (OpenSSH) is needed to verify a signature"]
     if result.returncode != 0:
@@ -207,27 +221,46 @@ def retention_ok(body: dict) -> bool:
         return False
     days, checks, objects = retention.get("days"), retention.get("checks"), retention.get("objects")
     snapshot, started = body.get("snapshot_id"), operation.get("started_at")
-    if not (operation.get("state") == "succeeded" and hex64(snapshot) and whole(started)
-            and whole(days) and 1 <= days <= 3650 and isinstance(checks, dict)
-            and set(checks) == {"before", "after"} and isinstance(objects, list)
-            and 1 <= len(objects) <= 1024 and retention.get("scope")):
+    if not (
+        operation.get("state") == "succeeded"
+        and hex64(snapshot)
+        and whole(started)
+        and whole(days)
+        and 1 <= days <= 3650
+        and isinstance(checks, dict)
+        and set(checks) == {"before", "after"}
+        and isinstance(objects, list)
+        and 1 <= len(objects) <= 1024
+        and retention.get("scope")
+    ):
         return False
     for check in checks.values():
-        if not (isinstance(check, dict) and check.get("result") == "passed"
-                and check.get("versioning") == "Enabled" and check.get("default_mode") == "COMPLIANCE"
-                and whole(check.get("default_days")) and check["default_days"] >= days):
+        if not (
+            isinstance(check, dict)
+            and check.get("result") == "passed"
+            and check.get("versioning") == "Enabled"
+            and check.get("default_mode") == "COMPLIANCE"
+            and whole(check.get("default_days"))
+            and check["default_days"] >= days
+        ):
             return False
     seen, snapshots = set(), 0
     for item in objects:
         if not isinstance(item, dict) or set(item) != {"kind", "object_id", "version_id", "mode", "retain_until"}:
             return False
         version = item["version_id"]
-        if not (item["kind"] in {"snapshot", "index", "pack"} and hex64(item["object_id"])
-                and isinstance(version, str) and 1 <= len(version) <= 128 and version != "null"
-                and set(version) <= VERSION_CHARS and item["mode"] == "COMPLIANCE"
-                and whole(item["retain_until"])
-                and item["retain_until"] >= started + days * 86400 - SKEW_SECS
-                and (item["kind"], item["object_id"]) not in seen):
+        if not (
+            item["kind"] in {"snapshot", "index", "pack"}
+            and hex64(item["object_id"])
+            and isinstance(version, str)
+            and 1 <= len(version) <= 128
+            and version != "null"
+            and set(version) <= VERSION_CHARS
+            and item["mode"] == "COMPLIANCE"
+            and whole(item["retain_until"])
+            and item["retain_until"] >= started + days * 86400 - SKEW_SECS
+            and (item["kind"], item["object_id"]) not in seen
+        ):
             return False
         seen.add((item["kind"], item["object_id"]))
         if item["kind"] == "snapshot":
@@ -293,8 +326,10 @@ def main() -> int:
         print(f"FAIL: {item}")
     if not found:
         statuses = {name: document["body"]["fields"][name]["status"] for name in FIELDS}
-        print(f"PASS: consistent {attestation(document)} receipt; {note}; "
-              + ", ".join(f"{k}={v}" for k, v in statuses.items()))
+        print(
+            f"PASS: consistent {attestation(document)} receipt; {note}; "
+            + ", ".join(f"{k}={v}" for k, v in statuses.items())
+        )
     return 1 if found else 0
 
 

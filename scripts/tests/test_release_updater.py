@@ -2,7 +2,6 @@
 
 import contextlib
 import gzip
-import hashlib
 import importlib.util
 import io
 import json
@@ -124,12 +123,19 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
         bundle = Path(r1["bundle_path"])
         bundler.sign_file(bundle, self.release_key)
 
-        code, stdout, stderr = self.run_cli(bundler, [
-            "verify", str(bundle),
-            "--release-signers", str(self.allowed_signers),
-            "--release-signer-id", "rustiron-release",
-            "--expected-sha256", r1["bundle_sha256"],
-        ])
+        code, stdout, stderr = self.run_cli(
+            bundler,
+            [
+                "verify",
+                str(bundle),
+                "--release-signers",
+                str(self.allowed_signers),
+                "--release-signer-id",
+                "rustiron-release",
+                "--expected-sha256",
+                r1["bundle_sha256"],
+            ],
+        )
         self.assertEqual(code, 0, stderr)
         verified = json.loads(stdout)
         self.assertTrue(verified["verified"])
@@ -151,7 +157,10 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
     def test_verify_refuses_tampering_wrong_key_cross_namespace_and_hostile_tarball(self):
         out = self.tmp / "out-sec"
         r = bundler.pack_release(
-            version="0.2.0", git_commit="750c522e", management_root=self.mgmt, out_dir=out,
+            version="0.2.0",
+            git_commit="750c522e",
+            management_root=self.mgmt,
+            out_dir=out,
         )
         bundle = Path(r["bundle_path"])
         sig = bundler.sign_file(bundle, self.release_key)
@@ -167,8 +176,19 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
         plan_copy = self.tmp / "bundle-plan-ns.tar.gz"
         plan_copy.write_bytes(bundle.read_bytes())
         subprocess.run(
-            ["/usr/bin/ssh-keygen", "-q", "-Y", "sign", "-n", "rustiron-plan-v1", "-f", str(self.release_key), str(plan_copy)],
-            check=True, stdin=subprocess.DEVNULL,
+            [
+                "/usr/bin/ssh-keygen",
+                "-q",
+                "-Y",
+                "sign",
+                "-n",
+                "rustiron-plan-v1",
+                "-f",
+                str(self.release_key),
+                str(plan_copy),
+            ],
+            check=True,
+            stdin=subprocess.DEVNULL,
         )
         plan_sig = plan_copy.with_name(plan_copy.name + ".sig")
         with self.assertRaisesRegex(bundler.BundleError, "signature verification failed"):
@@ -204,12 +224,20 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
 
         # Pack 0.2.0-rc.1 (beta) and 0.2.0 (stable, journal v45).
         b_rc = bundler.pack_release(
-            version="0.2.0-rc.1", git_commit="aaaaaaa", management_root=self.mgmt,
-            out_dir=out, channel="beta", journal_schema_version=44,
+            version="0.2.0-rc.1",
+            git_commit="aaaaaaa",
+            management_root=self.mgmt,
+            out_dir=out,
+            channel="beta",
+            journal_schema_version=44,
         )
         b_final = bundler.pack_release(
-            version="0.2.0", git_commit="bbbbbbb", management_root=self.mgmt,
-            out_dir=out, channel="stable", journal_schema_version=45,
+            version="0.2.0",
+            git_commit="bbbbbbb",
+            management_root=self.mgmt,
+            out_dir=out,
+            channel="stable",
+            journal_schema_version=45,
         )
         bundler.update_release_index(
             index_path=idx_path,
@@ -230,12 +258,20 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
         # Synthetic installed host root at 0.1.0 (journal v44).
         host_root = self.tmp / "host-root"
         (host_root / "var/lib/rustiron/admission").mkdir(parents=True)
-        (host_root / "var/lib/rustiron/install-record.json").write_text(json.dumps({
-            "schema": "rustiron-install-record/1",
-            "payload": {"usr/bin/rustiron": {"sha256": "0" * 64, "mode": 0o755}},
-            "release_signature": {"verified": True, "signer_id": "rustiron-release", "namespace": "rustiron-release-v1"},
-            "updates": [],
-        }))
+        (host_root / "var/lib/rustiron/install-record.json").write_text(
+            json.dumps(
+                {
+                    "schema": "rustiron-install-record/1",
+                    "payload": {"usr/bin/rustiron": {"sha256": "0" * 64, "mode": 0o755}},
+                    "release_signature": {
+                        "verified": True,
+                        "signer_id": "rustiron-release",
+                        "namespace": "rustiron-release-v1",
+                    },
+                    "updates": [],
+                }
+            )
+        )
         (host_root / "var/lib/rustiron/admission/admission-mark").write_text("12\n")
         updater.record_installed_version(
             host_root,
@@ -253,17 +289,30 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
         self.assertEqual(st_doc["admission_mark"], "12")
 
         # `check --json` verifies releases.json.sig and flags update + journal migration!
-        code, chk_out, chk_err = self.run_cli(updater, [
-            "check",
-            "--manifest-file", str(idx_path),
-            "--release-signers", str(self.allowed_signers),
-            "--release-signer-id", "rustiron-release",
-            "--channel", "stable",
-            "--root", str(host_root),
-            "--json",
-        ])
+        code, chk_out, chk_err = self.run_cli(
+            updater,
+            [
+                "check",
+                "--manifest-file",
+                str(idx_path),
+                "--release-signers",
+                str(self.allowed_signers),
+                "--release-signer-id",
+                "rustiron-release",
+                "--channel",
+                "stable",
+                "--root",
+                str(host_root),
+                "--json",
+                "--write-result",
+                str(out / "update-check.json"),
+            ],
+        )
         self.assertEqual(code, 0, chk_err)
         chk = json.loads(chk_out)
+        # W898 (item 95): the written result is the printed one, readable by the Console.
+        self.assertEqual(json.loads((out / "update-check.json").read_text()), chk)
+        self.assertEqual((out / "update-check.json").stat().st_mode & 0o777, 0o644)
         self.assertTrue(chk["update_available"])
         self.assertEqual(chk["current_version"], "0.1.0")
         self.assertEqual(chk["latest_version"], "0.2.0")
@@ -271,13 +320,20 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
 
         # Unsigned / tampered index is refused fail-closed.
         idx_path.with_name("releases.json.sig").unlink()
-        code, _, err = self.run_cli(updater, [
-            "check",
-            "--manifest-file", str(idx_path),
-            "--release-signers", str(self.allowed_signers),
-            "--release-signer-id", "rustiron-release",
-            "--root", str(host_root),
-        ])
+        code, _, err = self.run_cli(
+            updater,
+            [
+                "check",
+                "--manifest-file",
+                str(idx_path),
+                "--release-signers",
+                str(self.allowed_signers),
+                "--release-signer-id",
+                "rustiron-release",
+                "--root",
+                str(host_root),
+            ],
+        )
         self.assertEqual(code, 1)
         self.assertIn("REFUSED", err)
 
@@ -285,9 +341,32 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
         with self.assertRaisesRegex(updater.UpdaterError, "https://"):
             updater.fetch_https_bounded("http://insecure.example.test/releases.json", 1024)
 
+    def test_check_without_a_source_fetches_the_github_releases_index(self):
+        # W898 (item 95): the default channel index, and its signature beside it.
+        asked: list[str] = []
+
+        def fetcher(url: str, limit: int) -> bytes:
+            asked.append(url)
+            raise updater.UpdaterError("offline")
+
+        with self.assertRaisesRegex(updater.UpdaterError, "offline"):
+            updater.load_verified_index(
+                release_signers=Path("signers"), release_signer_id="rustiron-release", fetcher=fetcher
+            )
+        self.assertEqual(asked, [updater.DEFAULT_MANIFEST_URL])
+        self.assertTrue(updater.DEFAULT_MANIFEST_URL.startswith("https://github.com/"))
+        with self.assertRaisesRegex(updater.UpdaterError, "at most one"):
+            updater.load_verified_index(
+                release_signers=Path("signers"),
+                release_signer_id="rustiron-release",
+                manifest_file=Path("a"),
+                manifest_url="https://b",
+            )
+
     def test_status_reads_the_journal_schema_without_a_version_record(self):
         # W814 (item 72): a pre-v0.3 host has a journal but no release-version.json.
         import sqlite3
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.assertIsNone(updater.read_journal_schema(root))
@@ -303,6 +382,7 @@ class ReleaseBundleAndUpdaterTests(unittest.TestCase):
     def test_journal_copy_includes_uncheckpointed_wal_rows(self):
         # W814: a raw byte copy misses rows still in the WAL; the backup API does not.
         import sqlite3
+
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "j.sqlite"
             con = sqlite3.connect(src)

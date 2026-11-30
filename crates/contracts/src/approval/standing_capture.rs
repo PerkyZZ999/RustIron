@@ -11,10 +11,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{CanonicalObject, Id, Text, Timestamp};
 
-use super::{
-    ApprovalError, CaptureRecipe, Sha256Digest, SiteId, header::Enrolled,
-    product_backup::LAB_DESTINATION,
-};
+use super::{ApprovalError, CaptureRecipe, Sha256Digest, SiteId, product_backup::LAB_DESTINATION};
 
 const VERSION: u16 = 3;
 /// Shortest signed period between window openings (lab proofs).
@@ -446,17 +443,5 @@ pub fn check_standing_capture_binding(
     {
         return Err(ApprovalError::BindingMismatch);
     }
-    check_signed_header!(
-        plan,
-        grant,
-        Enrolled {
-            host_id: context.host_id,
-            host_epoch: context.host_epoch,
-            profile_digest: context.profile_digest,
-            requester: context.requester,
-            issuer: context.issuer,
-            signer_policy_epoch: context.signer_policy_epoch,
-            now: context.now
-        }
-    )
+    check_signed_header!(plan, grant, context)
 }

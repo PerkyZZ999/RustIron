@@ -14,13 +14,11 @@ import {
 } from "@/components/console/list";
 import { Link } from "@/components/console/link";
 import {
-  ChevronDown,
   Database,
   Download,
   HardDrive,
   KeyRound,
   Layers,
-  ShieldCheck,
   TriangleAlert,
   Wrench,
 } from "lucide-react";
@@ -40,7 +38,7 @@ import { isRealHost, useData } from "./data";
 import { type AppRecord, fixtureApps, liveApps } from "./platform-data";
 import { InspectorPanel, useDrawerSelection } from "./inspector";
 import { CopyButton, Crumbs, EmptyState, Glyph, Page } from "./ui";
-import { SubmitSignedFilesPanel } from "./write-panel";
+import { SubmitSignedDisclosure } from "./write-panel";
 
 type DatabaseEngineLabel = "MariaDB" | "PostgreSQL 18" | "SQLite";
 
@@ -247,16 +245,7 @@ function DatabaseActionDrawer({
       </div>
 
       {selected.canRotatePassword ? (
-        <details className="disclose">
-          <summary>
-            <Glyph icon={ShieldCheck} />
-            <span>Submit signed password rotation plan</span>
-            <Glyph icon={ChevronDown} className="chev" />
-          </summary>
-          <div className="d-body">
-            <SubmitSignedFilesPanel />
-          </div>
-        </details>
+        <SubmitSignedDisclosure title="Submit signed password rotation plan" />
       ) : null}
 
       <div className="insp-actions">
@@ -720,16 +709,7 @@ export function SiteActionsConsole({ siteId, domain }: { siteId: string; domain:
 
       <pre className="code signed-bytes">{cmd}</pre>
 
-      <details className="disclose">
-        <summary>
-          <Glyph icon={ShieldCheck} />
-          <span>Submit signed plan for {domain}</span>
-          <Glyph icon={ChevronDown} className="chev" />
-        </summary>
-        <div className="d-body">
-          <SubmitSignedFilesPanel />
-        </div>
-      </details>
+      <SubmitSignedDisclosure title={`Submit signed plan for ${domain}`} />
     </section>
   );
 }

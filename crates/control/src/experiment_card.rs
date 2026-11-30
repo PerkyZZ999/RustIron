@@ -485,7 +485,7 @@ fn compute_arm_stats(trials: &[&ParsedTrial]) -> ArmStats {
     vals.sort_by(f64::total_cmp);
     let mean = vals.iter().sum::<f64>() / n as f64;
     let median = if n.is_multiple_of(2) {
-        (vals[n / 2 - 1] + vals[n / 2]) / 2.0
+        f64::midpoint(vals[n / 2 - 1], vals[n / 2])
     } else {
         vals[n / 2]
     };

@@ -16,9 +16,11 @@ SPEC = importlib.util.spec_from_file_location("firewall_zone", SCRIPT)
 tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tool)
 
-SSHD = ('LISTEN 0 128 0.0.0.0:{port} 0.0.0.0:* users:(("sshd",pid=1001,fd=7))\n'
-        'LISTEN 0 128 [::]:{port} [::]:* users:(("sshd",pid=1001,fd=8))\n'
-        'LISTEN 0 80 0.0.0.0:3306 0.0.0.0:* users:(("mariadbd",pid=900,fd=20))\n')
+SSHD = (
+    'LISTEN 0 128 0.0.0.0:{port} 0.0.0.0:* users:(("sshd",pid=1001,fd=7))\n'
+    'LISTEN 0 128 [::]:{port} [::]:* users:(("sshd",pid=1001,fd=8))\n'
+    'LISTEN 0 80 0.0.0.0:3306 0.0.0.0:* users:(("mariadbd",pid=900,fd=20))\n'
+)
 
 
 class FakeHost:
@@ -95,8 +97,9 @@ class FakeHost:
             names = re.findall(r'<service name="([^"]+)"/>', text)
             return " ".join(names + ([self.extra_service] if self.extra_service else [])), 0
         if option == "--list-ports":
-            return " ".join(f"{p}/{proto}" for proto, p in
-                            re.findall(r'<port protocol="(\w+)" port="(\d+)"/>', text)), 0
+            return " ".join(
+                f"{p}/{proto}" for proto, p in re.findall(r'<port protocol="(\w+)" port="(\d+)"/>', text)
+            ), 0
         if option == "--query-masquerade":
             return "no", 1
         return "", 0
@@ -127,14 +130,15 @@ class FirewallZoneTests(unittest.TestCase):
         return code, output.getvalue(), errors.getvalue()
 
     def changes(self):
-        return [call for call in self.host.calls
-                if call[0] == "restorecon" or any(a.startswith("--set-default") or a == "--reload"
-                                                  for a in call)]
+        return [
+            call
+            for call in self.host.calls
+            if call[0] == "restorecon" or any(a.startswith("--set-default") or a == "--reload" for a in call)
+        ]
 
     def test_the_zone_names_only_the_enrolled_set(self):
         text = tool.render(2222, True, True)
-        self.assertEqual(re.findall(r'service name="([^"]+)"', text),
-                         ["http", "https", "dns", "dhcpv6-client"])
+        self.assertEqual(re.findall(r'service name="([^"]+)"', text), ["http", "https", "dns", "dhcpv6-client"])
         self.assertEqual(re.findall(r'port protocol="tcp" port="(\d+)"', text), ["2222"])
         plain = tool.render(22, False, False)
         self.assertEqual(re.findall(r'service name="([^"]+)"', plain), ["http", "https"])
@@ -222,10 +226,13 @@ class FirewallZoneTests(unittest.TestCase):
         self.assertFalse(self.zone_file.exists())
 
     def test_the_policy_section_is_checked(self):
-        for section in (None, {"ssh_port": 443, "dhcpv6_client": False},
-                        {"ssh_port": "22", "dhcpv6_client": False},
-                        {"ssh_port": 22, "dhcpv6_client": 1},
-                        {"ssh_port": 22, "dhcpv6_client": False, "ports": [8080]}):
+        for section in (
+            None,
+            {"ssh_port": 443, "dhcpv6_client": False},
+            {"ssh_port": "22", "dhcpv6_client": False},
+            {"ssh_port": 22, "dhcpv6_client": 1},
+            {"ssh_port": 22, "dhcpv6_client": False, "ports": [8080]},
+        ):
             path = self.policy(section)
             code, _, errors = self.run_tool("--policy", str(path))
             self.assertEqual(code, 1, section)
@@ -248,7 +255,7 @@ class FirewallZoneTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("--list-services", output)
         self.host.extra_service = None
-        self.zone_file.write_text(self.zone_file.read_text().replace("</zone>", "  <service name=\"ssh\"/>\n</zone>"))
+        self.zone_file.write_text(self.zone_file.read_text().replace("</zone>", '  <service name="ssh"/>\n</zone>'))
         code, output, _ = self.run_tool("--policy", str(path), "--check")
         self.assertEqual(code, 1)
         self.assertIn("differs from the zone the policy renders", output)

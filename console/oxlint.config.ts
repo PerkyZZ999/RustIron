@@ -19,6 +19,8 @@ export default defineConfig({
     "typescript/no-explicit-any": "error",
     "typescript/ban-ts-comment": "error",
     "typescript/no-non-null-assertion": "error",
+    // W897 (item 133): journald names its timestamp field `__REALTIME_TIMESTAMP`.
+    "no-underscore-dangle": ["warn", { allow: ["__REALTIME_TIMESTAMP"] }],
   },
   ignorePatterns: ["dist/**"],
 });

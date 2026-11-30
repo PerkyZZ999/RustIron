@@ -589,24 +589,11 @@ pub(crate) fn dump_database(
         .try_clone()
         .map_err(|_| ExecutorError::StepFailed)
         .and_then(|sink| {
-            provision::run_streaming(
+            run_as_site_role(
                 PG_DUMP,
-                &[
-                    "-w",
-                    "--format=custom",
-                    "--no-owner",
-                    "--no-acl",
-                    "-h",
-                    PG_SOCKET_DIR,
-                    "-U",
-                    account,
-                    "-d",
-                    account,
-                ],
-                &[
-                    ("PGPASSFILE", guard.0.as_os_str()),
-                    ("PGSSLMODE", std::ffi::OsStr::new("disable")),
-                ],
+                &["-w", "--format=custom", "--no-owner", "--no-acl"],
+                account,
+                &guard.0,
                 None,
                 Some(sink),
             )
@@ -620,6 +607,30 @@ pub(crate) fn dump_database(
         let _ = fs::remove_file(out_path);
     }
     written
+}
+
+/// Runs `pg_dump` or `pg_restore` with `flags` as the site role over the
+/// local socket, authenticated only by the temporary `.pgpass` at `pgpass`.
+fn run_as_site_role(
+    program: &str,
+    flags: &[&str],
+    account: &str,
+    pgpass: &Path,
+    stdin: Option<File>,
+    stdout: Option<File>,
+) -> Result<(), ExecutorError> {
+    let mut args = flags.to_vec();
+    args.extend(["-h", PG_SOCKET_DIR, "-U", account, "-d", account]);
+    provision::run_streaming(
+        program,
+        &args,
+        &[
+            ("PGPASSFILE", pgpass.as_os_str()),
+            ("PGSSLMODE", std::ffi::OsStr::new("disable")),
+        ],
+        stdin,
+        stdout,
+    )
 }
 
 /// Restores a verified custom-format `pg_dump` file into the site's database.
@@ -653,7 +664,7 @@ pub(crate) fn restore_database(layout: &SiteLayout, dump_path: &Path) -> Result<
     // no path into site-owned or root-only snapshot folders and the dump is
     // never buffered here.
     let guard = write_temp_pgpass(account, &password, &format!("restore-{account}"))?;
-    provision::run_streaming(
+    run_as_site_role(
         PG_RESTORE,
         &[
             "-w",
@@ -662,17 +673,9 @@ pub(crate) fn restore_database(layout: &SiteLayout, dump_path: &Path) -> Result<
             "--if-exists",
             "--no-owner",
             "--no-acl",
-            "-h",
-            PG_SOCKET_DIR,
-            "-U",
-            account,
-            "-d",
-            account,
         ],
-        &[
-            ("PGPASSFILE", guard.0.as_os_str()),
-            ("PGSSLMODE", std::ffi::OsStr::new("disable")),
-        ],
+        account,
+        &guard.0,
         Some(file),
         None,
     )

@@ -15,6 +15,7 @@ Commands (dry-run by default; pass --apply to write host state):
 
 Never prints SASL password contents. Run as root with --apply.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,12 +39,8 @@ MU_PLUGIN_SOURCE = Path("/usr/share/rustiron/rustiron-mail-relay.php")
 RUN_MAIL_DIR = Path("/run/rustiron-mail")
 
 ACCOUNT_RE = re.compile(r"^rs_[a-z][a-z0-9_]{0,31}$")
-DOMAIN_RE = re.compile(
-    r"^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
-)
-HOST_RE = re.compile(
-    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-)
+DOMAIN_RE = re.compile(r"^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+HOST_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 MCS_RE = re.compile(r"^s0:c[0-9]{1,4}(?:,c[0-9]{1,4})?$")
 
 MIN_RATE_LIMIT = 1
@@ -81,11 +78,7 @@ def validate_port(port: int) -> int:
 
 
 def validate_rate_limit(limit: int) -> int:
-    if (
-        not isinstance(limit, int)
-        or isinstance(limit, bool)
-        or not MIN_RATE_LIMIT <= limit <= MAX_RATE_LIMIT
-    ):
+    if not isinstance(limit, int) or isinstance(limit, bool) or not MIN_RATE_LIMIT <= limit <= MAX_RATE_LIMIT:
         raise Refused(f"rate limit must be between {MIN_RATE_LIMIT} and {MAX_RATE_LIMIT}")
     return limit
 
@@ -235,9 +228,7 @@ def run(argv: list[str], *, check: bool = True) -> subprocess.CompletedProcess[s
         timeout=60,
     )
     if check and res.returncode != 0:
-        raise Refused(
-            f"command failed ({res.returncode}): {' '.join(argv)}: {res.stderr.strip()}"
-        )
+        raise Refused(f"command failed ({res.returncode}): {' '.join(argv)}: {res.stderr.strip()}")
     return res
 
 
@@ -322,9 +313,7 @@ def enable_site(args: argparse.Namespace) -> int:
             check=False,
         )
         if add_fc.returncode != 0:
-            run(
-                ["/usr/sbin/semanage", "fcontext", "-m", "-t", "rustiron_mail_run_t", "-r", mcs_level, pattern]
-            )
+            run(["/usr/sbin/semanage", "fcontext", "-m", "-t", "rustiron_mail_run_t", "-r", mcs_level, pattern])
     run(["/usr/bin/systemd-tmpfiles", "--create", str(tmpfiles_conf)])
     run(["/usr/sbin/restorecon", "-R", str(RUN_MAIL_DIR), str(RUSTIRON_POSTFIX_DIR)])
     run(["/usr/bin/systemctl", "daemon-reload"])
@@ -342,9 +331,7 @@ def enable_site(args: argparse.Namespace) -> int:
         src = Path(args.mu_plugin_source)
         if not src.is_file():
             raise Refused(f"mu-plugin source not found: {src}")
-        install_mu_plugin_safe(
-            SITES_ROOT, account, src, pw.pw_uid, pw.pw_gid, mcs_level, run_fn=run
-        )
+        install_mu_plugin_safe(SITES_ROOT, account, src, pw.pw_uid, pw.pw_gid, mcs_level, run_fn=run)
 
     print(f"enabled: {account} -> domain={domain} mcs={mcs_level or 's0'} rate={rate_limit}/min")
     return 0
@@ -452,7 +439,9 @@ def install_mu_plugin_safe(
 def disable_site(args: argparse.Namespace) -> int:
     account = validate_account(args.account)
     if not args.apply:
-        print(f"# Dry run: would disable rustiron-mail-relay@{account}.socket and remove Postfix service rustiron-{account}")
+        print(
+            f"# Dry run: would disable rustiron-mail-relay@{account}.socket and remove Postfix service rustiron-{account}"
+        )
         return 0
     if os.geteuid() != 0:
         raise Refused("disable-site --apply requires root")
@@ -515,9 +504,7 @@ def check_relay(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_host = sub.add_parser("configure-host")

@@ -1,4 +1,5 @@
 """Unit tests for the D-071 per-site outbound mail relay tooling (W610)."""
+
 from __future__ import annotations
 
 import importlib.util

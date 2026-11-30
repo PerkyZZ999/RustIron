@@ -21,6 +21,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useData } from "./data";
 import type { MailAliasRow, MailboxRow, MailStatePayload } from "./mail-backend";
 import { ConfirmDeleteButton, copyText, Crumbs, EmptyState, Glyph, Page, TableScroll } from "./ui";
+import { downloadTextFile } from "./hosting-website-model";
+import { ButtonTabs } from "./page-parts";
 
 type MailTab = "mailboxes" | "aliases" | "relay" | "dns";
 
@@ -65,17 +67,7 @@ function generateStrongPassword(): string {
 }
 
 function downloadJson(filename: string, data: unknown) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], {
-    type: "application/json;charset=utf-8",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  downloadTextFile(filename, JSON.stringify(data, null, 2), "application/json;charset=utf-8");
 }
 
 function MailFeedback({ notice }: { notice: { tone: "err" | "ok"; text: string } | null }) {
@@ -706,8 +698,7 @@ export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?:
   const [editing, setEditing] = useState<MailboxRow | null>(null);
   const [notice, setNotice] = useState<{ tone: "err" | "ok"; text: string } | null>(null);
 
-  const reload = useCallback(async () => {
-    const res = await fetchMailState();
+  const apply = useCallback((res: Awaited<ReturnType<typeof fetchMailState>>) => {
     if (res.ok) {
       setMailState(res.state);
       setLoadError(null);
@@ -715,22 +706,17 @@ export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?:
       setLoadError(res.error);
     }
   }, []);
+  const reload = useCallback(async () => apply(await fetchMailState()), [apply]);
 
   useEffect(() => {
     let active = true;
     void fetchMailState().then((res) => {
-      if (!active) return;
-      if (res.ok) {
-        setMailState(res.state);
-        setLoadError(null);
-      } else {
-        setLoadError(res.error);
-      }
+      if (active) apply(res);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [apply]);
 
   const servedDomains = servedSiteDomains(sites);
   const knownDomains = Array.from(
@@ -797,57 +783,9 @@ export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?:
 
         <MailLoadWarning error={loadError} />
 
-        <section className="grid g4" aria-label="Email summary">
-          <article className="panel metric">
-            <div className="m-head">Mailboxes</div>
-            <div className="m-val">{mailState.mailboxes.length}</div>
-            <div className="m-detail">Dovecot Maildir virtual accounts</div>
-          </article>
-          <article className="panel metric">
-            <div className="m-head">Allocated quota</div>
-            <div className="m-val">{(totalQuotaMb / 1024).toFixed(1)} GiB</div>
-            <div className="m-detail">Combined mailbox storage limit</div>
-          </article>
-          <article className="panel metric">
-            <div className="m-head">Aliases &amp; forwarders</div>
-            <div className="m-val">{mailState.aliases.length}</div>
-            <div className="m-detail">Postfix virtual alias mappings</div>
-          </article>
-          <article className="panel metric">
-            <div className="m-head">Mail services</div>
-            <div className="m-val" style={{ fontSize: 18 }}>
-              Postfix · Dovecot
-            </div>
-            <div className="m-detail">IMAPS 993 · Submission 587 · rustiron_mail_relay</div>
-          </article>
-        </section>
+        <MailSummary mailState={mailState} totalQuotaMb={totalQuotaMb} />
 
-        <div
-          className="row"
-          style={{ gap: 6, flexWrap: "wrap" }}
-          role="tablist"
-          aria-label="Email sections"
-        >
-          {(
-            [
-              ["mailboxes", `Mailboxes (${mailState.mailboxes.length})`],
-              ["aliases", `Aliases & Forwarders (${mailState.aliases.length})`],
-              ["relay", "Outbound Relay"],
-              ["dns", "MX / SPF / DKIM / DMARC"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              className={tab === id ? "btn primary sm" : "btn quiet sm"}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <MailTabList mailState={mailState} tab={tab} setTab={setTab} />
 
         <MailFeedback notice={notice} />
 
@@ -882,5 +820,68 @@ export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?:
         {tab === "dns" ? <MailDnsTab domains={knownDomains} /> : null}
       </div>
     </Page>
+  );
+}
+
+/** The mailbox, quota, alias, and service counts. */
+function MailSummary({
+  mailState,
+  totalQuotaMb,
+}: {
+  mailState: MailStatePayload;
+  totalQuotaMb: number;
+}) {
+  return (
+    <section className="grid g4" aria-label="Email summary">
+      <article className="panel metric">
+        <div className="m-head">Mailboxes</div>
+        <div className="m-val">{mailState.mailboxes.length}</div>
+        <div className="m-detail">Dovecot Maildir virtual accounts</div>
+      </article>
+      <article className="panel metric">
+        <div className="m-head">Allocated quota</div>
+        <div className="m-val">{(totalQuotaMb / 1024).toFixed(1)} GiB</div>
+        <div className="m-detail">Combined mailbox storage limit</div>
+      </article>
+      <article className="panel metric">
+        <div className="m-head">Aliases &amp; forwarders</div>
+        <div className="m-val">{mailState.aliases.length}</div>
+        <div className="m-detail">Postfix virtual alias mappings</div>
+      </article>
+      <article className="panel metric">
+        <div className="m-head">Mail services</div>
+        <div className="m-val" style={{ fontSize: 18 }}>
+          Postfix · Dovecot
+        </div>
+        <div className="m-detail">IMAPS 993 · Submission 587 · rustiron_mail_relay</div>
+      </article>
+    </section>
+  );
+}
+
+/** The four Email section tabs. */
+function MailTabList({
+  mailState,
+  tab,
+  setTab,
+}: {
+  mailState: MailStatePayload;
+  tab: MailTab;
+  setTab: (tab: MailTab) => void;
+}) {
+  return (
+    <ButtonTabs
+      label="Email sections"
+      tabs={
+        [
+          ["mailboxes", `Mailboxes (${mailState.mailboxes.length})`],
+          ["aliases", `Aliases & Forwarders (${mailState.aliases.length})`],
+          ["relay", "Outbound Relay"],
+          ["dns", "MX / SPF / DKIM / DMARC"],
+        ] as const
+      }
+      current={tab}
+      onSelect={setTab}
+    />
   );
 }

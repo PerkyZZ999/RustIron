@@ -6,10 +6,10 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  lazyRouteComponent,
   RouterProvider,
 } from "@tanstack/react-router";
 
+import { lazyPage } from "./lazy-page";
 import { pendingPage } from "./router";
 
 afterEach(cleanup);
@@ -19,11 +19,12 @@ it("shows the loading frame until a slow page's code arrives, then the page", as
   const slow = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: lazyRouteComponent(
+    component: lazyPage(
       () =>
         new Promise<{ default: () => React.JSX.Element }>((resolve) =>
           setTimeout(() => resolve({ default: () => <h1>Loaded page</h1> }), 500),
         ),
+      "default",
     ),
   });
   const router = createRouter({

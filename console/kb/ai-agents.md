@@ -49,7 +49,7 @@ If an agent asks for your signing key, refuse. Sign plans yourself, after you re
 An optional, experimental mode lets an agent submit a plan that a person already signed, within limits RustIron enforces: one operation per grant, at most 4 changes and 1 web-server reload per plan. The agent still cannot approve its own plan, raise its limits, or use delete-type actions, and it never holds a signing key.
 
 - **On a test server**, you can turn on the nonproduction mode yourself. "Connect an AI agent" shows how. It needs a second sudoers rule that you write on purpose; the rule RustIron installs never allows it.
-- **On a production server**, this mode is not recommended yet. Its guide comes after a supervised run on a pilot server.
+- **On a production server**, you can turn on the production mode for one change at a time. It has tighter limits (a grant lasts at most one hour) and was tried once under supervision on a pilot server. "Connect an AI agent" shows how, and how to turn it off again.
 
 :::caution[Sign what you read, not what the agent says]
 Before you sign a plan an agent drafted, run rustiron plan review-file on your own computer and read every field. Never sign from the agent's summary of the plan. Keep grant windows short: an agent can use a signed grant at any moment until it expires.

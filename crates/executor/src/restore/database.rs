@@ -99,6 +99,30 @@ impl Watch {
     }
 }
 
+/// [`watch`] over a MariaDB import into `database`: the size read from
+/// the server's tables and, over the cap, the fixed stop of its sessions.
+pub(crate) fn watch_import<E: Send>(
+    database: &str,
+    dump_bytes: u64,
+    run: impl FnOnce() -> Result<(), E> + Send,
+) -> (bool, Watch) {
+    let size = size_sql(database);
+    watch(
+        cap(dump_bytes),
+        POLL,
+        run,
+        || {
+            crate::provision::mariadb_query(&size)
+                .ok()
+                .and_then(|text| parse_size(&text))
+        },
+        || {
+            // A failed stop still fails the import; the unit runtime ends it.
+            let _ = crate::provision::mariadb_admin(&stop_sql(database));
+        },
+    )
+}
+
 /// Runs `run` (the import unit) on its own thread and reads the size with
 /// `observe` every `poll` until it ends. Over `cap`, or after
 /// [`MAX_MISSED_READS`] failed reads in a row, it calls `stop` once. A

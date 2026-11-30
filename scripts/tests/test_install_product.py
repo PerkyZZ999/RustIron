@@ -101,8 +101,10 @@ class InstallProductTests(unittest.TestCase):
         device = sites.stat().st_dev
         line = f"96 22 {os.major(device)}:{os.minor(device)} / {sites} rw - xfs /dev/vdb rw,usrquota\n"
         lines = []
-        with mock.patch.object(installer.preflight, "read_mountinfo", return_value=line if mounted else ""), \
-                mock.patch.object(installer.preflight, "selinux_type", return_value="var_t"):
+        with (
+            mock.patch.object(installer.preflight, "read_mountinfo", return_value=line if mounted else ""),
+            mock.patch.object(installer.preflight, "selinux_type", return_value="var_t"),
+        ):
             installer.install_payload(self.root, self.target, self.digests, lines.append, self.owner)
         return sites, lines
 
@@ -153,9 +155,7 @@ class InstallProductTests(unittest.TestCase):
 
     def test_parent_replacement_refuses_a_managed_parent(self):
         digest = self.prepare_parent()
-        (self.target / installer.OLS_PARENT).write_bytes(
-            b"include /etc/rustiron-ols/current/*.conf\n"
-        )
+        (self.target / installer.OLS_PARENT).write_bytes(b"include /etc/rustiron-ols/current/*.conf\n")
         with self.assertRaisesRegex(ValueError, "Rustiron-managed"):
             installer.replace_parent(self.target, digest, self.owner, quiet)
         self.assertFalse((self.target / installer.PACKAGE_PARENT_COPY).exists())
@@ -194,18 +194,28 @@ class InstallProductTests(unittest.TestCase):
                 installer.config_test(runner=runner, pause=0)
         self.assertEqual(out.getvalue().count("failed"), installer.CONFIG_TEST_ATTEMPTS)
 
-    @unittest.skipUnless((Path(__file__).resolve().parents[2] / "lab/s03/selinux/rustiron_php.fc").is_file(), "internal lab record, not in the public repository")
+    @unittest.skipUnless(
+        (Path(__file__).resolve().parents[2] / "lab/s03/selinux/rustiron_php.fc").is_file(),
+        "internal lab record, not in the public repository",
+    )
     def test_relabels_the_package_lsphp_that_the_php_module_labels(self):
         # W358: the rustiron_php module labels the package's lsphp as the
         # site PHP entry point. Without a relabel it kept bin_t on a clean
         # host, and the site PHP units failed with an entrypoint denial.
         source = Path(__file__).resolve().parents[2]
         rules = (source / "lab/s03/selinux/rustiron_php.fc").read_text()
-        self.assertIn("/usr/local/lsws/lsphp84/bin/lsphp\t--\tgen_context(system_u:object_r:rustiron_php_exec_t,s0)", rules)
+        self.assertIn(
+            "/usr/local/lsws/lsphp84/bin/lsphp\t--\tgen_context(system_u:object_r:rustiron_php_exec_t,s0)", rules
+        )
         self.assertIn("usr/local/lsws/lsphp84/bin/lsphp", installer.RELABEL)
         # Only that one file of the package tree, never the whole server root.
-        self.assertFalse([name for name in installer.RELABEL
-                          if name.startswith("usr/local/lsws") and not name.endswith("/bin/lsphp")])
+        self.assertFalse(
+            [
+                name
+                for name in installer.RELABEL
+                if name.startswith("usr/local/lsws") and not name.endswith("/bin/lsphp")
+            ]
+        )
 
     def test_relabels_the_ols_killmode_dropin(self):
         self.assertIn(installer.preflight.OLS_UNIT_DROPIN, installer.PAYLOAD_MODES)
@@ -213,15 +223,18 @@ class InstallProductTests(unittest.TestCase):
 
     def test_relabels_the_ols_boot_guard_unit_and_dropin(self):
         # W381 (D-032).
-        for name in (installer.preflight.OLS_GUARD_DROPIN,
-                     "usr/lib/systemd/system/rustiron-ols-boot-guard.service"):
+        for name in (installer.preflight.OLS_GUARD_DROPIN, "usr/lib/systemd/system/rustiron-ols-boot-guard.service"):
             self.assertIn(name, installer.PAYLOAD_MODES)
             self.assertIn(name, installer.RELABEL)
 
     def test_relabels_the_scheduled_capture_units(self):
         # W386 (D-035).
-        for name in ("rustiron-scheduled-capture.service", "rustiron-scheduled-capture.timer",
-                     "rustiron-scheduled-capture-check.service", "rustiron-scheduled-capture-check.timer"):
+        for name in (
+            "rustiron-scheduled-capture.service",
+            "rustiron-scheduled-capture.timer",
+            "rustiron-scheduled-capture-check.service",
+            "rustiron-scheduled-capture-check.timer",
+        ):
             path = f"usr/lib/systemd/system/{name}"
             self.assertIn(path, installer.PAYLOAD_MODES)
             self.assertIn(path, installer.RELABEL)
@@ -241,10 +254,13 @@ class InstallProductTests(unittest.TestCase):
         self.assertIn("PASS OLS unit lshttpd.service KillMode=mixed", out.getvalue())
         cases = (
             self.INSTALLED_UNIT.replace("KillMode=mixed", "KillMode=none"),
-            self.INSTALLED_UNIT.replace("50-rustiron-killmode.conf", "50-rustiron-killmode.conf "
-                                        "/etc/systemd/system/lshttpd.service.d/99-local.conf"),
-            self.INSTALLED_UNIT.replace("DropInPaths=/etc/systemd/system/lshttpd.service.d/50-rustiron-killmode.conf",
-                                        "DropInPaths="),
+            self.INSTALLED_UNIT.replace(
+                "50-rustiron-killmode.conf",
+                "50-rustiron-killmode.conf /etc/systemd/system/lshttpd.service.d/99-local.conf",
+            ),
+            self.INSTALLED_UNIT.replace(
+                "DropInPaths=/etc/systemd/system/lshttpd.service.d/50-rustiron-killmode.conf", "DropInPaths="
+            ),
             # W381: the boot guard drop-in missing.
             self.INSTALLED_UNIT.replace(" /etc/systemd/system/lshttpd.service.d/51-rustiron-boot-guard.conf", ""),
             self.INSTALLED_UNIT.replace("NeedDaemonReload=no", "NeedDaemonReload=yes"),
@@ -257,22 +273,31 @@ class InstallProductTests(unittest.TestCase):
 
     def test_configure_host_checks_the_ols_unit_after_the_reload(self):
         calls = []
-        with mock.patch.object(installer, "run", side_effect=lambda *a: calls.append(a)), \
-                mock.patch.object(installer, "prepare_acme_state",
-                                  side_effect=lambda: calls.append("acme_state")), \
-                mock.patch.object(installer, "reset_failed_optional",
-                                  side_effect=lambda unit: calls.append(("reset-failed", unit))), \
-                mock.patch.object(installer.preflight, "check_mariadb_loopback",
-                                  side_effect=lambda: calls.append("loopback")), \
-                mock.patch.object(installer, "check_ols_unit", side_effect=lambda: calls.append("check")):
+        with (
+            mock.patch.object(installer, "run", side_effect=lambda *a: calls.append(a)),
+            mock.patch.object(installer, "prepare_acme_state", side_effect=lambda: calls.append("acme_state")),
+            mock.patch.object(
+                installer, "reset_failed_optional", side_effect=lambda unit: calls.append(("reset-failed", unit))
+            ),
+            mock.patch.object(
+                installer.preflight, "check_mariadb_loopback", side_effect=lambda: calls.append("loopback")
+            ),
+            mock.patch.object(installer, "check_ols_unit", side_effect=lambda: calls.append("check")),
+        ):
             installer.configure_host()
         # W486 (W484-F3): journald restarts with its drop-in before the check;
         # W569: MariaDB restarts with its drop-in and must listen on loopback.
-        self.assertEqual(calls[-6:], [("/usr/bin/systemctl", "daemon-reload"),
-                                      ("/usr/bin/systemctl", "restart", "systemd-journald.service"),
-                                      ("/usr/bin/journalctl", "--flush"),
-                                      ("/usr/bin/systemctl", "restart", "mariadb.service"),
-                                      "loopback", "check"])
+        self.assertEqual(
+            calls[-6:],
+            [
+                ("/usr/bin/systemctl", "daemon-reload"),
+                ("/usr/bin/systemctl", "restart", "systemd-journald.service"),
+                ("/usr/bin/journalctl", "--flush"),
+                ("/usr/bin/systemctl", "restart", "mariadb.service"),
+                "loopback",
+                "check",
+            ],
+        )
         # W646: ACME state directory is created after sysusers and before restorecon.
         self.assertIn("acme_state", calls)
         # W464 (D-060) & W646: certbot timer is masked and reset-failed clears systemd 257 residual failure.
@@ -288,13 +313,13 @@ class InstallProductTests(unittest.TestCase):
         installer.install_payload(self.root, self.target, self.digests, lines.append, self.owner, facts)
         record_path = self.target / installer.INSTALL_RECORD
         self.assertEqual(record_path.stat().st_mode & 0o7777, 0o400)
-        self.assertLess(lines.index(f"INSTALLED /{installer.INSTALL_RECORD}"),
-                        lines.index("INSTALLED /usr/bin/rustiron"))
+        self.assertLess(
+            lines.index(f"INSTALLED /{installer.INSTALL_RECORD}"), lines.index("INSTALLED /usr/bin/rustiron")
+        )
         record = json.loads(record_path.read_bytes())
         self.assertEqual(record["schema"], "rustiron-install-record/1")
         self.assertEqual({name: entry["sha256"] for name, entry in record["payload"].items()}, self.digests)
-        self.assertEqual({name: entry["mode"] for name, entry in record["payload"].items()},
-                         installer.PAYLOAD_MODES)
+        self.assertEqual({name: entry["mode"] for name, entry in record["payload"].items()}, installer.PAYLOAD_MODES)
         self.assertIn("usr/libexec/rustiron/jobs", record["created_directories"])
         self.assertIn("etc/systemd/system/lshttpd.service.d", record["created_directories"])
         self.assertNotIn("usr/bin", record["created_directories"])
@@ -305,7 +330,10 @@ class InstallProductTests(unittest.TestCase):
         self.assertEqual(record["shipped_parent_sha256"], self.digests[installer.PARENT_TEMPLATE])
         self.assertEqual(record["modules"], sorted(installer.preflight.MODULES))
         self.assertEqual(record["users"], ["rustiron-coordinator", "rustiron-acme", "rustiron-caddy"])
-        self.assertEqual(record["groups"], ["rustiron-coordinator", "rustiron-requesters", "rustiron-agents", "rustiron-acme", "rustiron-caddy"])
+        self.assertEqual(
+            record["groups"],
+            ["rustiron-coordinator", "rustiron-requesters", "rustiron-agents", "rustiron-acme", "rustiron-caddy"],
+        )
         self.assertEqual(record["relabelled"], ["usr/local/lsws/lsphp84/bin/lsphp"])
 
     def test_the_record_leaves_out_a_kept_sites_mount(self):
@@ -321,9 +349,16 @@ class InstallProductTests(unittest.TestCase):
         parent.chmod(0o640)
         with mock.patch.object(installer.preflight, "selinux_type", return_value="usr_t"):
             facts = installer.package_parent_facts(self.target, self.owner)
-        self.assertEqual(facts, {"sha256": hashlib.sha256(b"package parent\n").hexdigest(),
-                                 "uid": self.owner, "gid": os.getgid(), "mode": 0o640,
-                                 "selinux_type": "usr_t"})
+        self.assertEqual(
+            facts,
+            {
+                "sha256": hashlib.sha256(b"package parent\n").hexdigest(),
+                "uid": self.owner,
+                "gid": os.getgid(),
+                "mode": 0o640,
+                "selinux_type": "usr_t",
+            },
+        )
 
     def test_refuses_an_existing_state_directory(self):
         self.prepare_target()
@@ -360,8 +395,9 @@ class InstallProductTests(unittest.TestCase):
         self.assertIn(str(private), calls[0])
         self.assertIn("ed25519", calls[0])
         line = public.read_text().split()
-        listed = subprocess.run(("/usr/bin/ssh-keygen", "-l", "-E", "sha256", "-f", str(public)),
-                                check=True, capture_output=True, text=True).stdout.split()[1]
+        listed = subprocess.run(
+            ("/usr/bin/ssh-keygen", "-l", "-E", "sha256", "-f", str(public)), check=True, capture_output=True, text=True
+        ).stdout.split()[1]
         self.assertEqual(fingerprint, listed)
         text = out.getvalue()
         self.assertIn(f"receipt_key.public={line[0]} {line[1]}\n", text)
@@ -397,7 +433,9 @@ class InstallProductTests(unittest.TestCase):
         for k in (key, other):
             subprocess.run(
                 ("/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(k)),
-                check=True, stdin=subprocess.DEVNULL, capture_output=True,
+                check=True,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
             )
         allowed = key_dir / "allowed_signers"
         pub = key.with_suffix(".pub").read_text().split()
@@ -405,14 +443,20 @@ class InstallProductTests(unittest.TestCase):
         allowed.chmod(0o400)
         subprocess.run(
             ("/usr/bin/ssh-keygen", "-q", "-Y", "sign", "-n", namespace, "-f", str(key), str(sums)),
-            check=True, stdin=subprocess.DEVNULL, capture_output=True,
+            check=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
         )
         return stage, allowed, key, other
 
     def test_release_signature_verifies_and_rejects_tamper_wrong_key_and_wrong_namespace(self):
         stage, allowed, _key, other = self.make_signed_stage()
         meta = installer.preflight.check_release_trust(
-            stage, allowed, "release-owner", False, owner=self.owner,
+            stage,
+            allowed,
+            "release-owner",
+            False,
+            owner=self.owner,
         )
         self.assertTrue(meta["verified"])
         self.assertEqual(meta["namespace"], "rustiron-release-v1")
@@ -461,9 +505,20 @@ class InstallProductTests(unittest.TestCase):
         # Signature made with an unenrolled key is refused.
         sig_path.unlink()
         subprocess.run(
-            ("/usr/bin/ssh-keygen", "-q", "-Y", "sign", "-n", "rustiron-release-v1",
-             "-f", str(other), str(stage / "SHA256SUMS")),
-            check=True, stdin=subprocess.DEVNULL, capture_output=True,
+            (
+                "/usr/bin/ssh-keygen",
+                "-q",
+                "-Y",
+                "sign",
+                "-n",
+                "rustiron-release-v1",
+                "-f",
+                str(other),
+                str(stage / "SHA256SUMS"),
+            ),
+            check=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
         )
         with self.assertRaisesRegex(ValueError, "release signature verification failed"):
             installer.preflight.verify_release_signature(stage, allowed, "release-owner", owner=self.owner)
@@ -475,7 +530,12 @@ class InstallProductTests(unittest.TestCase):
 
     def test_install_record_persists_release_signature_metadata(self):
         self.prepare_target()
-        meta = {"verified": True, "namespace": "rustiron-release-v1", "signer_id": "owner", "sha256sums_sha256": "a" * 64}
+        meta = {
+            "verified": True,
+            "namespace": "rustiron-release-v1",
+            "signer_id": "owner",
+            "sha256sums_sha256": "a" * 64,
+        }
         installer.install_payload(self.root, self.target, self.digests, quiet, self.owner, release_signature=meta)
         record = json.loads((self.target / installer.INSTALL_RECORD).read_bytes())
         self.assertEqual(record["release_signature"], meta)
@@ -484,7 +544,10 @@ class InstallProductTests(unittest.TestCase):
         self.prepare_target()
         lines = []
         installer.prepare_acme_state(
-            self.target, report=lines.append, uid=self.owner, gid=os.getgid(),
+            self.target,
+            report=lines.append,
+            uid=self.owner,
+            gid=os.getgid(),
         )
         base = self.target / installer.ACME_STATE
         self.assertIn(installer.ACME_STATE, installer.RELABEL)
@@ -499,7 +562,10 @@ class InstallProductTests(unittest.TestCase):
         logs.symlink_to(self.target / "etc")
         with self.assertRaisesRegex(ValueError, "refusing symlink"):
             installer.prepare_acme_state(
-                self.target, report=quiet, uid=self.owner, gid=os.getgid(),
+                self.target,
+                report=quiet,
+                uid=self.owner,
+                gid=os.getgid(),
             )
 
     def test_reset_failed_optional_invokes_systemctl_reset_failed(self):

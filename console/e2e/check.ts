@@ -361,6 +361,8 @@ async function checkBulkDialog(browser: Browser) {
 
 async function checkKeyboard(page: Page) {
   await page.goto(`${server.url}plans/new`);
+  // W847: the loading screen has its own h1, so wait for the shell's skip link.
+  await page.getByText("Skip to content").waitFor({ state: "attached" });
   await page.locator("h1").waitFor();
   await page.keyboard.press("Tab");
   const skip = await page.evaluate(() => document.activeElement?.textContent?.trim());

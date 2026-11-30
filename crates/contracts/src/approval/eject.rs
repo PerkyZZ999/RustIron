@@ -12,7 +12,6 @@ use crate::{CanonicalObject, Id, Text, Timestamp};
 
 use super::{
     ApprovalError, Hostname, Sha256Digest, SiteId,
-    header::Enrolled,
     ols::{OlsCompensation, OlsObservation, OlsTarget},
     types::*,
 };
@@ -249,17 +248,5 @@ pub fn check_eject_binding(
     {
         return Err(ApprovalError::BindingMismatch);
     }
-    check_signed_header!(
-        plan,
-        grant,
-        Enrolled {
-            host_id: context.host_id,
-            host_epoch: context.host_epoch,
-            profile_digest: context.profile_digest,
-            requester: context.requester,
-            issuer: context.issuer,
-            signer_policy_epoch: context.signer_policy_epoch,
-            now: context.now
-        }
-    )
+    check_signed_header!(plan, grant, context)
 }

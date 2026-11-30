@@ -16,8 +16,7 @@ SPEC.loader.exec_module(tool)
 
 ZONE = (ROOT / "crates/contracts/tests/fixtures/dns-zone-listing.txt").read_text()
 # `pdnsutil zone list` output: an $ORIGIN line and tab-separated fields, unsorted.
-LISTING = "$ORIGIN .\n" + "".join(
-    "\t".join(line.split(" ", 4)) + "\n" for line in reversed(ZONE.splitlines()))
+LISTING = "$ORIGIN .\n" + "".join("\t".join(line.split(" ", 4)) + "\n" for line in reversed(ZONE.splitlines()))
 SPF = 'w566.test. 3600 IN TXT "v=spf1 mx ~all"\n'
 
 
@@ -37,13 +36,15 @@ class ZoneSetsTests(unittest.TestCase):
         self.assertEqual(output, ZONE)
 
     def test_wrapped_txt_preserves_each_quoted_string(self):
-        listing = ('$ORIGIN .\nselector._domainkey.w566.test.\t3600\tIN\tTXT\t"v=DKIM1; "\n'
-                   '\t  "p=example"\n\t  " trailing space "\n')
+        listing = (
+            '$ORIGIN .\nselector._domainkey.w566.test.\t3600\tIN\tTXT\t"v=DKIM1; "\n'
+            '\t  "p=example"\n\t  " trailing space "\n'
+        )
         code, output, errors = self.run_tool("canonical", text=listing)
         self.assertEqual((code, errors), (0, ""))
-        self.assertEqual(output,
-                         'selector._domainkey.w566.test. 3600 IN TXT '
-                         '"v=DKIM1; " "p=example" " trailing space "\n')
+        self.assertEqual(
+            output, 'selector._domainkey.w566.test. 3600 IN TXT "v=DKIM1; " "p=example" " trailing space "\n'
+        )
 
     def test_continuation_after_an_address_is_refused(self):
         listing = 'w566.test.\t3600\tIN\tA\t203.0.113.18\n\t  "orphan"\n'
@@ -52,10 +53,9 @@ class ZoneSetsTests(unittest.TestCase):
         self.assertIn("continuation", errors)
 
     def test_legacy_unquoted_txt_is_one_string(self):
-        listing = 'w566.test.\t3600\tIN\tTXT\tv=spf1 mx  ~all\n'
+        listing = "w566.test.\t3600\tIN\tTXT\tv=spf1 mx  ~all\n"
         code, output, errors = self.run_tool("canonical", text=listing)
-        self.assertEqual((code, output, errors),
-                         (0, 'w566.test. 3600 IN TXT "v=spf1 mx  ~all"\n', ""))
+        self.assertEqual((code, output, errors), (0, 'w566.test. 3600 IN TXT "v=spf1 mx  ~all"\n', ""))
 
     def test_ambiguous_unquoted_txt_is_refused(self):
         listing = 'w566.test.\t3600\tIN\tTXT\tmixed "quotation"\n'
@@ -64,14 +64,18 @@ class ZoneSetsTests(unittest.TestCase):
         self.assertIn("unquoted TXT", errors)
 
     def test_root_origin_listing_supplies_absolute_names(self):
-        listing = ("$ORIGIN .\nw566.test\t3600\tIN\tSOA\t"
-                   "ns1.w566.test hostmaster.w566.test 11 10800 3600 604800 3600\n"
-                   "www.w566.test\t300\tIN\tCNAME\tw566.test\n")
+        listing = (
+            "$ORIGIN .\nw566.test\t3600\tIN\tSOA\t"
+            "ns1.w566.test hostmaster.w566.test 11 10800 3600 604800 3600\n"
+            "www.w566.test\t300\tIN\tCNAME\tw566.test\n"
+        )
         code, output, errors = self.run_tool("canonical", text=listing)
         self.assertEqual((code, errors), (0, ""))
-        self.assertEqual(output,
-                         "w566.test. 3600 IN SOA ns1.w566.test. hostmaster.w566.test. "
-                         "11 10800 3600 604800 3600\nwww.w566.test. 300 IN CNAME w566.test.\n")
+        self.assertEqual(
+            output,
+            "w566.test. 3600 IN SOA ns1.w566.test. hostmaster.w566.test. "
+            "11 10800 3600 604800 3600\nwww.w566.test. 300 IN CNAME w566.test.\n",
+        )
 
     def test_each_set_has_its_digest_and_mail_mark(self):
         code, output, _ = self.run_tool("sets", "w566.test")
@@ -82,10 +86,10 @@ class ZoneSetsTests(unittest.TestCase):
         self.assertIn(f"w566.test. TXT {spf} [MAIL]", lines)
         self.assertTrue(any(line.startswith("w566.test. MX ") and line.endswith("[MAIL]") for line in lines))
         self.assertTrue(any(line.startswith("_dmarc.w566.test. TXT ") and line.endswith("[MAIL]") for line in lines))
-        self.assertTrue(any(line.startswith("selector1._domainkey.w566.test. CNAME ") and line.endswith("[MAIL]")
-                            for line in lines))
-        self.assertTrue(any(line.startswith("www.w566.test. CNAME ") and not line.endswith("[MAIL]")
-                            for line in lines))
+        self.assertTrue(
+            any(line.startswith("selector1._domainkey.w566.test. CNAME ") and line.endswith("[MAIL]") for line in lines)
+        )
+        self.assertTrue(any(line.startswith("www.w566.test. CNAME ") and not line.endswith("[MAIL]") for line in lines))
 
     def test_one_set_prints_its_lines_or_absent(self):
         code, output, _ = self.run_tool("set", "w566.test", "w566.test.", "txt")

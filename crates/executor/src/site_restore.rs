@@ -287,9 +287,9 @@ fn fetch_step(
     }
 }
 
-/// Database: every table of the site's database goes, as the site's
-/// database user; root reads the schema empty; the fetched dump is imported.
-fn database_step(layout: &SiteLayout, level: &str) -> Result<(), ExecutorError> {
+/// Drops every table of the site's database as the site's database user,
+/// then reads the schema as root and refuses any table left.
+fn drop_site_tables(layout: &SiteLayout, level: &str) -> Result<(), ExecutorError> {
     let tmp = layout.root.join("tmp");
     let mut args = provision::job_properties(
         crate::import::OBSERVE_DOMAIN,
@@ -307,20 +307,17 @@ fn database_step(layout: &SiteLayout, level: &str) -> Result<(), ExecutorError> 
     args.push(layout.account.clone());
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     provision::run("/usr/bin/systemd-run", &borrowed)?;
-    let count = provision::spawn(
-        provision::MARIADB,
-        &[
-            "--batch",
-            "--skip-column-names",
-            "--socket",
-            provision::DB_SOCKET,
-        ],
-        true,
-        Some(schema_count_sql(&layout.account).as_bytes()),
-    )?;
+    let count = provision::mariadb_query(&schema_count_sql(&layout.account))?;
     if count.trim() != "0" {
         return Err(failed("tables left"));
     }
+    Ok(())
+}
+
+/// Database: every table of the site's database goes, as the site's
+/// database user; root reads the schema empty; the fetched dump is imported.
+fn database_step(layout: &SiteLayout, level: &str) -> Result<(), ExecutorError> {
+    drop_site_tables(layout, level)?;
     crate::site_update::import_fetched_dump(layout, level)
 }
 
@@ -331,37 +328,7 @@ fn restore_app_mariadb(
     level: &str,
     dump_path: &std::path::Path,
 ) -> Result<(), ExecutorError> {
-    let tmp = layout.root.join("tmp");
-    let mut args = provision::job_properties(
-        crate::import::OBSERVE_DOMAIN,
-        &layout.account,
-        level,
-        provision::path_str(&tmp)?,
-    );
-    args.push("--".to_owned());
-    args.push(format!(
-        "{}/{}",
-        crate::layout::JOB_BIN_DIR,
-        crate::manifest::WORKER
-    ));
-    args.push("site-drop-tables".to_owned());
-    args.push(layout.account.clone());
-    let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-    provision::run("/usr/bin/systemd-run", &borrowed)?;
-    let count = provision::spawn(
-        provision::MARIADB,
-        &[
-            "--batch",
-            "--skip-column-names",
-            "--socket",
-            provision::DB_SOCKET,
-        ],
-        true,
-        Some(schema_count_sql(&layout.account).as_bytes()),
-    )?;
-    if count.trim() != "0" {
-        return Err(failed("tables left"));
-    }
+    drop_site_tables(layout, level)?;
     // W663-E3: import as the site's own database user, as WordPress restores do.
     crate::site_update::import_dump_file(layout, level, dump_path)
 }

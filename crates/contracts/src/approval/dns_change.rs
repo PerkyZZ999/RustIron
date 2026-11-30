@@ -16,7 +16,7 @@ use crate::{CanonicalObject, Id, Text, Timestamp};
 
 use super::{
     ApprovalError, DnsBindingContext, MAX_TTL, MIN_TTL, RecordSet, RecordType, Sha256Digest,
-    ZoneName, header::Enrolled, types::*,
+    ZoneName, types::*,
 };
 
 /// The most record-set operations in one change.
@@ -334,17 +334,5 @@ pub fn check_dns_change_binding(
     if g.zones != [p.zone.clone()] || g.risk_class != p.risk_class {
         return Err(ApprovalError::BindingMismatch);
     }
-    check_signed_header!(
-        plan,
-        grant,
-        Enrolled {
-            host_id: context.host_id,
-            host_epoch: context.host_epoch,
-            profile_digest: context.profile_digest,
-            requester: context.requester,
-            issuer: context.issuer,
-            signer_policy_epoch: context.signer_policy_epoch,
-            now: context.now
-        }
-    )
+    check_signed_header!(plan, grant, context)
 }

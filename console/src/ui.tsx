@@ -76,6 +76,27 @@ export function EvidenceStrip({ marks }: { marks: Mark[] }) {
   );
 }
 
+/** W859 (item 84): one fact in a `grid g4` summary: a heading, a value, and a short detail. */
+export function FactCard({
+  head,
+  value,
+  detail,
+}: {
+  head: string;
+  value: ReactNode;
+  detail: string;
+}) {
+  return (
+    <article className="panel metric">
+      <div className="m-head">{head}</div>
+      <div className="m-val" style={{ fontSize: 20 }}>
+        {value}
+      </div>
+      <div className="m-detail">{detail}</div>
+    </article>
+  );
+}
+
 export function EmptyState({
   icon: Icon,
   title,

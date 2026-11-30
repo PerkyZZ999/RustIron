@@ -70,11 +70,21 @@ ACME_SUBDIRS = ("config", "work", "logs")
 LSPHP = "usr/local/lsws/lsphp84/bin/lsphp"
 # Paths whose labels the loaded modules define; restorecon reads them again.
 RELABEL = (
-    "etc/rustiron", "etc/rustiron-ols", "etc/rustiron-caddy", "etc/rustiron-ejected", "var/lib/rustiron",
+    "etc/rustiron",
+    "etc/rustiron-ols",
+    "etc/rustiron-caddy",
+    "etc/rustiron-ejected",
+    "var/lib/rustiron",
     ACME_STATE,
-    "srv/sites", "srv/restore-probes", "usr/bin/rustiron", "usr/libexec/rustiron",
-    "usr/share/rustiron", "usr/share/doc/rustiron", "usr/share/licenses/rustiron",
-    SYSUSERS, *(name for name in PAYLOAD_MODES if "/systemd/system/" in name),
+    "srv/sites",
+    "srv/restore-probes",
+    "usr/bin/rustiron",
+    "usr/libexec/rustiron",
+    "usr/share/rustiron",
+    "usr/share/doc/rustiron",
+    "usr/share/licenses/rustiron",
+    SYSUSERS,
+    *(name for name in PAYLOAD_MODES if "/systemd/system/" in name),
     # W569: the MariaDB drop-in keeps mysqld_etc_t.
     preflight.MARIADB_DROPIN,
     preflight.SUDOERS_DROPIN,
@@ -148,14 +158,11 @@ def install_record(target, digests, kept_sites_mount, package_parent, release_si
     The installer writes it before the first payload file, so the
     uninstaller also finds the paths of an incomplete installation.
     """
-    created = sorted(name for name in payload_directories()
-                     if preflight.metadata(target / name) is None)
-    state = sorted(name for name in STATE_DIRS
-                   if not (kept_sites_mount and name == preflight.SITES_ROOT))
+    created = sorted(name for name in payload_directories() if preflight.metadata(target / name) is None)
+    state = sorted(name for name in STATE_DIRS if not (kept_sites_mount and name == preflight.SITES_ROOT))
     record = {
         "schema": INSTALL_RECORD_SCHEMA,
-        "payload": {name: {"sha256": digests[name], "mode": PAYLOAD_MODES[name]}
-                    for name in sorted(PAYLOAD_MODES)},
+        "payload": {name: {"sha256": digests[name], "mode": PAYLOAD_MODES[name]} for name in sorted(PAYLOAD_MODES)},
         "created_directories": created,
         "state_directories": state,
         "sites_mount_kept": kept_sites_mount,
@@ -172,8 +179,7 @@ def install_record(target, digests, kept_sites_mount, package_parent, release_si
     return (json.dumps(record, indent=1, sort_keys=True) + "\n").encode()
 
 
-def install_payload(root, target, digests, report=print, owner=0, package_parent=None,
-                    release_signature=None):
+def install_payload(root, target, digests, report=print, owner=0, package_parent=None, release_signature=None):
     """Create each state directory and payload file; refuse any existing path.
 
     The one exception is /srv/sites when it is an empty mount root with the
@@ -181,8 +187,7 @@ def install_payload(root, target, digests, report=print, owner=0, package_parent
     After the state directories, the installer writes the install record.
     """
     kept_sites_mount = preflight.metadata(target / preflight.SITES_ROOT) is not None
-    record = install_record(target, digests, kept_sites_mount, package_parent,
-                            release_signature=release_signature)
+    record = install_record(target, digests, kept_sites_mount, package_parent, release_signature=release_signature)
     for name, mode in sorted(STATE_DIRS.items()):
         destination = target / name
         if name == preflight.SITES_ROOT and kept_sites_mount:
@@ -348,15 +353,17 @@ def seal_parent(digest):
     config_test()
     run("/usr/bin/systemctl", "stop", "lshttpd.service")
     wait_closed(PACKAGE_PORTS)
-    print("PASS OLS parent pinned; lshttpd stopped until a Rustiron generation renders a listener",
-          flush=True)
+    print("PASS OLS parent pinned; lshttpd stopped until a Rustiron generation renders a listener", flush=True)
     print(f"ols.parent_sha256={digest}", flush=True)
 
 
 def run(*arguments):
     print("RUN " + " ".join(arguments), flush=True)
     subprocess.run(
-        arguments, check=True, stdin=subprocess.DEVNULL, timeout=600,
+        arguments,
+        check=True,
+        stdin=subprocess.DEVNULL,
+        timeout=600,
         env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
     )
 
@@ -376,8 +383,11 @@ def check_ols_unit(show=None):
     mismatches = list(preflight.ols_unit_mismatches(OLS_UNIT_INSTALLED, show))
     if mismatches:
         raise ValueError("; ".join(mismatches))
-    print(f"PASS OLS unit {preflight.OLS_UNIT} KillMode=mixed from /{preflight.OLS_UNIT_DROPIN}; "
-          f"boot guard from /{preflight.OLS_GUARD_DROPIN}; no other drop-in", flush=True)
+    print(
+        f"PASS OLS unit {preflight.OLS_UNIT} KillMode=mixed from /{preflight.OLS_UNIT_DROPIN}; "
+        f"boot guard from /{preflight.OLS_GUARD_DROPIN}; no other drop-in",
+        flush=True,
+    )
 
 
 def prepare_acme_state(target=Path("/"), user="rustiron-acme", report=print, uid=None, gid=None):
@@ -466,8 +476,9 @@ def generate_receipt_key(target=Path("/"), runner=None, owner=0):
     for path in (private, public):
         if preflight.metadata(path) is not None:
             raise ValueError(f"receipt key /{path.relative_to(target)} exists")
-    (runner or run)("/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "",
-                    "-C", RECEIPT_KEY_COMMENT, "-f", str(private))
+    (runner or run)(
+        "/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", RECEIPT_KEY_COMMENT, "-f", str(private)
+    )
     for path, mode in ((private, 0o400), (public, 0o444)):
         os.chown(path, owner, owner, follow_symlinks=False)
         os.chmod(path, mode, follow_symlinks=False)
@@ -500,19 +511,27 @@ def main():
     parser.add_argument("management_root", type=Path)
     parser.add_argument("host_job_root", type=Path)
     parser.add_argument("job_profile", type=Path)
-    parser.add_argument("--release-signers", type=Path, default=None,
-                        help="OpenSSH allowed-signers file for rustiron-release-v1 verification")
-    parser.add_argument("--release-signer-id", default=None,
-                        help="Expected signer identity in --release-signers")
-    parser.add_argument("--allow-unsigned-lab", action="store_true",
-                        help="Explicitly allow unsigned management staging on disposable lab hosts")
+    parser.add_argument(
+        "--release-signers",
+        type=Path,
+        default=None,
+        help="OpenSSH allowed-signers file for rustiron-release-v1 verification",
+    )
+    parser.add_argument("--release-signer-id", default=None, help="Expected signer identity in --release-signers")
+    parser.add_argument(
+        "--allow-unsigned-lab",
+        action="store_true",
+        help="Explicitly allow unsigned management staging on disposable lab hosts",
+    )
     args = parser.parse_args()
     if (os.getuid(), os.geteuid(), os.getegid()) != (0, 0, 0):
         parser.error("root:root is required to install")
     os.umask(0o022)
     try:
         release_signature = preflight.check_release_trust(
-            args.management_root, args.release_signers, args.release_signer_id,
+            args.management_root,
+            args.release_signers,
+            args.release_signer_id,
             args.allow_unsigned_lab,
         )
         digests = {
@@ -550,8 +569,12 @@ def main():
     try:
         parent = package_parent_facts(Path("/"))
         install_payload(
-            args.install_root, Path("/"), digests, report,
-            package_parent=parent, release_signature=release_signature,
+            args.install_root,
+            Path("/"),
+            digests,
+            report,
+            package_parent=parent,
+            release_signature=release_signature,
         )
         configure_host()
         generate_receipt_key()

@@ -114,7 +114,7 @@ Operators on an enrolled AlmaLinux 10 host can then inspect status, check a sign
 
 ```sh
 python3 packaging/rustiron-updater.py status
-python3 packaging/rustiron-updater.py check --manifest-url https://releases.example.invalid/releases.json \
+python3 packaging/rustiron-updater.py check \
   --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
 python3 packaging/rustiron-updater.py plan --bundle rustiron-X.Y.Z-almalinux10-x86_64.tar.gz \
   --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
@@ -123,7 +123,7 @@ python3 packaging/rustiron-updater.py apply --bundle rustiron-X.Y.Z-almalinux10-
 python3 packaging/rustiron-updater.py rollback --update-dir /var/lib/rustiron/updates/STAMP --apply
 ```
 
-The updater verifies both the outer bundle signature and the inner `management/SHA256SUMS.sig` in `rustiron-release-v1`, delegates core payload replacement to `packaging/update-product.py`, preserves `/etc/rustiron-console/env` and SQLite databases during Console swaps, captures `console.before.tar.gz` for rollback, refuses downgrades unless `--allow-downgrade` is passed, and requires explicit `--migrate-journal` when a release raises the journal schema version. No supported public release server exists yet.
+The updater verifies both the outer bundle signature and the inner `management/SHA256SUMS.sig` in `rustiron-release-v1`, delegates core payload replacement to `packaging/update-product.py`, preserves `/etc/rustiron-console/env` and SQLite databases during Console swaps, captures `console.before.tar.gz` for rollback, refuses downgrades unless `--allow-downgrade` is passed, and requires explicit `--migrate-journal` when a release raises the journal schema version. Without `--manifest-file` or `--manifest-url`, `check` reads the signed `releases.json` (and its `.sig`) that each release publishes on GitHub Releases (`https://github.com/PerkyZZ999/RustIron/releases/latest/download/releases.json`, v0.4 item 95). `--write-result FILE` also writes the result as JSON (mode `0644`) for the Console. Releases are published there only with the owner's approval; until the first one is, `check` reports a fetch failure. No supported production release exists.
 
 ## After a failure
 

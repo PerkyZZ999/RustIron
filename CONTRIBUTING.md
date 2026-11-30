@@ -30,6 +30,7 @@ python3 scripts/prepare_sqlite.py --fetch
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features
+uvx ruff@0.17.6 check --no-cache   # or: pipx run ruff==0.17.6 check --no-cache
 python3 -m unittest discover -s scripts/tests -v
 bun run --cwd console verify
 bun run --cwd console check:browser

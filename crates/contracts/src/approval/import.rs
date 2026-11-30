@@ -17,9 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::migration::PhpVersion;
 use crate::{CanonicalObject, Id, Text, Timestamp};
 
-use super::{
-    ApprovalError, Hostname, Sha256Digest, SiteId, SiteQuotaLimits, header::Enrolled, types::*,
-};
+use super::{ApprovalError, Hostname, Sha256Digest, SiteId, SiteQuotaLimits, types::*};
 
 /// The export worker's entry limit (W435).
 const MAX_FILE_ENTRIES: u64 = 200_000;
@@ -382,17 +380,5 @@ pub fn check_import_binding(
     {
         return Err(ApprovalError::BindingMismatch);
     }
-    check_signed_header!(
-        plan,
-        grant,
-        Enrolled {
-            host_id: context.host_id,
-            host_epoch: context.host_epoch,
-            profile_digest: context.profile_digest,
-            requester: context.requester,
-            issuer: context.issuer,
-            signer_policy_epoch: context.signer_policy_epoch,
-            now: context.now
-        }
-    )
+    check_signed_header!(plan, grant, context)
 }

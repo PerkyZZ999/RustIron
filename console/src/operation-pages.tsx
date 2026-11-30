@@ -467,172 +467,209 @@ function FixturePlanDetail() {
         </span>
       </div>
       <div className="stack" style={{ maxWidth: 880 }}>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Approval</h2>
-            <span className="state ok">
-              <Glyph icon={Signature} />
-              Signature verified
-            </span>
-          </div>
-          <dl className="kv">
-            <dt>Issuer</dt>
-            <dd>
-              operator key <code>SHA256:Qm4…f2c</code>
-            </dd>
-            <dt>Requester</dt>
-            <dd>operator (CLI)</dd>
-            <dt>Scope</dt>
-            <dd>
-              <code>config_activate</code> on site_8KD2QW
-            </dd>
-            <dt>Valid</dt>
-            <dd className="tnum">16:06 → 16:36 UTC</dd>
-            <dt>Nonce</dt>
-            <dd>
-              <code>n_51f0…77ac</code> · used once
-            </dd>
-          </dl>
-        </section>
+        <PlanApprovalPanel />
         <QuietDetails
           title="Details"
           summary="Expected effects · risk and reversibility · 6 steps · plan identity · observations used"
         >
           <div className="stack">
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Expected effects</h2>
-              </div>
-              <ul className="list">
-                <li>
-                  <Glyph icon={FileCode} className="list-muted" />
-                  <span className="grow">
-                    <span className="t">Render generation 42 of the shop.lab.test include</span>
-                    <span className="s">PHP worker limit 6 → 8 · all other settings unchanged</span>
-                  </span>
-                </li>
-                <li>
-                  <Glyph icon={RefreshCw} className="list-warn" />
-                  <span className="grow">
-                    <span className="t">Gracefully restart OpenLiteSpeed</span>
-                    <span className="s">Global: affects all 8 registered sites</span>
-                  </span>
-                </li>
-                <li>
-                  <Glyph icon={Activity} className="list-muted" />
-                  <span className="grow">
-                    <span className="t">Probe every registered site</span>
-                    <span className="s">HTTP + generation header · 30 s timeout each</span>
-                  </span>
-                </li>
-              </ul>
-            </section>
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Risk and reversibility</h2>
-              </div>
-              <dl className="kv">
-                <dt>Blast radius</dt>
-                <dd>1 site changed · 8 sites restarted</dd>
-                <dt>Downtime estimate</dt>
-                <dd>
-                  <span className="state unknown">
-                    <Glyph icon={CircleDashed} />
-                    Unknown
-                  </span>{" "}
-                  <span className="cap">graceful restart; no measured baseline on this host</span>
-                </dd>
-                <dt>Data-loss exposure</dt>
-                <dd>None declared: configuration only, no database or file content</dd>
-                <dt>Reversibility</dt>
-                <dd>
-                  Switch back to verified generation 41 and restart. Does not roll back application
-                  data.
-                </dd>
-                <dt>Compensation</dt>
-                <dd>
-                  Signed last-known-good switch + bounded restart, only after a verified failure
-                </dd>
-                <dt>Limitations</dt>
-                <dd>Probes check headers, not WooCommerce checkout behaviour</dd>
-              </dl>
-            </section>
-            <section className="panel flush">
-              <div className="panel-head">
-                <h2>Steps</h2>
-              </div>
-              <TableScroll label="Plan steps" style={{ marginTop: 12 }}>
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th scope="col">#</th>
-                      <th scope="col">Step</th>
-                      <th scope="col">Precheck</th>
-                      <th scope="col">Verification</th>
-                      <th scope="col">Compensation</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {planSteps.map(([step, precheck, verification, compensation], index) => (
-                      <tr key={step}>
-                        <td className="tnum">{index + 1}</td>
-                        <td>{step}</td>
-                        <td>{precheck}</td>
-                        <td>{verification}</td>
-                        <td className={compensation === "None" ? "muted" : undefined}>
-                          {compensation}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableScroll>
-            </section>
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Plan identity</h2>
-              </div>
-              <dl className="kv">
-                <dt>Digest</dt>
-                <dd>
-                  <code>sha256:4b7d…e19c</code>
-                </dd>
-                <dt>Schema</dt>
-                <dd>plan v1</dd>
-                <dt>Host / epoch</dt>
-                <dd>lab-01 · 3</dd>
-                <dt>Profile</dt>
-                <dd>
-                  <code>sha256:a2f0…31bd</code>
-                </dd>
-                <dt>Generator</dt>
-                <dd>coordinator 0.4.0</dd>
-                <dt>Created</dt>
-                <dd className="tnum">24 Oct, 16:04 UTC</dd>
-              </dl>
-            </section>
-            <details className="disclose">
-              <summary>
-                <Glyph icon={FileText} />
-                <span>Observations used</span>
-                <Glyph icon={ChevronDown} className="chev" />
-              </summary>
-              <div className="d-body">
-                <ul className="list">
-                  {["Generation 41 active", "No drift in owned include", "8 sites registered"].map(
-                    (item) => (
-                      <li key={item}>
-                        <span className="grow">{item}</span>
-                        <span className="r tnum">16:03</span>
-                      </li>
-                    ),
-                  )}
-                </ul>
-              </div>
-            </details>
+            <PlanEffectsPanel />
+            <PlanRiskPanel />
+            <PlanStepsPanel />
+            <PlanIdentityPanel />
+            <PlanObservationsUsed />
           </div>
         </QuietDetails>
       </div>
     </Page>
+  );
+}
+
+/** The fixture plan's signed approval. */
+function PlanApprovalPanel() {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Approval</h2>
+        <span className="state ok">
+          <Glyph icon={Signature} />
+          Signature verified
+        </span>
+      </div>
+      <dl className="kv">
+        <dt>Issuer</dt>
+        <dd>
+          operator key <code>SHA256:Qm4…f2c</code>
+        </dd>
+        <dt>Requester</dt>
+        <dd>operator (CLI)</dd>
+        <dt>Scope</dt>
+        <dd>
+          <code>config_activate</code> on site_8KD2QW
+        </dd>
+        <dt>Valid</dt>
+        <dd className="tnum">16:06 → 16:36 UTC</dd>
+        <dt>Nonce</dt>
+        <dd>
+          <code>n_51f0…77ac</code> · used once
+        </dd>
+      </dl>
+    </section>
+  );
+}
+
+/** The fixture plan's expected effects. */
+function PlanEffectsPanel() {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Expected effects</h2>
+      </div>
+      <ul className="list">
+        <li>
+          <Glyph icon={FileCode} className="list-muted" />
+          <span className="grow">
+            <span className="t">Render generation 42 of the shop.lab.test include</span>
+            <span className="s">PHP worker limit 6 → 8 · all other settings unchanged</span>
+          </span>
+        </li>
+        <li>
+          <Glyph icon={RefreshCw} className="list-warn" />
+          <span className="grow">
+            <span className="t">Gracefully restart OpenLiteSpeed</span>
+            <span className="s">Global: affects all 8 registered sites</span>
+          </span>
+        </li>
+        <li>
+          <Glyph icon={Activity} className="list-muted" />
+          <span className="grow">
+            <span className="t">Probe every registered site</span>
+            <span className="s">HTTP + generation header · 30 s timeout each</span>
+          </span>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+/** The fixture plan's risk and reversibility. */
+function PlanRiskPanel() {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Risk and reversibility</h2>
+      </div>
+      <dl className="kv">
+        <dt>Blast radius</dt>
+        <dd>1 site changed · 8 sites restarted</dd>
+        <dt>Downtime estimate</dt>
+        <dd>
+          <span className="state unknown">
+            <Glyph icon={CircleDashed} />
+            Unknown
+          </span>{" "}
+          <span className="cap">graceful restart; no measured baseline on this host</span>
+        </dd>
+        <dt>Data-loss exposure</dt>
+        <dd>None declared: configuration only, no database or file content</dd>
+        <dt>Reversibility</dt>
+        <dd>
+          Switch back to verified generation 41 and restart. Does not roll back application data.
+        </dd>
+        <dt>Compensation</dt>
+        <dd>Signed last-known-good switch + bounded restart, only after a verified failure</dd>
+        <dt>Limitations</dt>
+        <dd>Probes check headers, not WooCommerce checkout behaviour</dd>
+      </dl>
+    </section>
+  );
+}
+
+/** The fixture plan's steps. */
+function PlanStepsPanel() {
+  return (
+    <section className="panel flush">
+      <div className="panel-head">
+        <h2>Steps</h2>
+      </div>
+      <TableScroll label="Plan steps" style={{ marginTop: 12 }}>
+        <table className="data">
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Step</th>
+              <th scope="col">Precheck</th>
+              <th scope="col">Verification</th>
+              <th scope="col">Compensation</th>
+            </tr>
+          </thead>
+          <tbody>
+            {planSteps.map(([step, precheck, verification, compensation], index) => (
+              <tr key={step}>
+                <td className="tnum">{index + 1}</td>
+                <td>{step}</td>
+                <td>{precheck}</td>
+                <td>{verification}</td>
+                <td className={compensation === "None" ? "muted" : undefined}>{compensation}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </section>
+  );
+}
+
+/** The fixture plan's identity. */
+function PlanIdentityPanel() {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Plan identity</h2>
+      </div>
+      <dl className="kv">
+        <dt>Digest</dt>
+        <dd>
+          <code>sha256:4b7d…e19c</code>
+        </dd>
+        <dt>Schema</dt>
+        <dd>plan v1</dd>
+        <dt>Host / epoch</dt>
+        <dd>lab-01 · 3</dd>
+        <dt>Profile</dt>
+        <dd>
+          <code>sha256:a2f0…31bd</code>
+        </dd>
+        <dt>Generator</dt>
+        <dd>coordinator 0.4.0</dd>
+        <dt>Created</dt>
+        <dd className="tnum">24 Oct, 16:04 UTC</dd>
+      </dl>
+    </section>
+  );
+}
+
+/** The observations the fixture plan used. */
+function PlanObservationsUsed() {
+  return (
+    <details className="disclose">
+      <summary>
+        <Glyph icon={FileText} />
+        <span>Observations used</span>
+        <Glyph icon={ChevronDown} className="chev" />
+      </summary>
+      <div className="d-body">
+        <ul className="list">
+          {["Generation 41 active", "No drift in owned include", "8 sites registered"].map(
+            (item) => (
+              <li key={item}>
+                <span className="grow">{item}</span>
+                <span className="r tnum">16:03</span>
+              </li>
+            ),
+          )}
+        </ul>
+      </div>
+    </details>
   );
 }

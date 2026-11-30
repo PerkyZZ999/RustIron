@@ -9,6 +9,7 @@ fail-closed CLI:
   rustiron-updater.py status [--json]
   rustiron-updater.py check (--manifest-file FILE | --manifest-url HTTPS_URL) \\
       --release-signers FILE --release-signer-id ID [--channel stable|beta] [--json]
+      [--write-result FILE]   (no --manifest-file/--manifest-url: the GitHub Releases index)
   rustiron-updater.py verify --bundle FILE --release-signers FILE --release-signer-id ID
   rustiron-updater.py plan --bundle FILE --release-signers FILE --release-signer-id ID \\
       [--job-profile PATH] [--console-dir PATH]
@@ -25,11 +26,11 @@ Security invariants:
 - Preserves `/var/lib/rustiron/install-record.json` untouched after `update-product.py`
   so native `update-product.py --rollback` remains 100% compatible.
 """
+
 from __future__ import annotations
 
 import argparse
 import datetime
-import gzip
 import hashlib
 import importlib.util
 import json
@@ -41,7 +42,6 @@ import sqlite3
 import stat
 import subprocess
 import sys
-import tarfile
 import tempfile
 import urllib.error
 import urllib.parse
@@ -105,6 +105,9 @@ def fetch_https_bounded(url: str, max_bytes: int, timeout: int = 60) -> bytes:
     except urllib.error.URLError as error:
         raise UpdaterError(f"failed to fetch {url}: {error}") from None
 
+
+# v0.4 item 95 (W898): the public channel index, published with each release.
+DEFAULT_MANIFEST_URL = "https://github.com/PerkyZZ999/RustIron/releases/latest/download/releases.json"
 
 JOURNAL = Path("var/lib/rustiron/executor/fixture-journal.sqlite")
 
@@ -231,8 +234,10 @@ def load_verified_index(
     fetcher=fetch_https_bounded,
 ) -> dict:
     """Load and SSHSIG-verify a `releases.json` channel index (local file or HTTPS URL)."""
-    if bool(manifest_file) == bool(manifest_url):
-        raise UpdaterError("provide exactly one of --manifest-file or --manifest-url")
+    if manifest_file is not None and manifest_url is not None:
+        raise UpdaterError("provide at most one of --manifest-file or --manifest-url")
+    if manifest_file is None and manifest_url is None:
+        manifest_url = DEFAULT_MANIFEST_URL
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="rustiron-index-"))
     os.chmod(tmp_dir, 0o700)
@@ -282,15 +287,10 @@ def check_for_update(
     if release is None:
         raise UpdaterError(f"channel {channel} points to missing release {latest_version}")
     current = status_doc.get("version")
-    if current is None:
-        available = True
-    else:
-        available = bundler.parse_semver(latest_version) > bundler.parse_semver(current)
+    available = current is None or bundler.parse_semver(latest_version) > bundler.parse_semver(current)
     cur_schema = status_doc.get("journal_schema_version")
     new_schema = release.get("journal_schema_version")
-    migration_needed = (
-        cur_schema is not None and new_schema is not None and int(new_schema) > int(cur_schema)
-    )
+    migration_needed = cur_schema is not None and new_schema is not None and int(new_schema) > int(cur_schema)
     return {
         "schema": "rustiron-update-check/1",
         "channel": channel,
@@ -384,7 +384,7 @@ def record_installed_version(target: Path, metadata: dict, bundle_sha256: str, u
         "journal_schema_version": metadata["journal_schema_version"],
         "bundle_sha256": bundle_sha256,
         "update_folder": update_folder,
-        "updated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "updated_at": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     dest = target / VERSION_RECORD
     bundler.write_atomic(dest, bundler.canonical_json(doc), 0o600)
@@ -479,8 +479,10 @@ def prepare_unprivileged_job_stage(work_dir: Path, job_profile: Path) -> tuple[P
         os.chmod(d, 0o755)
     script = area / "packaging" / "stage-job-tools.py"
     shutil.copyfile(HERE / "stage-job-tools.py", script)
-    shutil.copyfile(HERE.parent / "scripts" / "release" / "release_manifest.py",
-                    area / "scripts" / "release" / "release_manifest.py")
+    shutil.copyfile(
+        HERE.parent / "scripts" / "release" / "release_manifest.py",
+        area / "scripts" / "release" / "release_manifest.py",
+    )
     profile = area / "job-profile.toml"
     shutil.copyfile(job_profile, profile)
     for f in (script, area / "scripts" / "release" / "release_manifest.py", profile):
@@ -535,22 +537,43 @@ def _execute_plan_or_apply(args, do_apply: bool) -> dict:
             if args.root == Path("/") and os.geteuid() == 0:
                 script, profile = prepare_unprivileged_job_stage(work_dir, args.job_profile)
                 os.chown(job_parent, 65534, 65534)
-                job_cmd = ["/usr/sbin/runuser", "-u", "nobody", "--",
-                           "python3", str(script), str(profile), str(job_parent)]
+                job_cmd = [
+                    "/usr/sbin/runuser",
+                    "-u",
+                    "nobody",
+                    "--",
+                    "python3",
+                    str(script),
+                    str(profile),
+                    str(job_parent),
+                ]
             job_proc = run_cmd(job_cmd, capture=True)
             host_job_root = reported_path(job_proc.stdout, "host_job_root")
 
-            asm_proc = run_cmd([
-                "python3", str(HERE / "assemble-install-root.py"),
-                str(mgmt_root), str(host_job_root), str(args.job_profile), str(root_parent),
-            ], capture=True)
+            asm_proc = run_cmd(
+                [
+                    "python3",
+                    str(HERE / "assemble-install-root.py"),
+                    str(mgmt_root),
+                    str(host_job_root),
+                    str(args.job_profile),
+                    str(root_parent),
+                ],
+                capture=True,
+            )
             install_root = reported_path(asm_proc.stdout, "install_root")
 
             upd_cmd = [
-                "python3", str(HERE / "update-product.py"),
-                str(install_root), str(mgmt_root), str(host_job_root), str(args.job_profile),
-                "--release-signers", str(args.release_signers),
-                "--release-signer-id", args.release_signer_id,
+                "python3",
+                str(HERE / "update-product.py"),
+                str(install_root),
+                str(mgmt_root),
+                str(host_job_root),
+                str(args.job_profile),
+                "--release-signers",
+                str(args.release_signers),
+                "--release-signer-id",
+                args.release_signer_id,
             ]
             if do_apply:
                 upd_cmd.append("--apply")
@@ -587,7 +610,9 @@ def _execute_plan_or_apply(args, do_apply: bool) -> dict:
                     backup_out = (
                         Path(update_folder) / CONSOLE_BACKUP_NAME
                         if update_folder
-                        else args.root / product_updater.UPDATES / f"console-{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.tar.gz"
+                        else args.root
+                        / product_updater.UPDATES
+                        / f"console-{datetime.datetime.now(datetime.UTC).strftime('%Y%m%dT%H%M%SZ')}.tar.gz"
                     )
                     console_result = swap_console_dir(info["console_archive"], args.console_dir, backup_out)
                     if update_folder:
@@ -688,6 +713,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_check.add_argument("--channel", choices=bundler.VALID_CHANNELS, default="stable")
     p_check.add_argument("--root", type=Path, default=Path("/"))
     p_check.add_argument("--json", action="store_true")
+    p_check.add_argument(
+        "--write-result",
+        type=Path,
+        default=None,
+        help="Also write the check result JSON to this file (0644), for the Console",
+    )
 
     p_verify = sub.add_parser("verify", help="Verify a signed release bundle offline without installing")
     p_verify.add_argument("--bundle", type=Path, required=True)
@@ -734,11 +765,15 @@ def main(argv: list[str] | None = None) -> int:
             if args.json:
                 print(json.dumps(st, indent=2, sort_keys=True))
             else:
-                print(f"Installed: {st['installed']} | Version: {st['version'] or 'untracked'} | Commit: {st['git_commit'] or 'unknown'}")
+                print(
+                    f"Installed: {st['installed']} | Version: {st['version'] or 'untracked'} | Commit: {st['git_commit'] or 'unknown'}"
+                )
                 print(f"Payload files: {st['payload_files']} | Rollback points: {len(st['available_rollbacks'])}")
                 if st["release_signature"]:
                     sig = st["release_signature"]
-                    print(f"Release trust: verified={sig.get('verified')} signer={sig.get('signer_id')} ns={sig.get('namespace')}")
+                    print(
+                        f"Release trust: verified={sig.get('verified')} signer={sig.get('signer_id')} ns={sig.get('namespace')}"
+                    )
         elif args.command == "check":
             idx = load_verified_index(
                 release_signers=args.release_signers,
@@ -749,23 +784,38 @@ def main(argv: list[str] | None = None) -> int:
             )
             st = read_installed_status(args.root)
             res = check_for_update(idx, st, channel=args.channel)
+            if args.write_result is not None:
+                bundler.write_atomic(
+                    args.write_result, (json.dumps(res, indent=2, sort_keys=True) + "\n").encode(), 0o644
+                )
             if args.json:
                 print(json.dumps(res, indent=2, sort_keys=True))
             else:
                 state = "UPDATE AVAILABLE" if res["update_available"] else "UP TO DATE"
-                print(f"{state} (channel={res['channel']}): installed={res['current_version'] or 'none'} latest={res['latest_version']}")
+                print(
+                    f"{state} (channel={res['channel']}): installed={res['current_version'] or 'none'} latest={res['latest_version']}"
+                )
                 if res.get("journal_migration_required"):
                     print("NOTICE: journal schema migration required (--migrate-journal after Runbook 16 review)")
         elif args.command == "verify":
             with bundler.verified_bundle_dir(
-                args.bundle, args.release_signers, args.release_signer_id,
-                sig_path=args.sig, expected_sha256=args.expected_sha256,
+                args.bundle,
+                args.release_signers,
+                args.release_signer_id,
+                sig_path=args.sig,
+                expected_sha256=args.expected_sha256,
             ) as info:
-                print(json.dumps({
-                    "verified": True,
-                    "bundle_sha256": info["bundle_sha256"],
-                    "metadata": info["metadata"],
-                }, indent=2, sort_keys=True))
+                print(
+                    json.dumps(
+                        {
+                            "verified": True,
+                            "bundle_sha256": info["bundle_sha256"],
+                            "metadata": info["metadata"],
+                        },
+                        indent=2,
+                        sort_keys=True,
+                    )
+                )
         elif args.command in ("plan", "apply"):
             if args.bundle is None and args.manifest_file is None and args.manifest_url is None:
                 raise UpdaterError("provide --bundle, --manifest-file, or --manifest-url")

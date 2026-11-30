@@ -7,11 +7,17 @@ import { useState } from "react";
 
 import { BackupScheduleWizard } from "./backup-migration-wizards";
 import { isRealHost, useData } from "./data";
-import { DnsRecordEditorPanel, SslActionPanel } from "./hosting-wizards";
+import { DnsRecordEditorPanel, SslActionPanel } from "./hosting-dns";
 import type { Site } from "./fixture";
-import { type DomainRecord, fixtureDomains, liveApps, liveDomains } from "./platform-data";
+import {
+  type AppRecord,
+  type DomainRecord,
+  fixtureDomains,
+  liveApps,
+  liveDomains,
+} from "./platform-data";
 import { InspectorPanel } from "./inspector";
-import { copyText, Crumbs, EmptyState, Glyph, Page, TableScroll } from "./ui";
+import { copyText, Crumbs, EmptyState, Glyph, Page, TableScroll, FactCard } from "./ui";
 
 const recoveryTabItems = [
   { to: "/recovery", label: "Overview" },
@@ -519,79 +525,11 @@ export function DomainDnsPage({ hostname }: { hostname: string }) {
 
       <DnsRecordEditorPanel hostname={hostname} />
 
-      <section className="grid g4" aria-label="Zone summary">
-        <article className="panel metric">
-          <div className="m-head">Authority</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            PowerDNS 5.1
-          </div>
-          <div className="m-detail">SQLite backend · authoritative primary</div>
-        </article>
-        <article className="panel metric">
-          <div className="m-head">Transfer</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            TSIG AXFR
-          </div>
-          <div className="m-detail">Signed transfer authority to secondary</div>
-        </article>
-        <article className="panel metric">
-          <div className="m-head">DNSSEC</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            Disabled
-          </div>
-          <div className="m-detail">Unsigned primary zone</div>
-        </article>
-        <article className="panel metric">
-          <div className="m-head">Zone</div>
-          <div className="m-val mono" style={{ fontSize: 18 }}>
-            {domain.dnsZone.split(" ")[0]}
-          </div>
-          <div className="m-detail">Compare-and-set serial increment</div>
-        </article>
-      </section>
+      <ZoneSummary domain={domain} />
 
       {isLive ? (
         liveDnsOps.length > 0 ? (
-          <section className="panel flush" aria-label="Recorded DNS operations">
-            <div className="panel-head" style={{ padding: "14px 16px 10px" }}>
-              <h2>Recorded DNS journal operations</h2>
-              <span className="meta">Live host journal · inspect RRsets via pdnsutil</span>
-            </div>
-            <TableScroll label="Recorded DNS journal operations">
-              <table className="data">
-                <thead>
-                  <tr>
-                    <th>Operation</th>
-                    <th>Kind</th>
-                    <th>State</th>
-                    <th>Zone / subject</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {liveDnsOps.map((op) => (
-                    <tr key={op.operation_id}>
-                      <td>
-                        <Link
-                          className="mono"
-                          to="/operations/$operationId"
-                          params={{ operationId: op.operation_id }}
-                        >
-                          {op.operation_id}
-                        </Link>
-                      </td>
-                      <td className="mono">{op.kind}</td>
-                      <td>
-                        <span className={op.state === "succeeded" ? "pill ok" : "pill warn"}>
-                          {op.state}
-                        </span>
-                      </td>
-                      <td className="mono">{op.site_id}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableScroll>
-          </section>
+          <LiveDnsOperations liveDnsOps={liveDnsOps} />
         ) : (
           <EmptyState
             icon={Globe}
@@ -615,78 +553,7 @@ export function DomainDnsPage({ hostname }: { hostname: string }) {
           />
         )
       ) : (
-        <section className="panel flush" aria-label="Zone records grouped by ownership">
-          <div className="panel-head" style={{ padding: "14px 16px 10px" }}>
-            <h2>Records for {hostname}</h2>
-            <span className="meta">Grouped by Rustiron ownership boundary</span>
-          </div>
-          <TableScroll label={`DNS records for ${hostname}`}>
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Type</th>
-                  <th>Value</th>
-                  <th>TTL</th>
-                  <th>Ownership</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td className="mono">{label}</td>
-                  <td className="mono">A</td>
-                  <td className="mono">192.0.2.10</td>
-                  <td className="tnum">300</td>
-                  <td>
-                    <span className="owner-badge">Managed</span>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="mono">{label}</td>
-                  <td className="mono">AAAA</td>
-                  <td className="mono">2001:db8::10</td>
-                  <td className="tnum">300</td>
-                  <td>
-                    <span className="owner-badge">Managed</span>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="mono">{label}</td>
-                  <td className="mono">MX</td>
-                  <td className="mono">10 mail.external.example.</td>
-                  <td className="tnum">3600</td>
-                  <td>
-                    <span className="owner-badge host">
-                      <Glyph icon={Lock} /> Protected mail
-                    </span>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="mono">{label}</td>
-                  <td className="mono">TXT</td>
-                  <td className="mono">&quot;v=spf1 include:mail.external.example -all&quot;</td>
-                  <td className="tnum">3600</td>
-                  <td>
-                    <span className="owner-badge host">
-                      <Glyph icon={Lock} /> Protected mail
-                    </span>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="mono">_dmarc.{label}</td>
-                  <td className="mono">TXT</td>
-                  <td className="mono">&quot;v=DMARC1; p=quarantine&quot;</td>
-                  <td className="tnum">3600</td>
-                  <td>
-                    <span className="owner-badge host">
-                      <Glyph icon={Lock} /> Protected mail
-                    </span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </TableScroll>
-        </section>
+        <FixtureZoneRecords hostname={hostname} label={label} />
       )}
 
       <p className="cap">
@@ -698,6 +565,133 @@ export function DomainDnsPage({ hostname }: { hostname: string }) {
         ).
       </p>
     </Page>
+  );
+}
+
+/** The zone's authority, transfer, DNSSEC, and serial. */
+function ZoneSummary({ domain }: { domain: DomainRecord }) {
+  return (
+    <section className="grid g4" aria-label="Zone summary">
+      <FactCard
+        head="Authority"
+        value="PowerDNS 5.1"
+        detail="SQLite backend · authoritative primary"
+      />
+      <FactCard head="Transfer" value="TSIG AXFR" detail="Signed transfer authority to secondary" />
+      <FactCard head="DNSSEC" value="Disabled" detail="Unsigned primary zone" />
+      <article className="panel metric">
+        <div className="m-head">Zone</div>
+        <div className="m-val mono" style={{ fontSize: 18 }}>
+          {domain.dnsZone.split(" ")[0]}
+        </div>
+        <div className="m-detail">Compare-and-set serial increment</div>
+      </article>
+    </section>
+  );
+}
+
+/** The recorded DNS journal operations of a live host. */
+function LiveDnsOperations({
+  liveDnsOps,
+}: {
+  liveDnsOps: NonNullable<ReturnType<typeof useData>["observation"]>["operations"];
+}) {
+  return (
+    <section className="panel flush" aria-label="Recorded DNS operations">
+      <div className="panel-head" style={{ padding: "14px 16px 10px" }}>
+        <h2>Recorded DNS journal operations</h2>
+        <span className="meta">Live host journal · inspect RRsets via pdnsutil</span>
+      </div>
+      <TableScroll label="Recorded DNS journal operations">
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Operation</th>
+              <th>Kind</th>
+              <th>State</th>
+              <th>Zone / subject</th>
+            </tr>
+          </thead>
+          <tbody>
+            {liveDnsOps.map((op) => (
+              <tr key={op.operation_id}>
+                <td>
+                  <Link
+                    className="mono"
+                    to="/operations/$operationId"
+                    params={{ operationId: op.operation_id }}
+                  >
+                    {op.operation_id}
+                  </Link>
+                </td>
+                <td className="mono">{op.kind}</td>
+                <td>
+                  <span className={op.state === "succeeded" ? "pill ok" : "pill warn"}>
+                    {op.state}
+                  </span>
+                </td>
+                <td className="mono">{op.site_id}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </section>
+  );
+}
+
+/** W897 (item 133): the fixture zone's records: name, type, value, TTL, and whether it is a protected mail record. */
+function fixtureZoneRows(label: string): [string, string, string, number, boolean][] {
+  return [
+    [label, "A", "192.0.2.10", 300, false],
+    [label, "AAAA", "2001:db8::10", 300, false],
+    [label, "MX", "10 mail.external.example.", 3600, true],
+    [label, "TXT", '"v=spf1 include:mail.external.example -all"', 3600, true],
+    [`_dmarc.${label}`, "TXT", '"v=DMARC1; p=quarantine"', 3600, true],
+  ];
+}
+
+/** The fixture zone records, grouped by ownership. */
+function FixtureZoneRecords({ hostname, label }: { hostname: string; label: string }) {
+  return (
+    <section className="panel flush" aria-label="Zone records grouped by ownership">
+      <div className="panel-head" style={{ padding: "14px 16px 10px" }}>
+        <h2>Records for {hostname}</h2>
+        <span className="meta">Grouped by Rustiron ownership boundary</span>
+      </div>
+      <TableScroll label={`DNS records for ${hostname}`}>
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Value</th>
+              <th>TTL</th>
+              <th>Ownership</th>
+            </tr>
+          </thead>
+          <tbody>
+            {fixtureZoneRows(label).map(([name, type, value, ttl, mail]) => (
+              <tr key={`${name} ${type}`}>
+                <td className="mono">{name}</td>
+                <td className="mono">{type}</td>
+                <td className="mono">{value}</td>
+                <td className="tnum">{ttl}</td>
+                <td>
+                  {mail ? (
+                    <span className="owner-badge host">
+                      <Glyph icon={Lock} /> Protected mail
+                    </span>
+                  ) : (
+                    <span className="owner-badge">Managed</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </section>
   );
 }
 
@@ -825,22 +819,7 @@ export function EmDashMigrationDetailPage({ migrationId }: { migrationId: string
           </Link>
         </div>
         {liveEmDash ? (
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Observed EmDash workload</h2>
-              <span className={`pill ${liveEmDash.servingKind}`}>{liveEmDash.serving}</span>
-            </div>
-            <dl className="kv">
-              <dt>Hostname</dt>
-              <dd className="mono">{liveEmDash.hostname}</dd>
-              <dt>Runtime profile</dt>
-              <dd className="mono">{liveEmDash.runtimeProfile}</dd>
-              <dt>Active release</dt>
-              <dd className="mono">{liveEmDash.currentRelease}</dd>
-              <dt>Backup model</dt>
-              <dd>{liveEmDash.sqliteBackup}</dd>
-            </dl>
-          </section>
+          <ObservedEmDashWorkload liveEmDash={liveEmDash} />
         ) : (
           <EmptyState
             icon={Layers}
@@ -895,67 +874,9 @@ export function EmDashMigrationDetailPage({ migrationId }: { migrationId: string
         </div>
       </div>
 
-      <section className="grid g4" aria-label="EmDash migration summary">
-        <article className="panel metric">
-          <div className="m-head">Incumbent WordPress</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            200 OK · untouched
-          </div>
-          <div className="m-detail">Source blog.lab.test continues serving</div>
-        </article>
-        <article className="panel metric">
-          <div className="m-head">Content &amp; media</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            42 posts · 14 media
-          </div>
-          <div className="m-detail">Every media SHA-256 verified</div>
-        </article>
-        <article className="panel metric">
-          <div className="m-head">Links &amp; redirects</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            100% rewritten
-          </div>
-          <div className="m-detail">301 redirect rules verified live</div>
-        </article>
-        <article className="panel metric">
-          <div className="m-head">Drafts &amp; FTS5</div>
-          <div className="m-val" style={{ fontSize: 20 }}>
-            Drafts 404 · FTS5 ok
-          </div>
-          <div className="m-detail">No private draft exposed publicly</div>
-        </article>
-      </section>
+      <FixtureMigrationSummary />
 
-      <section className="panel flush" aria-label="Side-by-side verification checks">
-        <div className="panel-head" style={{ padding: "14px 16px 10px" }}>
-          <h2>Side-by-side verification (packaging/wordpress-to-emdash.py)</h2>
-          <span className="meta">Read-only migration parity evidence</span>
-        </div>
-        <TableScroll label="WordPress to EmDash verification checks">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Check</th>
-                <th>Source (WordPress)</th>
-                <th>Target (EmDash 1.6.0)</th>
-                <th>Verification</th>
-              </tr>
-            </thead>
-            <tbody>
-              {emdashMigrationChecks.map(([check, src, dst, result, kind]) => (
-                <tr key={check}>
-                  <td>{check}</td>
-                  <td className="mono">{src}</td>
-                  <td className="mono">{dst}</td>
-                  <td>
-                    <span className={kind === "ok" ? "pill ok" : "owner-badge host"}>{result}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
-      </section>
+      <FixtureMigrationChecks />
 
       <div className="attention warn">
         <div className="att-body">
@@ -969,5 +890,91 @@ export function EmDashMigrationDetailPage({ migrationId }: { migrationId: string
         </Link>
       </div>
     </Page>
+  );
+}
+
+/** The observed EmDash site on a live host. */
+function ObservedEmDashWorkload({ liveEmDash }: { liveEmDash: AppRecord }) {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Observed EmDash workload</h2>
+        <span className={`pill ${liveEmDash.servingKind}`}>{liveEmDash.serving}</span>
+      </div>
+      <dl className="kv">
+        <dt>Hostname</dt>
+        <dd className="mono">{liveEmDash.hostname}</dd>
+        <dt>Runtime profile</dt>
+        <dd className="mono">{liveEmDash.runtimeProfile}</dd>
+        <dt>Active release</dt>
+        <dd className="mono">{liveEmDash.currentRelease}</dd>
+        <dt>Backup model</dt>
+        <dd>{liveEmDash.sqliteBackup}</dd>
+      </dl>
+    </section>
+  );
+}
+
+/** The fixture rehearsal's four summary facts. */
+function FixtureMigrationSummary() {
+  return (
+    <section className="grid g4" aria-label="EmDash migration summary">
+      <FactCard
+        head="Incumbent WordPress"
+        value="200 OK · untouched"
+        detail="Source blog.lab.test continues serving"
+      />
+      <FactCard
+        head="Content & media"
+        value="42 posts · 14 media"
+        detail="Every media SHA-256 verified"
+      />
+      <FactCard
+        head="Links & redirects"
+        value="100% rewritten"
+        detail="301 redirect rules verified live"
+      />
+      <FactCard
+        head="Drafts & FTS5"
+        value="Drafts 404 · FTS5 ok"
+        detail="No private draft exposed publicly"
+      />
+    </section>
+  );
+}
+
+/** The fixture rehearsal's side-by-side checks. */
+function FixtureMigrationChecks() {
+  return (
+    <section className="panel flush" aria-label="Side-by-side verification checks">
+      <div className="panel-head" style={{ padding: "14px 16px 10px" }}>
+        <h2>Side-by-side verification (packaging/wordpress-to-emdash.py)</h2>
+        <span className="meta">Read-only migration parity evidence</span>
+      </div>
+      <TableScroll label="WordPress to EmDash verification checks">
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Check</th>
+              <th>Source (WordPress)</th>
+              <th>Target (EmDash 1.6.0)</th>
+              <th>Verification</th>
+            </tr>
+          </thead>
+          <tbody>
+            {emdashMigrationChecks.map(([check, src, dst, result, kind]) => (
+              <tr key={check}>
+                <td>{check}</td>
+                <td className="mono">{src}</td>
+                <td className="mono">{dst}</td>
+                <td>
+                  <span className={kind === "ok" ? "pill ok" : "owner-badge host"}>{result}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </section>
   );
 }

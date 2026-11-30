@@ -1,8 +1,12 @@
+# W860 (item 85): src/server.ts is found from package.json, so it is not listed.
+# e2e/check.ts is the browser-check tool: its @axe-core/playwright import is a
+# dev dependency on purpose, and Fallow reports it as a warning only.
 entry = [
   "src/main.tsx",
-  "src/server.ts",
   "src/overview.test.tsx",
   "src/live.test.tsx",
+  "src/live-host.test.tsx",
+  "src/live-records.test.tsx",
   "src/platform.test.tsx",
   "src/backend-server.test.ts",
   "src/write-workflows.test.ts",

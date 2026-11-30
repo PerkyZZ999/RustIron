@@ -51,6 +51,20 @@ export function useCalmMotion(): boolean {
   return system || preferCalm;
 }
 
+/**
+ * W897 (item 133): the value to draw. It starts at 0 and moves to `value` on the
+ * next frame, so the change animates; under calm motion it starts at `value`.
+ */
+function useShownValue(value: number): { calm: boolean; shown: number } {
+  const calm = useCalmMotion();
+  const [shown, setShown] = useState(calm ? value : 0);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(value));
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return { calm, shown };
+}
+
 /** A number that counts to its value on arrival and on every change. */
 export function AnimatedNumber({
   value,
@@ -63,12 +77,7 @@ export function AnimatedNumber({
   suffix?: string;
   className?: string;
 }) {
-  const calm = useCalmMotion();
-  const [shown, setShown] = useState(calm ? value : 0);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setShown(value));
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
+  const { calm, shown } = useShownValue(value);
   // The animated digits live in a shadow root that screen readers may skip.
   const text = `${new Intl.NumberFormat("en-US", format).format(value)}${suffix ?? ""}`;
   return (
@@ -118,12 +127,7 @@ export function FillMeter({
   tone?: MeterTone;
   className?: string;
 }) {
-  const calm = useCalmMotion();
-  const [shown, setShown] = useState(calm ? value : 0);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setShown(value));
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
+  const { shown } = useShownValue(value);
   return (
     <Meter value={shown} aria-label={label} className={className}>
       <MeterTrack className="h-1.5 rounded-full">

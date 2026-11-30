@@ -118,7 +118,7 @@ fn exponent_token_is_rejected_even_if_its_value_is_integral() {
 
 #[test]
 fn non_object_root_is_rejected() {
-    invalid(br#"[{}]"#);
+    invalid(br"[{}]");
 }
 
 #[test]

@@ -21,6 +21,7 @@ Signing keys MUST stay off-host; this wizard never creates or reads a private
 plan or release signing key. Experimental pre-release tooling — no supported
 public product release exists yet.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -33,7 +34,6 @@ from pathlib import Path
 import re
 import secrets
 import shlex
-import stat
 import subprocess
 import sys
 import tempfile
@@ -190,8 +190,15 @@ def validate_config(cfg: WizardConfig) -> None:
     elif cfg.caddy_ipv4 is not None:
         raise WizardError("--caddy-ipv4 is only valid with --ingress-mode caddy_multi_ip")
     if cfg.ingress_mode == "caddy_edge_over_ols":
-        if not 1024 <= cfg.ols_loopback_port <= 65535 or cfg.ols_loopback_port in (2019, 3306, 5432, cfg.ols_webadmin_port):
-            raise WizardError("--ols-loopback-port must be an unprivileged port other than 2019, 3306, 5432, or WebAdmin")
+        if not 1024 <= cfg.ols_loopback_port <= 65535 or cfg.ols_loopback_port in (
+            2019,
+            3306,
+            5432,
+            cfg.ols_webadmin_port,
+        ):
+            raise WizardError(
+                "--ols-loopback-port must be an unprivileged port other than 2019, 3306, 5432, or WebAdmin"
+            )
 
 
 def inspect_host(root: Path = Path("/")) -> dict:
@@ -270,11 +277,7 @@ def render_ssh_dropin(ssh_port: int) -> str:
 
 def render_ols_listener_dropin(public_ipv4: str) -> str:
     """Systemd drop-in allowing local OLS listener checks on the enrolled host IP."""
-    return (
-        "# Rustiron enrolled OLS listener IP allowlist (W646).\n"
-        "[Service]\n"
-        f"IPAddressAllow={public_ipv4}/32\n"
-    )
+    return f"# Rustiron enrolled OLS listener IP allowlist (W646).\n[Service]\nIPAddressAllow={public_ipv4}/32\n"
 
 
 CONSOLE_OBSERVE_SCRIPT = Path(__file__).resolve().parent / "console" / "rustiron-console-observe"
@@ -467,122 +470,138 @@ def build_plan(cfg: WizardConfig, host_facts: dict) -> dict:
     validate_config(cfg)
     steps: list[dict] = []
 
-    steps.append({
-        "id": "os_update_and_packages",
-        "title": "Update AlmaLinux 10 and install pinned hosting dependencies",
-        "automated_in_apply": False,
-        "commands": [
-            "dnf -y upgrade",
-            "dnf -y install epel-release policycoreutils-python-utils selinux-policy-devel "
-            "firewalld audit mariadb-server certbot restic nodejs xfsprogs",
-            "rpm -Uvh https://rpms.litespeedtech.com/centos/litespeed-repo-1.3-1.el10.noarch.rpm",
-            "dnf -y install openlitespeed lsphp84 lsphp84-common lsphp84-mysqlnd lsphp84-gd "
-            "lsphp84-intl lsphp84-mbstring lsphp84-opcache lsphp84-xml lsphp84-zip lsphp84-curl",
-        ],
-    })
+    steps.append(
+        {
+            "id": "os_update_and_packages",
+            "title": "Update AlmaLinux 10 and install pinned hosting dependencies",
+            "automated_in_apply": False,
+            "commands": [
+                "dnf -y upgrade",
+                "dnf -y install epel-release policycoreutils-python-utils selinux-policy-devel "
+                "firewalld audit mariadb-server certbot restic nodejs xfsprogs",
+                "rpm -Uvh https://rpms.litespeedtech.com/centos/litespeed-repo-1.3-1.el10.noarch.rpm",
+                "dnf -y install openlitespeed lsphp84 lsphp84-common lsphp84-mysqlnd lsphp84-gd "
+                "lsphp84-intl lsphp84-mbstring lsphp84-opcache lsphp84-xml lsphp84-zip lsphp84-curl",
+            ],
+        }
+    )
 
     if cfg.enable_postgres:
-        steps.append({
-            "id": "postgresql_18_setup",
-            "title": "Install and harden PostgreSQL 18 (18.7+ PGDG EL-10, loopback + SCRAM-SHA-256)",
-            "automated_in_apply": False,
-            "already_installed": bool(host_facts.get("packages", {}).get("postgresql18", False)),
+        steps.append(
+            {
+                "id": "postgresql_18_setup",
+                "title": "Install and harden PostgreSQL 18 (18.7+ PGDG EL-10, loopback + SCRAM-SHA-256)",
+                "automated_in_apply": False,
+                "already_installed": bool(host_facts.get("packages", {}).get("postgresql18", False)),
+                "commands": [
+                    "curl -fsSL https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-RHEL -o /etc/pki/rpm-gpg/PGDG-RPM-GPG-KEY-RHEL",
+                    "(cd /etc/pki/rpm-gpg && sha256sum -c /opt/rustiron/packaging/repos/pgdg-keys.sha256)",
+                    "install -m 0644 packaging/repos/rustiron-pgdg-18.repo /etc/yum.repos.d/rustiron-pgdg-18.repo",
+                    "dnf -y install postgresql18-server postgresql18 postgresql18-libs",
+                    # W662-F2: label the PGDG server postgresql_exec_t (rustiron_app.fc) so it runs as postgresql_t.
+                    "restorecon -RF /usr/pgsql-18/bin",
+                    "/usr/pgsql-18/bin/postgresql-18-setup initdb",
+                    "install -d -m 0700 -o postgres -g postgres /var/lib/pgsql/18/data/conf.d",
+                    "install -m 0600 -o postgres -g postgres /usr/share/rustiron/postgres/zz-rustiron-loopback.conf /var/lib/pgsql/18/data/conf.d/zz-rustiron-loopback.conf",
+                    "install -m 0600 -o postgres -g postgres /usr/share/rustiron/postgres/pg_hba.conf /var/lib/pgsql/18/data/pg_hba.conf",
+                    "grep -qxF \"include_dir = 'conf.d'\" /var/lib/pgsql/18/data/postgresql.conf || echo \"include_dir = 'conf.d'\" >> /var/lib/pgsql/18/data/postgresql.conf",
+                    "systemctl enable --now postgresql-18.service",
+                ],
+            }
+        )
+
+    steps.append(
+        {
+            "id": "ssh_hardening",
+            "title": "Enforce key-only SSH overriding cloud-init defaults",
+            "automated_in_apply": True,
+            "target_file": "/etc/ssh/sshd_config.d/01-rustiron-ssh.conf",
+            "content_preview": render_ssh_dropin(cfg.ssh_port),
+            "commands": ["sshd -t && systemctl reload sshd"],
+        }
+    )
+
+    steps.append(
+        {
+            "id": "selinux_enforcing",
+            "title": "Ensure SELinux Enforcing mode (reboot with /.autorelabel if disabled)",
+            "automated_in_apply": True,
+            "reboot_required": bool(host_facts.get("selinux_reboot_needed", True)),
             "commands": [
-                "curl -fsSL https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-RHEL -o /etc/pki/rpm-gpg/PGDG-RPM-GPG-KEY-RHEL",
-                "(cd /etc/pki/rpm-gpg && sha256sum -c /opt/rustiron/packaging/repos/pgdg-keys.sha256)",
-                "install -m 0644 packaging/repos/rustiron-pgdg-18.repo /etc/yum.repos.d/rustiron-pgdg-18.repo",
-                "dnf -y install postgresql18-server postgresql18 postgresql18-libs",
-                # W662-F2: label the PGDG server postgresql_exec_t (rustiron_app.fc) so it runs as postgresql_t.
-                "restorecon -RF /usr/pgsql-18/bin",
-                "/usr/pgsql-18/bin/postgresql-18-setup initdb",
-                "install -d -m 0700 -o postgres -g postgres /var/lib/pgsql/18/data/conf.d",
-                "install -m 0600 -o postgres -g postgres /usr/share/rustiron/postgres/zz-rustiron-loopback.conf /var/lib/pgsql/18/data/conf.d/zz-rustiron-loopback.conf",
-                "install -m 0600 -o postgres -g postgres /usr/share/rustiron/postgres/pg_hba.conf /var/lib/pgsql/18/data/pg_hba.conf",
-                "grep -qxF \"include_dir = 'conf.d'\" /var/lib/pgsql/18/data/postgresql.conf || echo \"include_dir = 'conf.d'\" >> /var/lib/pgsql/18/data/postgresql.conf",
-                "systemctl enable --now postgresql-18.service",
+                "sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config",
+                "touch /.autorelabel && systemctl reboot",
             ],
-        })
-
-    steps.append({
-        "id": "ssh_hardening",
-        "title": "Enforce key-only SSH overriding cloud-init defaults",
-        "automated_in_apply": True,
-        "target_file": "/etc/ssh/sshd_config.d/01-rustiron-ssh.conf",
-        "content_preview": render_ssh_dropin(cfg.ssh_port),
-        "commands": ["sshd -t && systemctl reload sshd"],
-    })
-
-    steps.append({
-        "id": "selinux_enforcing",
-        "title": "Ensure SELinux Enforcing mode (reboot with /.autorelabel if disabled)",
-        "automated_in_apply": True,
-        "reboot_required": bool(host_facts.get("selinux_reboot_needed", True)),
-        "commands": [
-            "sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config",
-            "touch /.autorelabel && systemctl reboot",
-        ],
-    })
+        }
+    )
 
     if cfg.sites_xfs_loopback_gib > 0:
-        steps.append({
-            "id": "sites_xfs_usrquota",
-            "title": f"Provision dedicated {cfg.sites_xfs_loopback_gib} GiB XFS usrquota volume for /srv/sites",
-            "automated_in_apply": True,
-            "already_mounted": bool(host_facts.get("sites_usrquota_mounted", False)),
+        steps.append(
+            {
+                "id": "sites_xfs_usrquota",
+                "title": f"Provision dedicated {cfg.sites_xfs_loopback_gib} GiB XFS usrquota volume for /srv/sites",
+                "automated_in_apply": True,
+                "already_mounted": bool(host_facts.get("sites_usrquota_mounted", False)),
+                "commands": [
+                    f"truncate -s {cfg.sites_xfs_loopback_gib}G /var/lib/rustiron-sites.img",
+                    "mkfs.xfs /var/lib/rustiron-sites.img",
+                    "mkdir -p /srv/sites && chmod 0755 /srv/sites",
+                    "echo '/var/lib/rustiron-sites.img /srv/sites xfs loop,usrquota 0 0' >> /etc/fstab",
+                    "mount -a && restorecon -v /srv/sites",
+                ],
+            }
+        )
+
+    steps.append(
+        {
+            "id": "stage_and_install_rustiron",
+            "title": "Stage, verify off-host release signature (rustiron-release-v1), and install Rustiron",
+            "automated_in_apply": False,
             "commands": [
-                f"truncate -s {cfg.sites_xfs_loopback_gib}G /var/lib/rustiron-sites.img",
-                "mkfs.xfs /var/lib/rustiron-sites.img",
-                "mkdir -p /srv/sites && chmod 0755 /srv/sites",
-                "echo '/var/lib/rustiron-sites.img /srv/sites xfs loop,usrquota 0 0' >> /etc/fstab",
-                "mount -a && restorecon -v /srv/sites",
+                "python3 scripts/prepare_sqlite.py --fetch",
+                "sh packaging/stage-product.sh /var/tmp/rustiron-stage",
+                f"python3 packaging/stage-job-tools.py {shlex.quote(cfg.job_profile)} /var/tmp/rustiron-jobs",
+                "# Off-host on operator workstation: sign MANAGEMENT_ROOT/SHA256SUMS in namespace rustiron-release-v1",
+                f"python3 packaging/install-preflight.py <MANAGEMENT_ROOT> <HOST_JOB_ROOT> {shlex.quote(cfg.job_profile)} "
+                "--release-signers /etc/rustiron/release-allowed-signers --release-signer-id <RELEASE_SIGNER_ID>",
+                f"python3 packaging/assemble-install-root.py <MANAGEMENT_ROOT> <HOST_JOB_ROOT> {shlex.quote(cfg.job_profile)} /root/rustiron-root",
+                f"python3 packaging/install-product.py <INSTALL_ROOT> <MANAGEMENT_ROOT> <HOST_JOB_ROOT> {shlex.quote(cfg.job_profile)} "
+                "--release-signers /etc/rustiron/release-allowed-signers --release-signer-id <RELEASE_SIGNER_ID>",
             ],
-        })
+        }
+    )
 
-    steps.append({
-        "id": "stage_and_install_rustiron",
-        "title": "Stage, verify off-host release signature (rustiron-release-v1), and install Rustiron",
-        "automated_in_apply": False,
-        "commands": [
-            "python3 scripts/prepare_sqlite.py --fetch",
-            "sh packaging/stage-product.sh /var/tmp/rustiron-stage",
-            f"python3 packaging/stage-job-tools.py {shlex.quote(cfg.job_profile)} /var/tmp/rustiron-jobs",
-            "# Off-host on operator workstation: sign MANAGEMENT_ROOT/SHA256SUMS in namespace rustiron-release-v1",
-            f"python3 packaging/install-preflight.py <MANAGEMENT_ROOT> <HOST_JOB_ROOT> {shlex.quote(cfg.job_profile)} "
-            "--release-signers /etc/rustiron/release-allowed-signers --release-signer-id <RELEASE_SIGNER_ID>",
-            f"python3 packaging/assemble-install-root.py <MANAGEMENT_ROOT> <HOST_JOB_ROOT> {shlex.quote(cfg.job_profile)} /root/rustiron-root",
-            f"python3 packaging/install-product.py <INSTALL_ROOT> <MANAGEMENT_ROOT> <HOST_JOB_ROOT> {shlex.quote(cfg.job_profile)} "
-            "--release-signers /etc/rustiron/release-allowed-signers --release-signer-id <RELEASE_SIGNER_ID>",
-        ],
-    })
+    steps.append(
+        {
+            "id": "host_enrollment_and_dropins",
+            "title": "Write enrolled policy.json, allowed_signers, and OLS listener drop-ins",
+            "automated_in_apply": True,
+            "dropin_files": [
+                "/etc/systemd/system/rustiron-admin-helper.service.d/10-ols-listener.conf",
+                "/etc/systemd/system/rustiron-site-cron.service.d/10-ols-listener.conf",
+            ],
+            "dropin_content": render_ols_listener_dropin(cfg.public_ipv4),
+            "commands": [
+                " ".join(build_enrollment_command(cfg)),
+                f"python3 packaging/enrollment-policy.py allowed-signers --out /etc/rustiron/allowed_signers "
+                f"--issuer {shlex.quote(cfg.issuer)} --public-key <OPERATOR_PLAN_SIGNER_PUB>",
+                "chmod 0400 /etc/rustiron/policy.json /etc/rustiron/allowed_signers",
+                "restorecon -R -v /etc/rustiron",
+                "systemctl daemon-reload && systemctl enable --now rustiron-admin-helper rustiron-executor rustiron-coordinator rustiron-site-cron.timer",
+            ],
+        }
+    )
 
-    steps.append({
-        "id": "host_enrollment_and_dropins",
-        "title": "Write enrolled policy.json, allowed_signers, and OLS listener drop-ins",
-        "automated_in_apply": True,
-        "dropin_files": [
-            "/etc/systemd/system/rustiron-admin-helper.service.d/10-ols-listener.conf",
-            "/etc/systemd/system/rustiron-site-cron.service.d/10-ols-listener.conf",
-        ],
-        "dropin_content": render_ols_listener_dropin(cfg.public_ipv4),
-        "commands": [
-            " ".join(build_enrollment_command(cfg)),
-            f"python3 packaging/enrollment-policy.py allowed-signers --out /etc/rustiron/allowed_signers "
-            f"--issuer {shlex.quote(cfg.issuer)} --public-key <OPERATOR_PLAN_SIGNER_PUB>",
-            "chmod 0400 /etc/rustiron/policy.json /etc/rustiron/allowed_signers",
-            "restorecon -R -v /etc/rustiron",
-            "systemctl daemon-reload && systemctl enable --now rustiron-admin-helper rustiron-executor rustiron-coordinator rustiron-site-cron.timer",
-        ],
-    })
-
-    steps.append({
-        "id": "firewall_zone",
-        "title": "Apply enrolled rustiron firewalld zone",
-        "automated_in_apply": False,
-        "commands": [
-            "python3 packaging/firewall-zone.py --apply",
-            "python3 packaging/firewall-zone.py --check",
-        ],
-    })
+    steps.append(
+        {
+            "id": "firewall_zone",
+            "title": "Apply enrolled rustiron firewalld zone",
+            "automated_in_apply": False,
+            "commands": [
+                "python3 packaging/firewall-zone.py --apply",
+                "python3 packaging/firewall-zone.py --check",
+            ],
+        }
+    )
 
     if cfg.enable_console:
         console_step = {
@@ -708,6 +727,7 @@ def apply_host_prep(
 
 def prompt_interactive(defaults: WizardConfig, input_fn=input, out=sys.stdout) -> WizardConfig:
     """Interactive TTY walkthrough collecting explicit operator choices."""
+
     def ask(label: str, default: str) -> str:
         raw = input_fn(f"{label} [{default}]: ").strip()
         return raw if raw else default
@@ -722,11 +742,19 @@ def prompt_interactive(defaults: WizardConfig, input_fn=input, out=sys.stdout) -
     issuer = ask("Off-host plan signer issuer ID", defaults.issuer)
     signer_policy_epoch = ask("Signer policy epoch", defaults.signer_policy_epoch)
     acme_directory = ask("ACME directory URL", defaults.acme_directory)
-    sites_xfs_gib = int(ask("Loopback XFS usrquota size for /srv/sites in GiB (0 = existing disk)", str(defaults.sites_xfs_loopback_gib)))
-    enable_console = ask("Configure loopback Console Admin Panel? (yes/no)", "yes" if defaults.enable_console else "no").lower() in ("y", "yes")
+    sites_xfs_gib = int(
+        ask(
+            "Loopback XFS usrquota size for /srv/sites in GiB (0 = existing disk)", str(defaults.sites_xfs_loopback_gib)
+        )
+    )
+    enable_console = ask(
+        "Configure loopback Console Admin Panel? (yes/no)", "yes" if defaults.enable_console else "no"
+    ).lower() in ("y", "yes")
     console_domain: str | None = defaults.console_domain
     if enable_console:
-        dom = ask("Optional HTTPS hostname for Console (leave blank for SSH tunnel only)", defaults.console_domain or "")
+        dom = ask(
+            "Optional HTTPS hostname for Console (leave blank for SSH tunnel only)", defaults.console_domain or ""
+        )
         console_domain = dom or None
 
     cfg = WizardConfig(
@@ -746,11 +774,11 @@ def prompt_interactive(defaults: WizardConfig, input_fn=input, out=sys.stdout) -
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--interactive", action="store_true", help="Prompt interactively for host settings")
-    parser.add_argument("--apply", action="store_true", help="Write host-prep drop-ins/config (default is read-only --plan)")
+    parser.add_argument(
+        "--apply", action="store_true", help="Write host-prep drop-ins/config (default is read-only --plan)"
+    )
     parser.add_argument("--json", action="store_true", help="Print machine-readable JSON plan")
     parser.add_argument("--root", type=Path, default=Path("/"), help="Filesystem root (default /; override for tests)")
     parser.add_argument("--host-id", default="rustiron_host_1")
@@ -780,9 +808,17 @@ def build_parser() -> argparse.ArgumentParser:
         choices=VALID_INGRESS_MODES,
         help="Host edge ingress mode (D-102 A1: ols_only, caddy_only, caddy_multi_ip, caddy_edge_over_ols)",
     )
-    parser.add_argument("--caddy-ipv4", default=None, help="Dedicated IPv4 for Caddy when --ingress-mode=caddy_multi_ip")
-    parser.add_argument("--ols-loopback-port", type=int, default=8080, help="Loopback OLS upstream port for caddy_edge_over_ols")
-    parser.add_argument("--enable-postgres", action="store_true", help="Include PostgreSQL 18 (PGDG EL-10) installation & hardening steps (D-102 C2)")
+    parser.add_argument(
+        "--caddy-ipv4", default=None, help="Dedicated IPv4 for Caddy when --ingress-mode=caddy_multi_ip"
+    )
+    parser.add_argument(
+        "--ols-loopback-port", type=int, default=8080, help="Loopback OLS upstream port for caddy_edge_over_ols"
+    )
+    parser.add_argument(
+        "--enable-postgres",
+        action="store_true",
+        help="Include PostgreSQL 18 (PGDG EL-10) installation & hardening steps (D-102 C2)",
+    )
     return parser
 
 
@@ -826,9 +862,9 @@ def main(argv: list[str] | None = None) -> int:
             result = apply_host_prep(
                 cfg,
                 root=args.root,
-                runner=(
-                    lambda cmd: subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, timeout=60)
-                ) if args.root == Path("/") else None,
+                runner=(lambda cmd: subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, timeout=60))
+                if args.root == Path("/")
+                else None,
                 report=(lambda _msg: None) if args.json else print,
             )
             if args.json:
@@ -842,7 +878,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(plan, indent=2, sort_keys=True))
     else:
         print(f"RustIron Installation Blueprint — host={cfg.host_id} ({cfg.public_ipv4})")
-        print(f"OS={facts['os_id']} {facts['version_id']} | SELinux={facts['selinux_runtime']} | /srv/sites usrquota={facts['sites_usrquota_mounted']}")
+        print(
+            f"OS={facts['os_id']} {facts['version_id']} | SELinux={facts['selinux_runtime']} | /srv/sites usrquota={facts['sites_usrquota_mounted']}"
+        )
         print("Mode: dry-run plan (no changes written; pass --apply to write host-prep files)\n")
         for idx, step in enumerate(plan["steps"], start=1):
             print(f"{idx}. {step['title']} [{step['id']}]")

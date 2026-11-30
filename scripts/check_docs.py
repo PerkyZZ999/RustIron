@@ -101,9 +101,7 @@ def check_document(
 
 
 def check_preserved_documents(errors: list[str]) -> int:
-    manifest = json.loads(
-        (ROOT / "docs/maintenance/DOCUMENT-MOVES.json").read_text(encoding="utf-8")
-    )
+    manifest = json.loads((ROOT / "docs/maintenance/DOCUMENT-MOVES.json").read_text(encoding="utf-8"))
     origins: set[str] = set()
     destinations: set[str] = set()
     preserved = 0
@@ -130,11 +128,8 @@ def check_preserved_documents(errors: list[str]) -> int:
 
 def luminance(color: str) -> float:
     channels = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
-    linear = [
-        value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-        for value in channels
-    ]
-    return sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+    linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in channels]
+    return sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722), strict=True))
 
 
 def check_design_contrast(errors: list[str]) -> int:
@@ -142,15 +137,11 @@ def check_design_contrast(errors: list[str]) -> int:
     path = ROOT / "docs/DESIGN.md"
     if not path.exists():
         return 0
-    block = re.search(
-        r"^colors:\n((?:  .*\n)+)", path.read_text(encoding="utf-8"), re.MULTILINE
-    )
+    block = re.search(r"^colors:\n((?:  .*\n)+)", path.read_text(encoding="utf-8"), re.MULTILINE)
     if block is None:
         errors.append("DESIGN.md: missing flat color roles for contrast checks")
         return 0
-    colors = dict(
-        re.findall(r'^  ([a-z0-9-]+): "(#[0-9A-Fa-f]{6})"$', block.group(1), re.MULTILINE)
-    )
+    colors = dict(re.findall(r'^  ([a-z0-9-]+): "(#[0-9A-Fa-f]{6})"$', block.group(1), re.MULTILINE))
     pairs: list[tuple[str, str, float]] = []
     for theme in ("light", "dark"):
         for surface in ("canvas", "surface", "subtle"):
@@ -165,9 +156,7 @@ def check_design_contrast(errors: list[str]) -> int:
             pairs.append((f"{theme}-{state}", f"{theme}-surface", 4.5))
         for series in ("cpu", "memory", "disk"):
             pairs.append((f"{theme}-{series}", f"{theme}-surface", 3.0))
-    pairs.extend(
-        [("light-focus", "light-selection", 4.5), ("dark-text", "dark-selection", 4.5)]
-    )
+    pairs.extend([("light-focus", "light-selection", 4.5), ("dark-text", "dark-selection", 4.5)])
     for foreground, background, minimum in pairs:
         if foreground not in colors or background not in colors:
             errors.append(f"DESIGN.md: missing solid role {foreground} or {background}")
@@ -181,9 +170,7 @@ def check_design_contrast(errors: list[str]) -> int:
 
 def main() -> int:
     errors: list[str] = []
-    files = sorted(
-        p for p in (ROOT / "docs").rglob("*.md") if "node_modules" not in p.parts
-    ) + [
+    files = sorted(p for p in (ROOT / "docs").rglob("*.md") if "node_modules" not in p.parts) + [
         ROOT / "README.md",
         ROOT / "HANDOFF.md",
         ROOT / "AGENTS.md",

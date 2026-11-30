@@ -104,15 +104,15 @@ pub(crate) fn verify(doc: &Value) -> Value {
     let mut reseller_allocated: BTreeMap<String, u64> = BTreeMap::new();
     for (acc_id, parent) in &parent_by_account {
         if let Some(parent_id) = parent {
-            if role_by_account.get(parent_id).map(String::as_str) != Some("reseller") {
+            if role_by_account.get(parent_id).map(String::as_str) == Some("reseller") {
+                let q = quota_by_account.get(acc_id).copied().unwrap_or(0);
+                *reseller_allocated.entry(parent_id.clone()).or_default() += q;
+            } else {
                 failures.push(format!(
                     "INVALID_RESELLER_PARENT: account `{}` references non-reseller parent `{}`.",
                     escape_human(acc_id),
                     escape_human(parent_id)
                 ));
-            } else {
-                let q = quota_by_account.get(acc_id).copied().unwrap_or(0);
-                *reseller_allocated.entry(parent_id.clone()).or_default() += q;
             }
         }
     }

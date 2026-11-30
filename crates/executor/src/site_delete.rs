@@ -64,7 +64,7 @@ fn certbot_delete(hostname: &str) -> (&'static str, Vec<String>) {
     ("/usr/bin/systemd-run", args)
 }
 
-fn rm(path: String) -> (&'static str, Vec<String>) {
+pub(crate) fn rm(path: String) -> (&'static str, Vec<String>) {
     (
         "/usr/bin/rm",
         vec![
@@ -74,6 +74,35 @@ fn rm(path: String) -> (&'static str, Vec<String>) {
             path,
         ],
     )
+}
+
+/// The `semanage fcontext --delete` of each label rule provisioning added
+/// under `root`: the app `data/` rule only when an app recipe was unpacked.
+pub(crate) fn fcontext_deletes(
+    provision: &Provision,
+    root: &str,
+) -> Vec<(&'static str, Vec<String>)> {
+    let mut patterns = vec![format!("{root}/(tmp|logs)(/.*)?"), format!("{root}(/.*)?")];
+    if provision.steps.iter().any(|step| {
+        step.step == rustiron_journal::ProvisionStep::Recipe
+            && step.resource.contains(crate::app_site::APP_RECIPE)
+    }) {
+        patterns.insert(0, format!("{root}/data(/.*)?"));
+    }
+    patterns
+        .into_iter()
+        .map(|pattern| {
+            (
+                "/usr/sbin/semanage",
+                vec![
+                    "fcontext".to_owned(),
+                    "--delete".to_owned(),
+                    "--".to_owned(),
+                    pattern,
+                ],
+            )
+        })
+        .collect()
 }
 
 /// The fixed commands that remove a deleted site, in order; `certbot
@@ -133,24 +162,7 @@ pub(crate) fn removal_commands(
         )),
         ("/usr/bin/systemctl", vec!["daemon-reload".to_owned()]),
     ];
-    let mut patterns = vec![format!("{root}/(tmp|logs)(/.*)?"), format!("{root}(/.*)?")];
-    if provision.steps.iter().any(|step| {
-        step.step == rustiron_journal::ProvisionStep::Recipe
-            && step.resource.contains(crate::app_site::APP_RECIPE)
-    }) {
-        patterns.insert(0, format!("{root}/data(/.*)?"));
-    }
-    for pattern in patterns {
-        commands.push((
-            "/usr/sbin/semanage",
-            vec![
-                "fcontext".to_owned(),
-                "--delete".to_owned(),
-                "--".to_owned(),
-                pattern,
-            ],
-        ));
-    }
+    commands.extend(fcontext_deletes(provision, &root));
     commands.push(rm(root));
     commands.push(rm(format!("{}/{account}", crate::layout::OLS_TLS_DIR)));
     if lineage {

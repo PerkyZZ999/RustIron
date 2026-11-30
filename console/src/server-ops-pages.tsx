@@ -160,62 +160,78 @@ export function FirewallRuleBuilderPanel() {
         ) : null}
       </div>
 
-      {riskyPort ? (
-        <div className="attention err" role="alert">
-          <Glyph icon={TriangleAlert} />
-          <div className="att-body">
-            <strong>
-              Warning: sensitive local port selected (2019 / 3306 / 4319 / 5432 / 7080).
-            </strong>{" "}
-            Caddy Admin, MariaDB, Console loopback, PostgreSQL 18, and OLS WebAdmin must stay
-            restricted to localhost or a private VPN CIDR.
-          </div>
-        </div>
-      ) : null}
+      {riskyPort ? <SensitivePortWarning /> : null}
 
       {rules.length > 0 ? (
         <>
-          <TableScroll label="Staged firewall rules">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Action</th>
-                  <th>Port / Protocol</th>
-                  <th>Source</th>
-                  <th>Remove</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rules.map((r) => (
-                  <tr key={r.id}>
-                    <td>
-                      <span className={r.action === "add" ? "pill ok" : "pill warn"}>
-                        {r.action === "add" ? "Allow" : "Remove"}
-                      </span>
-                    </td>
-                    <td className="mono">
-                      {r.port}/{r.proto}
-                    </td>
-                    <td className="mono">{r.source || "0.0.0.0/0"}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Remove rule ${r.port}/${r.proto}`}
-                        onClick={() => setRules((prev) => prev.filter((item) => item.id !== r.id))}
-                      >
-                        <Glyph icon={Trash2} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
+          <StagedFirewallRules rules={rules} setRules={setRules} />
           <pre className="code signed-bytes">{cmd}</pre>
         </>
       ) : null}
     </section>
+  );
+}
+
+/** The warning for a staged rule that opens a local-only port. */
+function SensitivePortWarning() {
+  return (
+    <div className="attention err" role="alert">
+      <Glyph icon={TriangleAlert} />
+      <div className="att-body">
+        <strong>Warning: sensitive local port selected (2019 / 3306 / 4319 / 5432 / 7080).</strong>{" "}
+        Caddy Admin, MariaDB, Console loopback, PostgreSQL 18, and OLS WebAdmin must stay restricted
+        to localhost or a private VPN CIDR.
+      </div>
+    </div>
+  );
+}
+
+/** The staged rules, each with its remove button. */
+function StagedFirewallRules({
+  rules,
+  setRules,
+}: {
+  rules: StagedFwRule[];
+  setRules: (update: (prev: StagedFwRule[]) => StagedFwRule[]) => void;
+}) {
+  return (
+    <TableScroll label="Staged firewall rules">
+      <table className="data">
+        <thead>
+          <tr>
+            <th>Action</th>
+            <th>Port / Protocol</th>
+            <th>Source</th>
+            <th>Remove</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rules.map((r) => (
+            <tr key={r.id}>
+              <td>
+                <span className={r.action === "add" ? "pill ok" : "pill warn"}>
+                  {r.action === "add" ? "Allow" : "Remove"}
+                </span>
+              </td>
+              <td className="mono">
+                {r.port}/{r.proto}
+              </td>
+              <td className="mono">{r.source || "0.0.0.0/0"}</td>
+              <td>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Remove rule ${r.port}/${r.proto}`}
+                  onClick={() => setRules((prev) => prev.filter((item) => item.id !== r.id))}
+                >
+                  <Glyph icon={Trash2} />
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   );
 }
 

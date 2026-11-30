@@ -20,6 +20,7 @@ FILE defaults to standard input. On the host, as root:
 
 Exit 0 prints the result; exit 1 is a refusal; exit 2 is a usage error.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -51,8 +52,7 @@ def canonical_record(record: str, root_origin: bool) -> str:
                 value = " ".join(names_and_timers)
 
     if kind == "TXT" and not value.startswith('"'):
-        if (not 1 <= len(value) <= 255 or '"' in value or "\\" in value
-                or any(not " " <= char <= "~" for char in value)):
+        if not 1 <= len(value) <= 255 or '"' in value or "\\" in value or any(not " " <= char <= "~" for char in value):
             raise Refused("unquoted TXT value is ambiguous or outside the supported grammar")
         value = f'"{value}"'
     fields[4] = value
@@ -74,8 +74,14 @@ def canonical(text: str) -> str:
 
         fields = records[-1][0].split(" ", 4) if records else []
         fragment = line.strip(" \t").replace("\t", " ")
-        if (len(fields) != 5 or fields[2:4] != ["IN", "TXT"] or not fields[4].startswith('"')
-                or len(fragment) < 2 or fragment[0] != '"' or fragment[-1] != '"'):
+        if (
+            len(fields) != 5
+            or fields[2:4] != ["IN", "TXT"]
+            or not fields[4].startswith('"')
+            or len(fragment) < 2
+            or fragment[0] != '"'
+            or fragment[-1] != '"'
+        ):
             raise Refused("unexpected PowerDNS record continuation")
         records[-1].append(fragment)
 
@@ -105,8 +111,12 @@ def digest(lines: str) -> str:
 
 def is_mail(owner: str, kind: str, zone: str) -> bool:
     """RecordSet::is_mail in crates/contracts/src/approval/zone.rs."""
-    return (kind == "MX" or (kind == "TXT" and owner == apex(zone))
-            or "._domainkey." in owner or owner.startswith("_dmarc."))
+    return (
+        kind == "MX"
+        or (kind == "TXT" and owner == apex(zone))
+        or "._domainkey." in owner
+        or owner.startswith("_dmarc.")
+    )
 
 
 def read(path: str | None) -> str:

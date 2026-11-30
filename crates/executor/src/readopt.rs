@@ -609,19 +609,9 @@ fn unit_query(verb: &str, unit: &str) -> Option<String> {
 
 /// Lines a query printed, or `None` when MariaDB did not answer.
 fn mariadb_lines(sql: &str) -> Option<Vec<String>> {
-    provision::spawn(
-        provision::MARIADB,
-        &[
-            "--batch",
-            "--skip-column-names",
-            "--socket",
-            provision::DB_SOCKET,
-        ],
-        true,
-        Some(sql.as_bytes()),
-    )
-    .ok()
-    .map(|text| text.lines().map(str::to_owned).collect())
+    provision::mariadb_query(sql)
+        .ok()
+        .map(|text| text.lines().map(str::to_owned).collect())
 }
 
 /// A `SHOW GRANTS` line without the password hash MariaDB prints.

@@ -237,7 +237,7 @@ function SettingsAbout({ live, host }: { live: boolean; host: ObservedHost | nul
       </div>
       <dl className="kv">
         <dt>Console</dt>
-        <dd>{live ? "0.3.0 · read-only" : "0.3.0 · fixture preview, read-only"}</dd>
+        <dd>{live ? "0.4.0 · read-only" : "0.4.0 · fixture preview, read-only"}</dd>
         {host ? (
           <>
             <dt>Host</dt>
@@ -579,162 +579,201 @@ export function StatesPage() {
         </div>
       </div>
       <div className="grid g3">
-        <section className="panel" aria-busy="true">
-          <div className="panel-head">
-            <h2>Loading</h2>
-            <span className="meta">Localized skeleton</span>
-          </div>
-          <div className="stack" style={{ gap: 10 }}>
-            <span className="skeleton" style={{ width: "40%", height: 28 }} />
-            <span className="skeleton" style={{ width: "70%" }} />
-            <span className="skeleton" style={{ width: "90%" }} />
-            <span className="skeleton" style={{ width: "55%" }} />
-          </div>
-          <p className="cap" style={{ marginTop: 12 }}>
-            Only the loading panel shows a skeleton; the rest of the page stays usable.
-          </p>
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Empty</h2>
-          </div>
-          <div className="empty-sample">
-            <Glyph icon={ListChecks} />
-            <p className="t">No operations yet</p>
-            <p className="muted">
-              Operations appear here once an approved plan is admitted by the executor.
-            </p>
-            <p style={{ marginTop: 8 }}>
-              <Link to="/help/$slug" params={{ slug: "signing-and-plans" }}>
-                How operations work
-              </Link>
-            </p>
-          </div>
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>No match</h2>
-          </div>
-          <div className="empty-sample">
-            <Glyph icon={Filter} />
-            <p className="t">No sites match &ldquo;Blocked&rdquo; + &ldquo;Observed only&rdquo;</p>
-            <p className="muted">8 sites are hidden by filters.</p>
-            <div style={{ marginTop: 8 }}>
-              <Button variant="outline" size="sm">
-                Clear filters
-              </Button>
-            </div>
-          </div>
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Unavailable</h2>
-          </div>
-          <div className="metric" style={{ padding: 0 }}>
-            <div className="m-head">
-              <span className="m-icon c-disk">
-                <Glyph icon={HardDrive} />
-              </span>
-              Disk <span className="cap">/srv/backup-stage</span>
-            </div>
-            <div className="m-val muted">—</div>
-            <div className="m-detail">Not mounted. No value is shown rather than 0%.</div>
-            <div className="m-foot">
-              <span>Checked 38 s ago</span>
-              <Link to="/help/$slug" params={{ slug: "security-and-diagnoses" }}>
-                Why?
-              </Link>
-            </div>
-          </div>
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Stale</h2>
-            <span className="state stale">
-              <Glyph icon={ClockAlert} />
-              Stale · 12 min
-            </span>
-          </div>
-          <div className="metric" style={{ padding: 0 }}>
-            <div className="m-head">
-              <span className="m-icon c-cpu">
-                <Glyph icon={Cpu} />
-              </span>
-              CPU
-            </div>
-            <div className="m-val">
-              24<small>%</small>
-            </div>
-            <div className="m-detail">Last value kept, marked stale while reconnecting</div>
-            <div className="m-foot">
-              <span>Observed 16:30 UTC</span>
-              <Button variant="ghost" size="sm">
-                <Glyph icon={RefreshCw} />
-                Retry now
-              </Button>
-            </div>
-          </div>
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Error</h2>
-          </div>
-          <div className="attention err" style={{ margin: 0 }}>
-            <Glyph icon={CircleX} />
-            <div className="att-body">
-              <strong>Could not load the selected operation.</strong> The coordinator did not
-              respond within 10 s. The operation itself is unaffected.
-              <div className="att-meta">COORDINATOR_TIMEOUT · 16:44:02 UTC</div>
-            </div>
-          </div>
-          <div className="row" style={{ marginTop: 12 }}>
-            <Button variant="outline" size="sm">
-              Try again
-            </Button>
-            <Link
-              className="btn quiet sm"
-              to="/help/$slug"
-              params={{ slug: "troubleshooting-and-recovery" }}
-            >
-              Troubleshooting guide
-            </Link>
-          </div>
-        </section>
+        <LoadingAndEmptySamples />
+        <UnavailableAndStaleSamples />
+        <ErrorSample />
       </div>
-      <section className="panel">
+      <StateLabelsPanel />
+      <ButtonSamples />
+    </Page>
+  );
+}
+
+/** The loading, empty, and no-match samples. */
+function LoadingAndEmptySamples() {
+  return (
+    <>
+      <section className="panel" aria-busy="true">
         <div className="panel-head">
-          <h2>State labels</h2>
-          <span className="meta">Text and shape, never colour alone</span>
+          <h2>Loading</h2>
+          <span className="meta">Localized skeleton</span>
         </div>
-        <div className="row" style={{ gap: 20 }}>
-          {stateLabels.map(([kind, icon, label]) => (
-            <span key={label} className={`state ${kind}`}>
-              <Glyph icon={icon} />
-              {label}
-            </span>
-          ))}
-        </div>
-        <div style={{ marginTop: 16 }}>
-          <EvidenceKey />
-        </div>
-      </section>
-      <section className="panel">
-        <div className="panel-head">
-          <h2>Buttons</h2>
-        </div>
-        <div className="row">
-          <Button variant="default">Primary action</Button>
-          <Button variant="outline">Secondary</Button>
-          <Button variant="ghost">Quiet</Button>
-          <Button variant="destructive">Discard plan</Button>
-          <Button variant="outline" disabled>
-            Disabled
-          </Button>
+        <div className="stack" style={{ gap: 10 }}>
+          <span className="skeleton" style={{ width: "40%", height: 28 }} />
+          <span className="skeleton" style={{ width: "70%" }} />
+          <span className="skeleton" style={{ width: "90%" }} />
+          <span className="skeleton" style={{ width: "55%" }} />
         </div>
         <p className="cap" style={{ marginTop: 12 }}>
-          Press Tab to see the focus ring on any of these buttons.
+          Only the loading panel shows a skeleton; the rest of the page stays usable.
         </p>
       </section>
-    </Page>
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Empty</h2>
+        </div>
+        <div className="empty-sample">
+          <Glyph icon={ListChecks} />
+          <p className="t">No operations yet</p>
+          <p className="muted">
+            Operations appear here once an approved plan is admitted by the executor.
+          </p>
+          <p style={{ marginTop: 8 }}>
+            <Link to="/help/$slug" params={{ slug: "signing-and-plans" }}>
+              How operations work
+            </Link>
+          </p>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-head">
+          <h2>No match</h2>
+        </div>
+        <div className="empty-sample">
+          <Glyph icon={Filter} />
+          <p className="t">No sites match &ldquo;Blocked&rdquo; + &ldquo;Observed only&rdquo;</p>
+          <p className="muted">8 sites are hidden by filters.</p>
+          <div style={{ marginTop: 8 }}>
+            <Button variant="outline" size="sm">
+              Clear filters
+            </Button>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** The unavailable and stale metric samples. */
+function UnavailableAndStaleSamples() {
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Unavailable</h2>
+        </div>
+        <div className="metric" style={{ padding: 0 }}>
+          <div className="m-head">
+            <span className="m-icon c-disk">
+              <Glyph icon={HardDrive} />
+            </span>
+            Disk <span className="cap">/srv/backup-stage</span>
+          </div>
+          <div className="m-val muted">—</div>
+          <div className="m-detail">Not mounted. No value is shown rather than 0%.</div>
+          <div className="m-foot">
+            <span>Checked 38 s ago</span>
+            <Link to="/help/$slug" params={{ slug: "security-and-diagnoses" }}>
+              Why?
+            </Link>
+          </div>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Stale</h2>
+          <span className="state stale">
+            <Glyph icon={ClockAlert} />
+            Stale · 12 min
+          </span>
+        </div>
+        <div className="metric" style={{ padding: 0 }}>
+          <div className="m-head">
+            <span className="m-icon c-cpu">
+              <Glyph icon={Cpu} />
+            </span>
+            CPU
+          </div>
+          <div className="m-val">
+            24<small>%</small>
+          </div>
+          <div className="m-detail">Last value kept, marked stale while reconnecting</div>
+          <div className="m-foot">
+            <span>Observed 16:30 UTC</span>
+            <Button variant="ghost" size="sm">
+              <Glyph icon={RefreshCw} />
+              Retry now
+            </Button>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** The error sample. */
+function ErrorSample() {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Error</h2>
+      </div>
+      <div className="attention err" style={{ margin: 0 }}>
+        <Glyph icon={CircleX} />
+        <div className="att-body">
+          <strong>Could not load the selected operation.</strong> The coordinator did not respond
+          within 10 s. The operation itself is unaffected.
+          <div className="att-meta">COORDINATOR_TIMEOUT · 16:44:02 UTC</div>
+        </div>
+      </div>
+      <div className="row" style={{ marginTop: 12 }}>
+        <Button variant="outline" size="sm">
+          Try again
+        </Button>
+        <Link
+          className="btn quiet sm"
+          to="/help/$slug"
+          params={{ slug: "troubleshooting-and-recovery" }}
+        >
+          Troubleshooting guide
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+/** Every state label, with the evidence key. */
+function StateLabelsPanel() {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>State labels</h2>
+        <span className="meta">Text and shape, never colour alone</span>
+      </div>
+      <div className="row" style={{ gap: 20 }}>
+        {stateLabels.map(([kind, icon, label]) => (
+          <span key={label} className={`state ${kind}`}>
+            <Glyph icon={icon} />
+            {label}
+          </span>
+        ))}
+      </div>
+      <div style={{ marginTop: 16 }}>
+        <EvidenceKey />
+      </div>
+    </section>
+  );
+}
+
+/** The button variants. */
+function ButtonSamples() {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Buttons</h2>
+      </div>
+      <div className="row">
+        <Button variant="default">Primary action</Button>
+        <Button variant="outline">Secondary</Button>
+        <Button variant="ghost">Quiet</Button>
+        <Button variant="destructive">Discard plan</Button>
+        <Button variant="outline" disabled>
+          Disabled
+        </Button>
+      </div>
+      <p className="cap" style={{ marginTop: 12 }}>
+        Press Tab to see the focus ring on any of these buttons.
+      </p>
+    </section>
   );
 }

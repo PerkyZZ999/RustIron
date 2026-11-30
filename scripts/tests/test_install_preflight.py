@@ -31,8 +31,11 @@ class InstallerPreflightTests(unittest.TestCase):
         packaging = SCRIPT.parent
         text = (packaging / "sudoers.d/rustiron-mcp").read_text().replace("\\\n", "")
         rules = [line for line in text.splitlines() if line and not line.startswith("#")]
-        self.assertEqual(rules[0], "%rustiron-agents ALL=(rustiron-coordinator) NOPASSWD: "
-                                   "/usr/libexec/rustiron/rustiron-mcp --socket /run/rustiron-coordinator/control.sock")
+        self.assertEqual(
+            rules[0],
+            "%rustiron-agents ALL=(rustiron-coordinator) NOPASSWD: "
+            "/usr/libexec/rustiron/rustiron-mcp --socket /run/rustiron-coordinator/control.sock",
+        )
         self.assertEqual(rules[2], "rustiron-coordinator ALL=(:systemd-journal) NOPASSWD: RUSTIRON_SERVICE_LOGS")
         alias, commands = rules[1].split(" = ", 1)
         self.assertEqual(alias, "Cmnd_Alias RUSTIRON_SERVICE_LOGS")
@@ -40,15 +43,19 @@ class InstallerPreflightTests(unittest.TestCase):
         self.assertEqual(len(rules), 3)
         self.assertEqual(len(commands), 6)
         for command in commands:
-            self.assertRegex(command, r"^/usr/bin/journalctl -u rustiron-[a-z-]+\.service -r -n 100 -o json "
-                                      r"--output-fields\\=PRIORITY\\,MESSAGE --no-pager -q$")
+            self.assertRegex(
+                command,
+                r"^/usr/bin/journalctl -u rustiron-[a-z-]+\.service -r -n 100 -o json "
+                r"--output-fields\\=PRIORITY\\,MESSAGE --no-pager -q$",
+            )
         self.assertNotIn("rustiron-console", text)
         self.assertNotIn("*", text)
         # A sudoers syntax error stops every sudo on the host, so check it where visudo exists.
         visudo = shutil.which("visudo") or ("/usr/sbin/visudo" if os.path.exists("/usr/sbin/visudo") else None)
         if visudo:
-            checked = subprocess.run([visudo, "-cf", str(packaging / "sudoers.d/rustiron-mcp")],
-                                     capture_output=True, text=True, check=False)
+            checked = subprocess.run(
+                [visudo, "-cf", str(packaging / "sudoers.d/rustiron-mcp")], capture_output=True, text=True, check=False
+            )
             self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
         self.assertEqual(preflight.MANAGEMENT_FILES[preflight.SUDOERS_DROPIN], 0o440)
         self.assertIn("usr/libexec/rustiron/rustiron-mcp", preflight.EXECUTABLES)
@@ -76,15 +83,13 @@ class InstallerPreflightTests(unittest.TestCase):
         # W358: provisioning verify.php calls posix_getpwuid (lsphp84-process)
         # and mysqli (lsphp84-mysqlnd); the product quota step runs the
         # quota package tools. A clean host lacked lsphp84-process.
-        for package in ("openlitespeed", "lsphp84", "lsphp84-mysqlnd", "lsphp84-process",
-                        "mariadb-server", "quota"):
+        for package in ("openlitespeed", "lsphp84", "lsphp84-mysqlnd", "lsphp84-process", "mariadb-server", "quota"):
             self.assertIn(package, preflight.REQUIRED_PACKAGES)
         source = Path(__file__).resolve().parents[2] / "crates/executor/src/provision_assets/verify.php"
         self.assertIn("posix_getpwuid", source.read_text())
         # W453 (D-054): the WordPress extensions of the profile; mbstring and
         # intl need libraries from another repository and are not required.
-        for package in ("lsphp84-xml", "lsphp84-gd", "lsphp84-opcache", "lsphp84-sodium",
-                        "lsphp84-bcmath"):
+        for package in ("lsphp84-xml", "lsphp84-gd", "lsphp84-opcache", "lsphp84-sodium", "lsphp84-bcmath"):
             self.assertIn(package, preflight.REQUIRED_PACKAGES)
         for package in ("lsphp84-mbstring", "lsphp84-intl"):
             self.assertNotIn(package, preflight.REQUIRED_PACKAGES)
@@ -145,8 +150,10 @@ class InstallerPreflightTests(unittest.TestCase):
 
     def sites_conflicts(self, *lines, selinux_type="var_t"):
         table = "\n".join(("22 1 253:0 / / rw - xfs /dev/vda rw", *lines)) + "\n"
-        with mock.patch.object(preflight, "read_mountinfo", return_value=table), \
-                mock.patch.object(preflight, "selinux_type", return_value=selinux_type):
+        with (
+            mock.patch.object(preflight, "read_mountinfo", return_value=table),
+            mock.patch.object(preflight, "selinux_type", return_value=selinux_type),
+        ):
             return list(preflight.destination_conflicts(self.root, os.getuid()))
 
     def test_empty_sites_mount_point_is_accepted(self):
@@ -169,8 +176,7 @@ class InstallerPreflightTests(unittest.TestCase):
             ["existing mount /srv/sites has SELinux type unlabeled_t"],
         )
         sites.chmod(0o775)
-        self.assertIn("existing mount /srv/sites must be a 0755 directory owned by root",
-                      self.sites_conflicts(line))
+        self.assertIn("existing mount /srv/sites must be a 0755 directory owned by root", self.sites_conflicts(line))
 
     def test_bind_nested_over_and_foreign_device_sites_mounts_refuse(self):
         sites, line = self.sites_mount()
@@ -190,13 +196,15 @@ class InstallerPreflightTests(unittest.TestCase):
         (self.root / preflight.SITES_ROOT).symlink_to(self.root / "elsewhere")
         self.assertIn("existing path /srv/sites", self.sites_conflicts())
 
-    @unittest.skipUnless((Path(__file__).resolve().parents[2] / "lab/s10/lshttpd.service.d/50-rustiron-killmode.conf").is_file(), "internal lab record, not in the public repository")
+    @unittest.skipUnless(
+        (Path(__file__).resolve().parents[2] / "lab/s10/lshttpd.service.d/50-rustiron-killmode.conf").is_file(),
+        "internal lab record, not in the public repository",
+    )
     def test_management_inventory_ships_the_ols_killmode_dropin(self):
         # W364: W245 made KillMode=mixed for lshttpd a product requirement.
         # W361 saw package workers outlive a compensation stop (KillMode=none).
         source = Path(__file__).resolve().parents[2]
-        self.assertEqual(preflight.OLS_UNIT_DROPIN,
-                         "etc/systemd/system/lshttpd.service.d/50-rustiron-killmode.conf")
+        self.assertEqual(preflight.OLS_UNIT_DROPIN, "etc/systemd/system/lshttpd.service.d/50-rustiron-killmode.conf")
         self.assertEqual(preflight.MANAGEMENT_FILES[preflight.OLS_UNIT_DROPIN], 0o644)
         shipped = (source / "packaging/systemd/lshttpd.service.d/50-rustiron-killmode.conf").read_bytes()
         # The same bytes that W245 proved and that C07 checks on the lab VM.
@@ -211,16 +219,13 @@ class InstallerPreflightTests(unittest.TestCase):
         # runs the executor's fixed `ols-boot-guard` command before OLS, the
         # admin helper, and the executor.
         source = Path(__file__).resolve().parents[2]
-        self.assertEqual(preflight.OLS_GUARD_DROPIN,
-                         "etc/systemd/system/lshttpd.service.d/51-rustiron-boot-guard.conf")
+        self.assertEqual(preflight.OLS_GUARD_DROPIN, "etc/systemd/system/lshttpd.service.d/51-rustiron-boot-guard.conf")
         self.assertEqual(preflight.OLS_UNIT_DROPINS, (preflight.OLS_UNIT_DROPIN, preflight.OLS_GUARD_DROPIN))
         self.assertEqual(preflight.MANAGEMENT_FILES[preflight.OLS_GUARD_DROPIN], 0o644)
         self.assertIn("rustiron-ols-boot-guard.service", preflight.MANAGEMENT_UNITS)
-        self.assertEqual(
-            preflight.MANAGEMENT_FILES["usr/lib/systemd/system/rustiron-ols-boot-guard.service"], 0o644)
+        self.assertEqual(preflight.MANAGEMENT_FILES["usr/lib/systemd/system/rustiron-ols-boot-guard.service"], 0o644)
         dropin = (source / "packaging/systemd/lshttpd.service.d/51-rustiron-boot-guard.conf").read_text()
-        self.assertIn("[Unit]\nWants=rustiron-ols-boot-guard.service\nAfter=rustiron-ols-boot-guard.service\n",
-                      dropin)
+        self.assertIn("[Unit]\nWants=rustiron-ols-boot-guard.service\nAfter=rustiron-ols-boot-guard.service\n", dropin)
         # W389 (D-038): the only [Service] line is the parent start condition.
         self.assertEqual(dropin.count("[Service]\n"), 1)
         unit = (source / "packaging/systemd/rustiron-ols-boot-guard.service").read_text()
@@ -229,11 +234,15 @@ class InstallerPreflightTests(unittest.TestCase):
             "ExecStartPost=/usr/libexec/rustiron/rustiron-admin-helper boot-restore-ejected-php\n",
             unit,
         )
-        self.assertIn(
-            "Before=lshttpd.service rustiron-admin-helper.service rustiron-executor.service\n", unit)
-        for line in ("Type=oneshot\n", "RemainAfterExit=yes\n", "RefuseManualStart=yes\n",
-                     "PrivateNetwork=yes\n", "CapabilityBoundingSet=\n",
-                     "ReadWritePaths=/var/lib/rustiron /etc/rustiron-ols\n"):
+        self.assertIn("Before=lshttpd.service rustiron-admin-helper.service rustiron-executor.service\n", unit)
+        for line in (
+            "Type=oneshot\n",
+            "RemainAfterExit=yes\n",
+            "RefuseManualStart=yes\n",
+            "PrivateNetwork=yes\n",
+            "CapabilityBoundingSet=\n",
+            "ReadWritePaths=/var/lib/rustiron /etc/rustiron-ols\n",
+        ):
             self.assertIn(line, unit)
         self.assertNotIn("[Install]", unit)
         stage = (source / "packaging/stage-product.sh").read_text()
@@ -245,22 +254,36 @@ class InstallerPreflightTests(unittest.TestCase):
         # management units and never enabled by the installer.
         source = Path(__file__).resolve().parents[2]
         stage = (source / "packaging/stage-product.sh").read_text()
-        for name in ("rustiron-scheduled-capture.service", "rustiron-scheduled-capture.timer",
-                     "rustiron-scheduled-capture-check.service", "rustiron-scheduled-capture-check.timer"):
+        for name in (
+            "rustiron-scheduled-capture.service",
+            "rustiron-scheduled-capture.timer",
+            "rustiron-scheduled-capture-check.service",
+            "rustiron-scheduled-capture-check.timer",
+        ):
             self.assertIn(name, preflight.MANAGEMENT_UNITS)
             self.assertEqual(preflight.MANAGEMENT_FILES[f"usr/lib/systemd/system/{name}"], 0o644)
             self.assertIn(name, stage)
-        for service, command in (("rustiron-scheduled-capture.service", "schedule run"),
-                                 ("rustiron-scheduled-capture-check.service", "schedule status")):
+        for service, command in (
+            ("rustiron-scheduled-capture.service", "schedule run"),
+            ("rustiron-scheduled-capture-check.service", "schedule status"),
+        ):
             unit = (source / "packaging/systemd" / service).read_text()
             self.assertIn(
                 "ExecStart=/usr/bin/rustiron --output json --socket /run/rustiron-coordinator/control.sock "
                 f"{command} --dir /var/lib/rustiron-coordinator/standing/current "
-                "--rpo-target-seconds ${RUSTIRON_RPO_TARGET_SECONDS}\n", unit)
-            for line in ("User=rustiron-coordinator\n", "Type=oneshot\n", "NoNewPrivileges=yes\n",
-                         "CapabilityBoundingSet=\n", "PrivateNetwork=yes\n", "RestrictAddressFamilies=AF_UNIX\n",
-                         "ProtectSystem=strict\n",
-                         "ConditionPathExists=/var/lib/rustiron-coordinator/standing/current/grant.json.sig\n"):
+                "--rpo-target-seconds ${RUSTIRON_RPO_TARGET_SECONDS}\n",
+                unit,
+            )
+            for line in (
+                "User=rustiron-coordinator\n",
+                "Type=oneshot\n",
+                "NoNewPrivileges=yes\n",
+                "CapabilityBoundingSet=\n",
+                "PrivateNetwork=yes\n",
+                "RestrictAddressFamilies=AF_UNIX\n",
+                "ProtectSystem=strict\n",
+                "ConditionPathExists=/var/lib/rustiron-coordinator/standing/current/grant.json.sig\n",
+            ):
                 self.assertIn(line, unit)
             self.assertNotIn("[Install]", unit)
             self.assertNotIn("ReadWritePaths", unit)
@@ -282,7 +305,8 @@ class InstallerPreflightTests(unittest.TestCase):
         service = dropin.split("[Service]\n", 1)[1].split("[Unit]\n", 1)[0]
         self.assertEqual(
             [line for line in service.splitlines() if line and not line.startswith("#")],
-            [f"ExecCondition=/usr/bin/cmp -s /{preflight.PARENT_TEMPLATE} /{preflight.OLS_PARENT}"])
+            [f"ExecCondition=/usr/bin/cmp -s /{preflight.PARENT_TEMPLATE} /{preflight.OLS_PARENT}"],
+        )
         self.assertLess(dropin.index("[Service]\n"), dropin.index("[Unit]\n"))
         self.assertNotIn("ExecStartPre", dropin)
         self.assertIn("/usr/bin/cmp", preflight.COMMANDS)
@@ -301,34 +325,43 @@ class InstallerPreflightTests(unittest.TestCase):
         unit_lines = dropin.split("[Unit]\n", 1)[1].splitlines()
         self.assertEqual(
             [line for line in unit_lines if line and not line.startswith("#")],
-            ["Wants=rustiron-ols-boot-guard.service",
-             "After=rustiron-ols-boot-guard.service",
-             "ConditionPathIsSymbolicLink=/etc/rustiron-ols/current"])
+            [
+                "Wants=rustiron-ols-boot-guard.service",
+                "After=rustiron-ols-boot-guard.service",
+                "ConditionPathIsSymbolicLink=/etc/rustiron-ols/current",
+            ],
+        )
         self.assertNotIn("ConditionPathExists", dropin.split("[Unit]\n", 1)[1])
         self.assertNotIn("Restart=", dropin)
 
-    FRESH_UNIT = (
-        "FragmentPath=/usr/lib/systemd/system/lshttpd.service\n"
-        "DropInPaths=\n"
-        "NeedDaemonReload=no\n"
-    )
+    FRESH_UNIT = "FragmentPath=/usr/lib/systemd/system/lshttpd.service\nDropInPaths=\nNeedDaemonReload=no\n"
 
     def unit_conflicts(self, text):
         return list(preflight.ols_unit_conflicts(show=lambda: text))
 
     def test_the_vendor_ols_unit_without_a_dropin_has_no_conflict(self):
         self.assertEqual(self.unit_conflicts(self.FRESH_UNIT), [])
-        self.assertEqual(self.unit_conflicts("NeedDaemonReload=no\nDropInPaths=\n"
-                                             "FragmentPath=/usr/lib/systemd/system/lshttpd.service"), [])
+        self.assertEqual(
+            self.unit_conflicts(
+                "NeedDaemonReload=no\nDropInPaths=\nFragmentPath=/usr/lib/systemd/system/lshttpd.service"
+            ),
+            [],
+        )
 
     def test_an_existing_ols_unit_dropin_override_or_pending_reload_refuses(self):
         # Any existing drop-in could set KillMode again after the Rustiron one.
-        dropin = self.FRESH_UNIT.replace("DropInPaths=", "DropInPaths=/etc/systemd/system/lshttpd.service.d/99-local.conf")
-        self.assertEqual(self.unit_conflicts(dropin), [
-            "OLS unit lshttpd.service DropInPaths=/etc/systemd/system/lshttpd.service.d/99-local.conf, expected ''",
-        ])
-        override = self.FRESH_UNIT.replace("/usr/lib/systemd/system/lshttpd.service",
-                                           "/etc/systemd/system/lshttpd.service")
+        dropin = self.FRESH_UNIT.replace(
+            "DropInPaths=", "DropInPaths=/etc/systemd/system/lshttpd.service.d/99-local.conf"
+        )
+        self.assertEqual(
+            self.unit_conflicts(dropin),
+            [
+                "OLS unit lshttpd.service DropInPaths=/etc/systemd/system/lshttpd.service.d/99-local.conf, expected ''",
+            ],
+        )
+        override = self.FRESH_UNIT.replace(
+            "/usr/lib/systemd/system/lshttpd.service", "/etc/systemd/system/lshttpd.service"
+        )
         self.assertEqual(len(self.unit_conflicts(override)), 1)
         pending = self.FRESH_UNIT.replace("NeedDaemonReload=no", "NeedDaemonReload=yes")
         self.assertEqual(len(self.unit_conflicts(pending)), 1)
@@ -437,11 +470,14 @@ class InstallerPreflightTests(unittest.TestCase):
         # W569 (W558-F1): the W558 lab listeners, then the loopback ones.
         exposed = "LISTEN 0      80     0.0.0.0:3306 0.0.0.0:*\nLISTEN 0      80        [::]:3306    [::]:*\n"
         self.assertEqual(preflight.exposed_mariadb(exposed), ["0.0.0.0:3306", "[::]:3306"])
-        loopback = ("LISTEN 0 80 127.0.0.1:3306 0.0.0.0:*\nLISTEN 0 80 [::1]:3306 [::]:*\n"
-                    "LISTEN 0 80 [::ffff:127.0.0.1]:3306 [::]:*\n")
+        loopback = (
+            "LISTEN 0 80 127.0.0.1:3306 0.0.0.0:*\nLISTEN 0 80 [::1]:3306 [::]:*\n"
+            "LISTEN 0 80 [::ffff:127.0.0.1]:3306 [::]:*\n"
+        )
         self.assertEqual(preflight.exposed_mariadb(loopback), [])
-        self.assertEqual(preflight.exposed_mariadb("LISTEN 0 80 192.168.0.222:3306 0.0.0.0:*\n"),
-                         ["192.168.0.222:3306"])
+        self.assertEqual(
+            preflight.exposed_mariadb("LISTEN 0 80 192.168.0.222:3306 0.0.0.0:*\n"), ["192.168.0.222:3306"]
+        )
         preflight.check_mariadb_loopback(read=lambda *a: loopback)
         with self.assertRaisesRegex(ValueError, "beyond loopback"):
             preflight.check_mariadb_loopback(read=lambda *a: exposed)
@@ -455,12 +491,12 @@ class InstallerPreflightTests(unittest.TestCase):
             return packages[arguments[-1]]
 
         versions = preflight.installed_versions({"ID": "almalinux", "VERSION_ID": "10.2"}, rpm)
-        self.assertEqual(versions, {"os": "10.2", "openlitespeed": "1.9.4", "php": "8.4.27",
-                                    "powerdns": "5.1.5"})
+        self.assertEqual(versions, {"os": "10.2", "openlitespeed": "1.9.4", "php": "8.4.27", "powerdns": "5.1.5"})
         self.assertNotIn("os", preflight.installed_versions({"ID": "rocky", "VERSION_ID": "10.2"}, rpm))
 
     def test_the_matrix_dates_agree(self):
         import datetime
+
         matrix = self.matrix()
         day = lambda text: int(datetime.datetime.fromisoformat(text + "T00:00:00+00:00").timestamp())
         self.assertEqual(matrix["reviewed_unix"], day(matrix["reviewed"]))
@@ -478,12 +514,8 @@ class InstallerPreflightTests(unittest.TestCase):
         self.assertIn("rustiron-caddy.service", preflight.MANAGEMENT_UNITS)
         self.assertIn("rustiron_caddy", preflight.MODULES)
         self.assertIn("etc/rustiron-caddy", preflight.OWNED_ROOTS)
-        self.assertEqual(
-            preflight.MANAGEMENT_FILES["usr/lib/systemd/system/rustiron-caddy.service"], 0o644
-        )
-        self.assertEqual(
-            preflight.MANAGEMENT_FILES["usr/share/rustiron/selinux/rustiron_caddy.pp"], 0o644
-        )
+        self.assertEqual(preflight.MANAGEMENT_FILES["usr/lib/systemd/system/rustiron-caddy.service"], 0o644)
+        self.assertEqual(preflight.MANAGEMENT_FILES["usr/share/rustiron/selinux/rustiron_caddy.pp"], 0o644)
         unit = (source / "packaging/systemd/rustiron-caddy.service").read_text()
         for expected in (
             "User=rustiron-caddy\n",
@@ -519,20 +551,13 @@ class InstallerPreflightTests(unittest.TestCase):
         # W658 (D-102 Decision C2): PostgreSQL 18 loopback & SCRAM-SHA-256 templates,
         # port 5432 loopback listener check, and opt-in app DB SELinux sub-types.
         source = Path(__file__).resolve().parents[2]
-        self.assertEqual(
-            preflight.MANAGEMENT_FILES[preflight.POSTGRES_LOOPBACK_TEMPLATE], 0o644
-        )
-        self.assertEqual(
-            preflight.MANAGEMENT_FILES[preflight.POSTGRES_HBA_TEMPLATE], 0o644
-        )
+        self.assertEqual(preflight.MANAGEMENT_FILES[preflight.POSTGRES_LOOPBACK_TEMPLATE], 0o644)
+        self.assertEqual(preflight.MANAGEMENT_FILES[preflight.POSTGRES_HBA_TEMPLATE], 0o644)
         pg_conf = (source / "packaging/postgres/zz-rustiron-loopback.conf").read_text()
         self.assertIn("listen_addresses = '127.0.0.1'", pg_conf)
         self.assertIn("password_encryption = 'scram-sha-256'", pg_conf)
         pg_hba = (source / "packaging/postgres/pg_hba.conf").read_text()
-        hba_rules = [
-            line.strip() for line in pg_hba.splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        ]
+        hba_rules = [line.strip() for line in pg_hba.splitlines() if line.strip() and not line.lstrip().startswith("#")]
         self.assertEqual(len(hba_rules), 4)
         for rule in hba_rules:
             self.assertNotIn("trust", rule)

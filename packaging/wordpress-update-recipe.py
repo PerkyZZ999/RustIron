@@ -87,8 +87,11 @@ def sha256(data: bytes) -> str:
 
 def safe_path(path: str) -> bool:
     parts = path.split("/")
-    return (0 < len(path) <= MAX_PATH and len(parts) <= MAX_DEPTH
-            and all(COMPONENT.fullmatch(part) and part not in (".", "..") for part in parts))
+    return (
+        0 < len(path) <= MAX_PATH
+        and len(parts) <= MAX_DEPTH
+        and all(COMPONENT.fullmatch(part) and part not in (".", "..") for part in parts)
+    )
 
 
 def release_files(zip_bytes: bytes, slug: str, skipped: str | None = None) -> dict[str, bytes]:
@@ -103,13 +106,13 @@ def release_files(zip_bytes: bytes, slug: str, skipped: str | None = None) -> di
             kind = stat.S_IFMT(info.external_attr >> 16)
             if not name.startswith(prefix):
                 raise Refused("member outside the release folder")
-            if skipped is not None and (name[len(prefix):] + "/").startswith(skipped):
+            if skipped is not None and (name[len(prefix) :] + "/").startswith(skipped):
                 continue
             if info.is_dir():
-                if kind not in (0, stat.S_IFDIR) or (name != prefix and not safe_path(name[len(prefix):-1])):
+                if kind not in (0, stat.S_IFDIR) or (name != prefix and not safe_path(name[len(prefix) : -1])):
                     raise Refused("directory member")
                 continue
-            relative = name[len(prefix):]
+            relative = name[len(prefix) :]
             if kind not in (0, stat.S_IFREG) or not safe_path(relative) or relative in found:
                 raise Refused("special, unsafe or repeated member")
             if info.file_size > MAX_FILE_BYTES:
@@ -129,8 +132,12 @@ def plugin_list(list_bytes: bytes, slug: str, version: str) -> dict[str, str]:
         listed = json.loads(list_bytes)
     except (ValueError, UnicodeDecodeError):
         raise Refused("checksum list is not JSON") from None
-    if (not isinstance(listed, dict) or listed.get("plugin") != slug
-            or listed.get("version") != version or not isinstance(listed.get("files"), dict)):
+    if (
+        not isinstance(listed, dict)
+        or listed.get("plugin") != slug
+        or listed.get("version") != version
+        or not isinstance(listed.get("files"), dict)
+    ):
         raise Refused("checksum list names another plugin or version")
     result = {}
     for path, sums in listed["files"].items():
@@ -181,9 +188,9 @@ def theme_version(files: dict[str, bytes]) -> str | None:
     return match.group(1).decode("ascii", "replace") if match else None
 
 
-def component(kind: str, slug: str, version: str, zip_bytes: bytes,
-              list_bytes: bytes | None,
-              published: bytes | None = None) -> tuple[str, dict[str, bytes], bytes]:
+def component(
+    kind: str, slug: str, version: str, zip_bytes: bytes, list_bytes: bytes | None, published: bytes | None = None
+) -> tuple[str, dict[str, bytes], bytes]:
     """The manifest line, the files, and the `.files` list of one component."""
     if kind not in ("plugin", "theme", "core"):
         raise Refused("component kind")
@@ -213,16 +220,19 @@ def component(kind: str, slug: str, version: str, zip_bytes: bytes,
     return line, files, listing
 
 
-def core_component(slug: str, version: str, zip_bytes: bytes, list_bytes: bytes | None,
-                   published: bytes) -> dict[str, bytes]:
+def core_component(
+    slug: str, version: str, zip_bytes: bytes, list_bytes: bytes | None, published: bytes
+) -> dict[str, bytes]:
     """W525 (D-086): a core release, checked against its published archive
     SHA-1 (W528-F1) and its per-file MD5 list; `wp-content/` is left out."""
     if slug != CORE_SLUG:
         raise Refused("core slug")
     words = published.decode("ascii", "replace").split()
     published_sha1 = words[0].lower() if words else ""
-    if (not HEX40.fullmatch(published_sha1)
-            or published_sha1 != hashlib.sha1(zip_bytes, usedforsecurity=False).hexdigest()):
+    if (
+        not HEX40.fullmatch(published_sha1)
+        or published_sha1 != hashlib.sha1(zip_bytes, usedforsecurity=False).hexdigest()
+    ):
         raise Refused("archive differs from its published SHA-1")
     if list_bytes is None:
         raise Refused("core needs its checksum list")
@@ -230,8 +240,7 @@ def core_component(slug: str, version: str, zip_bytes: bytes, list_bytes: bytes 
     files = release_files(zip_bytes, slug, CORE_SKIPPED)
     if set(files) != set(listed):
         raise Refused("archive files differ from the checksum list")
-    if any(hashlib.md5(data, usedforsecurity=False).hexdigest() != listed[path]
-           for path, data in files.items()):
+    if any(hashlib.md5(data, usedforsecurity=False).hexdigest() != listed[path] for path, data in files.items()):
         raise Refused("archive file differs from its listed MD5")
     if core_version(files) != version:
         raise Refused("version.php states another version")
@@ -263,7 +272,7 @@ def build(components: list[tuple]) -> tuple[bytes, bytes]:
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w:", format=tarfile.USTAR_FORMAT) as tar:
         tar.addfile(*regular("manifest", manifest))
-        for (kind, slug, *_), (_, files, listing) in zip(components, built):
+        for (kind, slug, *_), (_, files, listing) in zip(components, built, strict=True):
             tar.addfile(*regular(f"{kind}-{slug}.files", listing))
             for path in sorted(files):
                 tar.addfile(*regular(f"{kind}/{slug}/{path}", files[path]))
@@ -282,24 +291,33 @@ def write_new(path: Path, data: bytes) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--plugin", nargs=4, action="append", default=[],
-                        metavar=("SLUG", "VERSION", "ZIP", "CHECKSUMS"))
-    parser.add_argument("--theme", nargs=3, action="append", default=[],
-                        metavar=("SLUG", "VERSION", "ZIP"))
-    parser.add_argument("--core", nargs=4, action="append", default=[],
-                        metavar=("VERSION", "ZIP", "ZIP_SHA1", "CHECKSUMS"))
+    parser.add_argument(
+        "--plugin", nargs=4, action="append", default=[], metavar=("SLUG", "VERSION", "ZIP", "CHECKSUMS")
+    )
+    parser.add_argument("--theme", nargs=3, action="append", default=[], metavar=("SLUG", "VERSION", "ZIP"))
+    parser.add_argument(
+        "--core", nargs=4, action="append", default=[], metavar=("VERSION", "ZIP", "ZIP_SHA1", "CHECKSUMS")
+    )
     args = parser.parse_args()
     try:
-        entries = [("plugin", slug, version, Path(archive).read_bytes(), Path(listing).read_bytes())
-                   for slug, version, archive, listing in args.plugin]
-        entries += [("theme", slug, version, Path(archive).read_bytes(), None)
-                    for slug, version, archive in args.theme]
-        entries += [("core", CORE_SLUG, version, Path(archive).read_bytes(), Path(listing).read_bytes(),
-                     Path(published).read_bytes())
-                    for version, archive, published, listing in args.core]
+        entries = [
+            ("plugin", slug, version, Path(archive).read_bytes(), Path(listing).read_bytes())
+            for slug, version, archive, listing in args.plugin
+        ]
+        entries += [("theme", slug, version, Path(archive).read_bytes(), None) for slug, version, archive in args.theme]
+        entries += [
+            (
+                "core",
+                CORE_SLUG,
+                version,
+                Path(archive).read_bytes(),
+                Path(listing).read_bytes(),
+                Path(published).read_bytes(),
+            )
+            for version, archive, published, listing in args.core
+        ]
         recipe, manifest = build(entries)
         write_new(args.out / RECIPE_NAME, recipe)
     except FileExistsError:

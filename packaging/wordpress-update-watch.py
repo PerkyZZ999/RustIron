@@ -105,8 +105,11 @@ def core_status(installed: str, get=fetch_json) -> dict:
     """The newest release in the installed branch, and whether a newer
     branch exists."""
     offers = get(f"{API}/core/version-check/1.7/")
-    versions = [offer.get("version") for offer in (offers or {}).get("offers", [])
-                if isinstance(offer, dict) and isinstance(offer.get("version"), str)]
+    versions = [
+        offer.get("version")
+        for offer in (offers or {}).get("offers", [])
+        if isinstance(offer, dict) and isinstance(offer.get("version"), str)
+    ]
     same = [v for v in versions if branch(v) == branch(installed) and version_key(v)]
     best = max(same, key=version_key, default=None)
     status = {"kind": "core", "slug": "wordpress", "from": installed}
@@ -184,9 +187,10 @@ def prepare(updates: list[dict], out: Path, get_bytes=fetch) -> list[Path]:
             if kind == "core":
                 archive = get_bytes(f"{CORE_DOWNLOADS}/wordpress-{version}.zip", MAX_ARCHIVE_BYTES)
                 sha1 = get_bytes(f"{CORE_DOWNLOADS}/wordpress-{version}.zip.sha1", 1024)
-                listing = get_bytes(f"{API}/core/checksums/1.0/?"
-                                    + urllib.parse.urlencode({"version": version, "locale": "en_US"}),
-                                    MAX_JSON_BYTES)
+                listing = get_bytes(
+                    f"{API}/core/checksums/1.0/?" + urllib.parse.urlencode({"version": version, "locale": "en_US"}),
+                    MAX_JSON_BYTES,
+                )
                 entries.append(("core", "wordpress", version, archive, listing, sha1))
             elif kind == "plugin":
                 archive = get_bytes(f"{DOWNLOADS}/plugin/{slug}.{version}.zip", MAX_ARCHIVE_BYTES)
@@ -205,8 +209,7 @@ def prepare(updates: list[dict], out: Path, get_bytes=fetch) -> list[Path]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("inventory", type=Path)
     parser.add_argument("--fetch", type=Path, metavar="OUTDIR")
     args = parser.parse_args()
