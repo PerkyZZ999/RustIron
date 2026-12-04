@@ -1,5 +1,6 @@
 //! W508 (journal v31, D-080): the signed retirement of a quarantined site.
 //! Real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId};
 use rustiron_journal::{
     Admitted, FixtureJournal, JournalError, ProvisionIntent, ProvisionStep, RetireIntent, StepState,
@@ -10,11 +11,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

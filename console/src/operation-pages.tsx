@@ -33,7 +33,7 @@ import type { OperationRow } from "./fixture";
 import { LiveOperationEvidenceBar } from "./live-coordinator";
 import { ReceiptAttestationPanel, SignedBytesPanel } from "./signed-panel";
 import { liveOperation, type Observation, type LiveOperation } from "./live";
-import { CopyId, Crumbs, EvidenceStrip, Glyph, Page, TableScroll } from "./ui";
+import { CopyId, Crumbs, EvidenceStrip, Glyph, Page, TableScroll, FactPanel } from "./ui";
 import { matchesOutcome, Missing } from "./page-parts";
 
 function operationCounts(rows: { outcome: string }[]) {
@@ -107,6 +107,7 @@ function OperationItem({ row }: { row: OperationRow }) {
             className={rowLinkClass}
             to="/operations/$operationId"
             params={{ operationId: row.id }}
+            data-morph={`/operations/${row.id}`}
           >
             {row.action}
           </Link>
@@ -157,30 +158,31 @@ function OperationsList({ rows }: { rows: OperationRow[] }) {
     .filter((chip) => chip.count > 0 || chip.value === filter);
   return (
     <div className="flex flex-col gap-4">
-      <ListToolbar
-        hidden={rows.length === 0}
-        filters={
-          <FilterChips
-            label="Show"
-            value={filter}
-            onChange={setFilter}
-            options={[{ value: "all", label: "All", count: rows.length }, ...chips]}
+      {rows.length === 0 ? null : (
+        <ListToolbar
+          filters={
+            <FilterChips
+              label="Show"
+              value={filter}
+              onChange={setFilter}
+              options={[{ value: "all", label: "All", count: rows.length }, ...chips]}
+            />
+          }
+        >
+          <ListControls
+            count={rows.length}
+            searchLabel="Find an operation, plan, or website"
+            query={query}
+            onQuery={setQuery}
+            sort={sort}
+            onSort={setSort}
+            sorts={[
+              { value: "newest", label: "Newest first" },
+              { value: "attention", label: "Needs you first" },
+            ]}
           />
-        }
-      >
-        <ListControls
-          count={rows.length}
-          searchLabel="Find an operation, plan, or website"
-          query={query}
-          onQuery={setQuery}
-          sort={sort}
-          onSort={setSort}
-          sorts={[
-            { value: "newest", label: "Newest first" },
-            { value: "attention", label: "Needs you first" },
-          ]}
-        />
-      </ListToolbar>
+        </ListToolbar>
+      )}
       <ListArea
         label="Operations"
         noun="operations"
@@ -253,7 +255,7 @@ function LiveOperationPage({
       <Crumbs items={[{ href: "/operations", label: "Operations" }, { label: record.id }]} />
       <div className="page-head">
         <div>
-          <h1>{record.title}</h1>
+          <h1 data-morph={`/operations/${record.id}`}>{record.title}</h1>
           <div className="row" style={{ marginTop: 6 }}>
             <span className={`pill ${record.kind}`}>
               <Glyph icon={record.icon} />
@@ -309,19 +311,14 @@ function LiveOperationPage({
           </p>
         ) : null}
       </section>
-      <section className="panel">
-        <div className="panel-head">
-          <h2>Record</h2>
-        </div>
-        <dl className="kv">
-          {record.facts.map((fact) => (
-            <Fragment key={fact.label}>
-              <dt>{fact.label}</dt>
-              <dd translate="no">{fact.value}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      </section>
+      <FactPanel title="Record">
+        {record.facts.map((fact) => (
+          <Fragment key={fact.label}>
+            <dt>{fact.label}</dt>
+            <dd translate="no">{fact.value}</dd>
+          </Fragment>
+        ))}
+      </FactPanel>
       <SignedBytesPanel observation={observation} operationId={record.id} />
       <ReceiptAttestationPanel observation={observation} operationId={record.id} />
       <LiveOperationEvidenceBar operationId={record.id} fallbackPayload={record} />
@@ -335,7 +332,7 @@ function FixtureOperationDetail() {
       <Crumbs items={[{ href: "/operations", label: "Operations" }, { label: "op_7Q2KX9" }]} />
       <div className="page-head">
         <div>
-          <h1>Config activation · shop.lab.test</h1>
+          <h1 data-morph="/operations/op_7Q2KX9">Config activation · shop.lab.test</h1>
           <div className="row" style={{ marginTop: 6 }}>
             <span className="pill err">
               <Glyph icon={CircleAlert} />
@@ -555,33 +552,28 @@ function PlanEffectsPanel() {
 /** The fixture plan's risk and reversibility. */
 function PlanRiskPanel() {
   return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>Risk and reversibility</h2>
-      </div>
-      <dl className="kv">
-        <dt>Blast radius</dt>
-        <dd>1 site changed · 8 sites restarted</dd>
-        <dt>Downtime estimate</dt>
-        <dd>
-          <span className="state unknown">
-            <Glyph icon={CircleDashed} />
-            Unknown
-          </span>{" "}
-          <span className="cap">graceful restart; no measured baseline on this host</span>
-        </dd>
-        <dt>Data-loss exposure</dt>
-        <dd>None declared: configuration only, no database or file content</dd>
-        <dt>Reversibility</dt>
-        <dd>
-          Switch back to verified generation 41 and restart. Does not roll back application data.
-        </dd>
-        <dt>Compensation</dt>
-        <dd>Signed last-known-good switch + bounded restart, only after a verified failure</dd>
-        <dt>Limitations</dt>
-        <dd>Probes check headers, not WooCommerce checkout behaviour</dd>
-      </dl>
-    </section>
+    <FactPanel title="Risk and reversibility">
+      <dt>Blast radius</dt>
+      <dd>1 site changed · 8 sites restarted</dd>
+      <dt>Downtime estimate</dt>
+      <dd>
+        <span className="state unknown">
+          <Glyph icon={CircleDashed} />
+          Unknown
+        </span>{" "}
+        <span className="cap">graceful restart; no measured baseline on this host</span>
+      </dd>
+      <dt>Data-loss exposure</dt>
+      <dd>None declared: configuration only, no database or file content</dd>
+      <dt>Reversibility</dt>
+      <dd>
+        Switch back to verified generation 41 and restart. Does not roll back application data.
+      </dd>
+      <dt>Compensation</dt>
+      <dd>Signed last-known-good switch + bounded restart, only after a verified failure</dd>
+      <dt>Limitations</dt>
+      <dd>Probes check headers, not WooCommerce checkout behaviour</dd>
+    </FactPanel>
   );
 }
 
@@ -623,29 +615,24 @@ function PlanStepsPanel() {
 /** The fixture plan's identity. */
 function PlanIdentityPanel() {
   return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>Plan identity</h2>
-      </div>
-      <dl className="kv">
-        <dt>Digest</dt>
-        <dd>
-          <code>sha256:4b7d…e19c</code>
-        </dd>
-        <dt>Schema</dt>
-        <dd>plan v1</dd>
-        <dt>Host / epoch</dt>
-        <dd>lab-01 · 3</dd>
-        <dt>Profile</dt>
-        <dd>
-          <code>sha256:a2f0…31bd</code>
-        </dd>
-        <dt>Generator</dt>
-        <dd>coordinator 0.4.0</dd>
-        <dt>Created</dt>
-        <dd className="tnum">24 Oct, 16:04 UTC</dd>
-      </dl>
-    </section>
+    <FactPanel title="Plan identity">
+      <dt>Digest</dt>
+      <dd>
+        <code>sha256:4b7d…e19c</code>
+      </dd>
+      <dt>Schema</dt>
+      <dd>plan v1</dd>
+      <dt>Host / epoch</dt>
+      <dd>lab-01 · 3</dd>
+      <dt>Profile</dt>
+      <dd>
+        <code>sha256:a2f0…31bd</code>
+      </dd>
+      <dt>Generator</dt>
+      <dd>coordinator 0.4.0</dd>
+      <dt>Created</dt>
+      <dd className="tnum">24 Oct, 16:04 UTC</dd>
+    </FactPanel>
   );
 }
 

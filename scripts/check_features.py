@@ -33,12 +33,18 @@ def main() -> None:
         for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
             shutil.copy2(ROOT / name, isolated / name)
         shutil.copytree(ROOT / "crates", isolated / "crates", symlinks=True)
+        observer = Path("packaging/console/rustiron-console-observe")
+        (isolated / observer.parent).mkdir(parents=True)
+        shutil.copy2(ROOT / observer, isolated / observer)
         if (ROOT / ".cargo").exists():
             shutil.copytree(ROOT / ".cargo", isolated / ".cargo", symlinks=True)
         (isolated / "target").mkdir(exist_ok=True)
         (isolated / "target/native").symlink_to(ROOT / "target/native", target_is_directory=True)
         environment = os.environ.copy()
         environment["CARGO_TARGET_DIR"] = str(ROOT / "target/features")
+        # Each run copies sources into a fresh temp directory, so incremental
+        # artifacts are never reused and otherwise grow unbounded in target/features.
+        environment["CARGO_INCREMENTAL"] = "0"
         # Only the disposable manifests/lock change when deriving the no-dev graph.
         subprocess.run(
             ["cargo", "hack", "metadata", "--workspace", "--remove-dev-deps", "--offline", "--format-version", "1"],

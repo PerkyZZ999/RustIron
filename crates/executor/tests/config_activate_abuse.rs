@@ -12,6 +12,7 @@
 
 use std::{fs, path::PathBuf};
 
+use crate::support;
 use rustiron_contracts::{
     Id, Timestamp,
     approval::{OlsGrant, OlsPlan, Sha256Digest},
@@ -20,7 +21,6 @@ use rustiron_executor::{AdmissionRequest, Executor, ExecutorError, TrustAnchor, 
 use rustiron_journal::{FixtureJournal, Intent, ProvisionIntent, ProvisionStep, RecordedState};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-mod support;
 use support::{KEYGEN, hex, new_key, private_dir, private_file, sign};
 
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());

@@ -1,6 +1,7 @@
 //! W366 (journal v14): an operator settles a capture left `running` whose
 //! tagged snapshot cannot be claimed. The capture becomes `failed` and keeps
 //! the snapshot ID only as unclaimed evidence. Real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId};
 use rustiron_journal::{
     Admitted, CaptureIntent, CaptureMethod, CaptureState, FixtureJournal, JournalError,
@@ -12,11 +13,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

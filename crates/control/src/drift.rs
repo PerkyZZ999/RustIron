@@ -146,7 +146,7 @@ fn check_signature_verifier(merged: &Value, out: &mut Vec<DriftDelta>) {
                 Resolution {
                     choice: "adopt",
                     summary: "Verify the upgraded openssh-clients RPM and re-measure the verifier digest in host policy.",
-                    command_hint: "sudo python3 packaging/enrollment-policy.py verifier",
+                    command_hint: "sudo target/product-staging/release/rustiron-host enrollment-policy verifier --policy /etc/rustiron/policy.json --out <REVIEW_FILE>",
                     runbook: "docs/operator/16-PRODUCT-UPDATE.md",
                 },
                 Resolution {
@@ -358,7 +358,7 @@ fn check_firewall_drift(machine: &Value, out: &mut Vec<DriftDelta>) {
                 Resolution {
                     choice: "restore_owned",
                     summary: "Verify the enrolled firewalld zone as root.",
-                    command_hint: "sudo python3 packaging/firewall-zone.py --check",
+                    command_hint: "sudo target/product-staging/release/rustiron-host firewall-zone --check",
                     runbook: "docs/operator/28-FIREWALL-ZONE.md",
                 },
                 Resolution {
@@ -386,7 +386,7 @@ fn check_firewall_drift(machine: &Value, out: &mut Vec<DriftDelta>) {
                 Resolution {
                     choice: "restore_owned",
                     summary: "Check diff and apply the enrolled `rustiron` zone explicitly without dropping SSH.",
-                    command_hint: "sudo python3 packaging/firewall-zone.py --apply",
+                    command_hint: "sudo target/product-staging/release/rustiron-host firewall-zone --apply",
                     runbook: "docs/operator/28-FIREWALL-ZONE.md",
                 },
                 Resolution {

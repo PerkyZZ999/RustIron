@@ -7,33 +7,37 @@ Under [D-065](../decisions/D-065-v1-owner-choices.md) and [D-082](../decisions/D
 Run from the repository root:
 
 ```sh
-python3 scripts/release/advisory_watch.py
+cargo build --locked -p rustiron-host
+target/debug/rustiron-host advisory-watch
 ```
 
 To include a host's merged read-only observation (checking observed stack versions against `crates/control/support-matrix.json` and filtering AlmaLinux 10 errata against observed RPMs):
 
 ```sh
-python3 scripts/release/advisory_watch.py --observation path/to/observation.json
+target/debug/rustiron-host advisory-watch --observation path/to/observation.json
 ```
 
 To verify deterministically against a saved offline advisory bundle (no network access):
 
 ```sh
-python3 scripts/release/advisory_watch.py --offline-bundle path/to/bundle.json
+target/debug/rustiron-host advisory-watch --offline-bundle path/to/bundle.json
 ```
 
 ## Feeds and bounds
 
-- **Rust crates (`Cargo.lock`):** queried against OSV (`https://api.osv.dev/v1/querybatch`, ecosystem `crates.io`).
-- **Console packages (`console/bun.lock`):** queried against OSV (`https://api.osv.dev/v1/querybatch`, ecosystem `npm`).
-- **AlmaLinux 10 host stack:** queried against `https://errata.almalinux.org/10/errata.json`, filtered to security errata (`type=security`) affecting the watched host RPM set (`almalinux-release`, `firewalld`, `glibc`, `kernel`, `mariadb`, `mariadb-server`, `openssh*`, `openssl*`, `restic`, `selinux-policy*`, `systemd`).
-- **Support matrix (`crates/control/support-matrix.json`):** checks matrix review freshness, approaching/expired EOL dates, and (when `--observation` is given) observed host versions against series and minimums.
-- Every input is read with `O_NOFOLLOW` and bounded size; only HTTPS feeds are accepted; untrusted advisory summaries are stripped of control characters.
+- The watch queries OSV for Rust crate versions in `Cargo.lock` and npm package versions in `console/bun.lock`.
+- It follows OSV result pages and fetches the details of each matched advisory.
+- It checks the AlmaLinux 10 security errata feed for watched RPMs on the supported x86-64 host.
+- The support matrix check reports overdue reviews, end-of-life dates, and observed versions outside the supported range.
+- Input and response sizes are bounded. Feed requests use HTTPS, and report summaries omit control characters.
+
+Use `--repo PATH` to read the inputs from a different checkout.
+See [W940](../validation/S10-W940/README.md) for the offline comparison and public feed test.
 
 ## Exit codes and D-082 response targets
 
 | Exit | Meaning | Next step |
 | --- | --- | --- |
 | `0` | All feeds and support-matrix checks succeeded with zero findings | Record the clean check |
-| `1` | One or more advisories, EOL warnings, or support-matrix findings were reported | Triage per D-082: **48 hours** for `critical`/`high`, **7 days** for `moderate`/`low`. Prepare a tested patch on a branch, run all 27 gates (and a disposable VM rehearsal for host-stack updates), and present the diff and evidence for owner signing |
-| `2` | Invalid input or unreachable/malformed feed (`feed_errors` non-empty) | Treat as incomplete (never as clean); inspect `feed_errors` and retry |
+| `1` | All feeds completed and the watch reported one or more findings | Triage `critical` and `high` within 48 hours, and `moderate` and `low` within seven days. Run the required gates and present the evidence for owner signing. Rehearse host-stack updates on a disposable VM. |
+| `2` | Invalid input or an incomplete feed check | Read the input error or `feed_errors`, then retry. |

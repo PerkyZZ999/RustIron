@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -57,6 +58,7 @@ def main():
     environment = {
         **os.environ,
         "CARGO_BUILD_JOBS": str(config["build_jobs"]),
+        "CARGO_INCREMENTAL": "0",
         "CARGO_NET_OFFLINE": "true",
         "RUSTFLAGS": "",
         "RUSTC_WRAPPER": "",
@@ -118,7 +120,7 @@ def main():
         version = run("cargo-fuzz-version", [tool, "--version"])
         if version.strip() != "cargo-fuzz " + config["cargo_fuzz"]:
             raise GateFailure("cargo-fuzz version differs from fuzz/config.json")
-        run("nightly-version", ["rustc", "+" + config["nightly"], "-vV"])
+        nightly = run("nightly-version", ["rustc", "+" + config["nightly"], "-vV"])
         cargo = ["cargo", "+" + config["stable"]]
         manifest = ["--manifest-path", FUZZ / "Cargo.toml"]
         run("fuzz-format", [*cargo, "fmt", *manifest, "--all", "--", "--check"])
@@ -154,6 +156,18 @@ allow = ["MIT", "Apache-2.0", "NCSA"]
                 raise GateFailure("every target needs positive and refusal seed paths: " + target)
         backend = ["cargo", "+" + config["nightly"], "fuzz"]
         build = ["--build-std", "--fuzz-dir", FUZZ, "--target-dir", instrumented]
+        replay_dir = None
+        replay_env = None
+        if args.check_only:
+            match = re.search(r"^host: ([a-zA-Z0-9_-]+)$", nightly, flags=re.MULTILINE)
+            if match is None:
+                raise GateFailure("nightly did not report a usable host target")
+            host = match[1]
+            build.extend(["--target", host])
+            replay_dir = instrumented / host / "release"
+            # Preserve cargo-fuzz 0.13.2's ASan runtime option for direct replay.
+            asan = environment.get("ASAN_OPTIONS")
+            replay_env = {"ASAN_OPTIONS": f"{asan}:detect_odr_violation=0" if asan else "detect_odr_violation=0"}
         run("fuzz-instrumented-build", [*backend, "build", *build])
         outcomes = []
         for target in targets:
@@ -171,10 +185,15 @@ allow = ["MIT", "Apache-2.0", "NCSA"]
                 "-artifact_prefix=" + str(artifacts) + "/",
             ]
             flags += ["-runs=0"] if args.check_only else [f"-max_total_time={seconds}"]
+            if replay_dir is None:
+                command = [*backend, "run", *build, target, seed_directory / target, "--", *flags]
+            else:
+                command = [replay_dir / target, *flags, seed_directory / target]
             log = run(
                 "campaign-" + target,
-                [*backend, "run", *build, target, seed_directory / target, "--", *flags],
+                command,
                 timeout=seconds + 90,
+                extra=replay_env,
             )
             if "DONE" not in log or "stat::number_of_executed_units:" not in log:
                 raise GateFailure("libFuzzer completion/statistics missing for " + target)

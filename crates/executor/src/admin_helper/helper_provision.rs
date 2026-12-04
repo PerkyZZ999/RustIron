@@ -4,7 +4,7 @@ use super::*;
 
 impl Helper {
     /// Runs the provision step the journal records as current.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "each argument is one journaled fact of the step; a struct would only rename them"
     )]

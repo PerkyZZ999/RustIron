@@ -1,27 +1,10 @@
 //! W852 (item 79): the stored status samples and their JSON files, and merging the host status with the executor observation.
 
 use super::*;
+use crate::file_input;
 
 pub(crate) fn read_json(path: &Path, limit: usize) -> Result<Value, ErrorCode> {
-    let flags = (rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOFOLLOW)
-        .bits()
-        .try_into()
-        .map_err(|_| ErrorCode::InvalidRequest)?;
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open(path)
-        .map_err(local::io_code)?;
-    if !file.metadata().map_err(local::io_code)?.is_file() {
-        return Err(ErrorCode::InvalidRequest);
-    }
-    let mut bytes = Vec::new();
-    file.take((limit + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(local::io_code)?;
-    if bytes.len() > limit {
-        return Err(ErrorCode::RequestTooLarge);
-    }
+    let bytes = file_input::read_regular(path, limit)?;
     serde_json::from_slice(&bytes).map_err(|_| ErrorCode::InvalidRequest)
 }
 

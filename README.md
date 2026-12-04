@@ -6,9 +6,14 @@
   <img alt="RustIron" src="docs/assets/brand/horizontal-dark.svg" height="64" />
 </picture>
 
-### Security-first, open-source Linux hosting control plane built with Rust and TypeScript
+### Open-source Linux hosting control plane
 
-Orchestrate **WordPress**, full-stack **Node.js 22** / **Bun 1.4** / static SPA apps, and **EmDash CMS** on **AlmaLinux 10**, behind OpenLiteSpeed or a confined **Caddy HTTP/3** edge, with Enforcing SELinux MCS, off-host SSHSIG signed operations, and a hardened Console Admin Panel — without reimplementing web, DNS, database, firewall, or backup engines.
+RustIron runs on **AlmaLinux 10** and uses Rust and TypeScript.
+RustIron manages **WordPress** and **EmDash CMS**.
+Host full-stack **Node.js 22** and **Bun 1.4** apps or static SPA apps.
+OpenLiteSpeed or a confined **Caddy HTTP/3** edge serves web traffic.
+RustIron manages existing web, DNS, database, firewall, and backup services.
+The host uses SELinux MCS in enforcing mode. Privileged operations require off-host SSHSIG signatures.
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-4169E1?style=flat-square" /></a>
@@ -17,11 +22,11 @@ Orchestrate **WordPress**, full-stack **Node.js 22** / **Bun 1.4** / static SPA 
   <img alt="TypeScript · React 19 · Bun 1.4" src="https://img.shields.io/badge/Console-React%2019%20%C2%B7%20Bun%201.4-3178C6?style=flat-square&logo=typescript&logoColor=white" />
   <img alt="AlmaLinux 10 · Enforcing SELinux" src="https://img.shields.io/badge/Target-AlmaLinux%2010%20%C2%B7%20SELinux-0F4266?style=flat-square&logo=almalinux&logoColor=white" />
   <img alt="Security: Off-Host SSHSIG" src="https://img.shields.io/badge/Security-Off--Host%20SSHSIG-10B981?style=flat-square" />
-  <img alt="Accessibility: WCAG 2.2 AA" src="https://img.shields.io/badge/Console%20A11y-WCAG%202.2%20AA-2563EB?style=flat-square" />
+  <img alt="Accessibility checks: Playwright and axe" src="https://img.shields.io/badge/Console%20A11y-Playwright%20%2B%20axe-2563EB?style=flat-square" />
 </p>
 
 <p>
-  <a href="#whats-new-in-v04">What's New</a> ·
+  <a href="#whats-new-in-v05">What's New</a> ·
   <a href="#console-admin-panel">Screenshots</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#key-features">Key Features</a> ·
@@ -40,17 +45,15 @@ Orchestrate **WordPress**, full-stack **Node.js 22** / **Bun 1.4** / static SPA 
 
 ---
 
-## What's New in v0.4
+## What's New in v0.5
 
 | Area | What changed |
 | :--- | :--- |
-| **Submit signed plans from the Console** | A "Submit a signed plan" page takes your plan, grant, and signature, shows the server's check before anything changes, and follows the change. `rustiron plan grant` writes the grant you sign. |
-| **An Activity page** | Who signed each change, sign-ins (failed ones too, and where from), user changes, and AI agent sessions and drafts, with the time the server admitted each change. |
-| **More from AI agents** | Agents can read RustIron's service logs, leave a draft plan in your inbox, and build five more plan types. On a production server you can now let an agent submit a plan you signed, one change at a time, within tight limits. |
-| **Several sites at once** | Update WordPress on several websites or renew HTTPS on several domains: one signed-plan command per entry, for you to review and sign. |
-| **Updates that find themselves** | `rustiron-updater.py check` reads the signed release index published with each release. Older hosts are asked to migrate their journal instead of being left stopped. |
-| **Backups** | A backup lock of 7 days or more is allowed (30 stays the default). Receipts fetched by an AI agent now verify. |
-| **A tidier codebase** | Large files split, repeated code shared, and every linter and formatter clean, with no change in behaviour. |
+| **One native host tool** | `rustiron-host`, written in Rust, installs, updates, rolls back, and removes RustIron, and runs the host recipes (WordPress, EmDash, mail relay, firewall zone, app packer, DNS record sets, page cache, update watch) that Python scripts ran before. The Python tools are removed. Each was tried on an AlmaLinux 10 lab host with SELinux enforcing. |
+| **One-command updates** | `rustiron-host updater` checks the signed release channel, verifies a bundle, previews the change, applies it with the Console and the journal, and rolls back to a kept update. |
+| **Release tools in Rust** | Packing, signing, verifying, and indexing release bundles, the public export, the SBOM, and the advisory watch. |
+| **Smoother Console** | The record name moves from a list into its detail page, and filtered or sorted rows glide into place, with reduced motion respected. |
+| **Reviewed and tidied** | A pass over the whole codebase with 21 review skills: faster journal opening, a smaller Console download, three small Console fixes, and every check clean. |
 
 Earlier versions and the full notes for each release are in the [Changelog](CHANGELOG.md).
 
@@ -58,7 +61,10 @@ Earlier versions and the full notes for each release are in the [Changelog](CHAN
 
 ## Console Admin Panel
 
-Built with **React 19**, strict **TypeScript**, **Bun**, **Tailwind CSS v4**, and **Coss UI (`@base-ui/react`)** across **46 routes**, featuring a Matte Charcoal & Royal Blue default theme, an adaptive light theme, full-screen Better Auth sign-in, and **300+ automated Playwright + axe WCAG 2.2 AA checks**. Every page opens with one sentence on how things are, and every list works for a few entries or for hundreds.
+The Console uses **React 19**, strict **TypeScript**, **Bun**, **Tailwind CSS v4**, and **Coss UI (`@base-ui/react`)**.
+The Console has a Matte Charcoal & Royal Blue default theme, an adaptive light theme, and full-screen Better Auth sign-in.
+The browser suite covers **49 routes** and includes automated accessibility checks with Playwright and axe.
+Pages open with a status summary. Operators can page through long lists.
 
 <p align="center">
   <picture>
@@ -73,7 +79,7 @@ Built with **React 19**, strict **TypeScript**, **Bun**, **Tailwind CSS v4**, an
   <tr>
     <td width="50%" valign="top">
       <img alt="RustIron Console — Websites list with three websites chosen for a bulk backup" src="docs/assets/screenshots/console-websites-bulk-dark.png" width="100%" />
-      <p align="center"><sub><b>Websites &amp; Bulk Actions</b> — Problems first, with search, sorting, and pages as a list grows. Choose several websites to back up or test a restore: the Console writes one signed-plan command per website.</sub></p>
+      <p align="center"><sub><b>Websites &amp; Bulk Actions</b> — Problems first, with search, sorting, and pagination. Select the websites to back up or test a restore. The Console writes one signed-plan command per website.</sub></p>
     </td>
     <td width="50%" valign="top">
       <img alt="RustIron Console — Apps and Slide-Over Inspector Drawer" src="docs/assets/screenshots/console-apps-drawer-dark.png" width="100%" />
@@ -155,7 +161,7 @@ flowchart TB
 | **Hardened Console Admin Panel** | Full-screen Better Auth login lockdown (`Admin` / `Operator` / `Viewer` RBAC, `HttpOnly; SameSite=Strict; Secure`, rate-limited setup & sign-in), `Host` allowlisting (`421`), zero CORS, and strict CSP/HSTS/`X-Frame-Options: DENY`/`Permissions-Policy`/COOP/CORP headers on every HTML, static, and API route. |
 | **Web, App & CMS Lifecycle** | Manage WordPress (with LiteSpeed Page Cache & credential rotation), static/alias/reverse-proxy sites, full-stack Node.js 22 & Bun 1.4 apps (4 topologies, blue/green cutover), EmDash 1.6.0 CMS, PowerDNS 5.1 authoritative zones, ACME TLS certificates, MariaDB, PostgreSQL 18.7 & SQLite databases, and CyberPanel / WXR migrations. |
 | **Observability & Recovery** | Live host health diagnoses, version support-matrix tracking, firewall zone controls, systemd timers & WP-Cron visibility, redacted live `systemd-journal` Server Logs, immutable `restic` backups with guided restore probes, and an integrated searchable Knowledge Base (`/help`). |
-| **Installer, Bundler & Atomic Updater** | Interactive & non-interactive AlmaLinux 10 install wizard (`packaging/rustiron-install-wizard.py`), deterministic signed release bundler (`scripts/release/bundle_release.py`, namespace `rustiron-release-v1`), and one-command atomic updater with rollback (`packaging/rustiron-updater.py`). |
+| **Installer, Bundler & Atomic Updater** | Interactive & non-interactive AlmaLinux 10 install wizard (`rustiron-host install-wizard`), deterministic signed release bundler (`rustiron-host release-bundle`, namespace `rustiron-release-v1`), and one-command atomic updater with rollback (`rustiron-host updater`). |
 | **Safe AI / MCP Inspection** | Workstation-local read-only stdio MCP server (`rustiron-mcp`) with recursive control-character and Unicode Bidi sanitization and zero host mutation authority by default. |
 
 ---
@@ -226,14 +232,25 @@ See [Local Development Guide](docs/technical/LOCAL-DEVELOPMENT.md) and [Console 
 For AlmaLinux 10 hosts, RustIron ships an interactive setup wizard, a signed release bundler, and an atomic rollback updater:
 
 ```sh
+# Build the product and the host tool on AlmaLinux 10 (prints the staging root)
+sh packaging/stage-product.sh EXISTING_OUTPUT_PARENT
+HOST_TOOL=target/product-staging/release/rustiron-host
+
 # Interactive AlmaLinux 10 host installation wizard
-sudo python3 packaging/rustiron-install-wizard.py
+sudo "$HOST_TOOL" install-wizard --interactive
 
 # Pack & sign a unified release bundle (off-host signing workstation, namespace rustiron-release-v1)
-python3 scripts/release/bundle_release.py pack   --version 0.4.0   --stage-dir /path/to/staged-release   --out-dir /path/to/dist   --console-dir console   --signing-key ~/.ssh/rustiron_release_ed25519
+"$HOST_TOOL" release-bundle sign MANAGEMENT_ROOT/SHA256SUMS --key ~/.ssh/rustiron_release_ed25519
+"$HOST_TOOL" release-bundle pack --version 0.5.0 --git-commit COMMIT --management-root MANAGEMENT_ROOT --console-dir console --out-dir dist-release
+"$HOST_TOOL" release-bundle sign dist-release/rustiron-0.5.0-almalinux10-x86_64.tar.gz --key ~/.ssh/rustiron_release_ed25519
 
-# Verify and atomically apply a signed bundle on the host (with automatic rollback on failure)
-sudo python3 packaging/rustiron-updater.py apply   --bundle rustiron-0.4.0-almalinux10-x86_64.tar.gz   --release-signers /etc/rustiron/release-allowed-signers   --release-signer-id release_signer
+# Verify, preview, and apply a signed bundle on the host; roll back to a kept update if needed
+sudo /usr/libexec/rustiron/rustiron-host updater plan --bundle rustiron-0.5.0-almalinux10-x86_64.tar.gz --release-signers /etc/rustiron/release-allowed-signers --release-signer-id release_signer
+sudo /usr/libexec/rustiron/rustiron-host updater apply --bundle rustiron-0.5.0-almalinux10-x86_64.tar.gz --release-signers /etc/rustiron/release-allowed-signers --release-signer-id release_signer
+```
+
+On a v0.4 host, which has no installed `rustiron-host`, run the updater from the 0.5.0 product build (`"$HOST_TOOL" updater ...`).
+
 ```
 
 See [Packaging & Installer Guide](packaging/README.md), [Release Bundler Guide](scripts/release/README.md), [Runbook 16: Product Update](docs/operator/16-PRODUCT-UPDATE.md), and [Runbook 38: Console Production Deployment](docs/operator/38-CONSOLE-PRODUCTION-DEPLOYMENT.md).
@@ -244,7 +261,7 @@ See [Packaging & Installer Guide](packaging/README.md), [Release Bundler Guide](
 
 - **Zero on-host signing keys:** Private plan (`rustiron-plan-v1`) and release (`rustiron-release-v1`) keys never live on managed servers or inside the Console.
 - **Fail-closed executor:** `rustiron-executor` refuses unknown ownership, symlinks/hardlinks (`O_NOFOLLOW`), unsigned/replayed plans, oversized requests, and unexplained host drift.
-- **Hardened Console by default:** Loopback-only binding (`127.0.0.1:4319`), mandatory first-run setup token & Better Auth login gate, read-only default posture (`405` on write/mail routes unless explicitly enabled), and strict D-090 security headers across every response.
+- **Console defaults.** The Console binds to loopback (`127.0.0.1:4319`). First-run setup requires a token in production. Better Auth handles sign-in. The Console returns `405` for disabled write workflows and mail mutations. The Console applies the D-090 security headers.
 - **Vulnerability reporting:** Never open public issues for security vulnerabilities — follow [SECURITY.md](SECURITY.md).
 
 ---

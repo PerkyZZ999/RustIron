@@ -6,7 +6,7 @@ import { MigrationWizardsPanel } from "./backup-migration-wizards";
 import { isRealHost, useData } from "./data";
 import { fixtureMigrations, liveMigrations, type MigrationRecord } from "./platform-data";
 import { InspectorPanel, useDrawerSelection } from "./inspector";
-import { Crumbs, EmptyState, Glyph, Page, TableScroll } from "./ui";
+import { Crumbs, EmptyState, Glyph, Page, DataTable } from "./ui";
 import { MigrationAnswer } from "./platform-host";
 
 function migrationStatePill(state: MigrationRecord["importState"]) {
@@ -91,43 +91,32 @@ function MigrationTable({
 }) {
   return (
     <div className="panel flush">
-      <TableScroll label="Recorded migration rehearsals">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Rehearsal</th>
-              <th>Path</th>
-              <th>Target</th>
-              <th>Dry run</th>
-              <th>Import</th>
-              <th>Post-step</th>
-            </tr>
-          </thead>
-          <tbody>
-            {migrations.map((mig) => (
-              <tr key={mig.id} className={selectedId === mig.id ? "selected" : undefined}>
-                <td>
-                  <button type="button" className="row-btn" onClick={() => onSelect(mig.id)}>
-                    {mig.id}
-                  </button>
-                  <div className="cap">{mig.source}</div>
-                </td>
-                <td>{mig.kind}</td>
-                <td className="mono">{mig.targetHostname}</td>
-                <td>
-                  <span className={mig.dryRunState === "ok" ? "pill ok" : "pill err"}>
-                    {mig.dryRunLabel}
-                  </span>
-                </td>
-                <td>
-                  <span className={migrationStatePill(mig.importState)}>{mig.importLabel}</span>
-                </td>
-                <td>{mig.scrubLabel}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+      <DataTable
+        label="Recorded migration rehearsals"
+        columns={["Rehearsal", "Path", "Target", "Dry run", "Import", "Post-step"]}
+      >
+        {migrations.map((mig) => (
+          <tr key={mig.id} className={selectedId === mig.id ? "selected" : undefined}>
+            <td>
+              <button type="button" className="row-btn" onClick={() => onSelect(mig.id)}>
+                {mig.id}
+              </button>
+              <div className="cap">{mig.source}</div>
+            </td>
+            <td>{mig.kind}</td>
+            <td className="mono">{mig.targetHostname}</td>
+            <td>
+              <span className={mig.dryRunState === "ok" ? "pill ok" : "pill err"}>
+                {mig.dryRunLabel}
+              </span>
+            </td>
+            <td>
+              <span className={migrationStatePill(mig.importState)}>{mig.importLabel}</span>
+            </td>
+            <td>{mig.scrubLabel}</td>
+          </tr>
+        ))}
+      </DataTable>
     </div>
   );
 }
@@ -201,7 +190,7 @@ export function MigrationPage() {
         <EmptyState
           icon={Server}
           title="No migration or import operations recorded on this host yet"
-          description="Live mode never shows mock migration rows. Run an offline CyberPanel dry run (rustiron-plan migrate) or WordPress-to-EmDash WXR rehearsal (packaging/wordpress-to-emdash.py), then import via a signed plan."
+          description="Run a CyberPanel dry run with rustiron-plan migrate or a WXR rehearsal with rustiron-host wordpress-to-emdash."
           command="rustiron-plan migrate --inventory ./inv.json --target-observation ./obs.json --declaration ./decl.json --declaration-sig ./decl.json.sig"
           action={
             <>

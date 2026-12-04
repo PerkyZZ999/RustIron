@@ -22,6 +22,7 @@ mod mcp_logs;
 mod plan_create;
 mod plan_draft;
 mod plan_summary;
+mod read_exchange;
 
 use clap::Parser;
 use std::{

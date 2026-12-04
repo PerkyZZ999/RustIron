@@ -270,8 +270,10 @@ describe("Console accounts over real Bun HTTP", () => {
       body: { role: "viewer" },
     });
     expect(demote.status).toBe(409);
+    expect(((await demote.json()) as { error?: string }).error).toBe("LAST_ADMIN");
     const remove = await req(`/api/accounts/users/${adminId}`, "DELETE", { cookie: adminCookie });
     expect(remove.status).toBe(409);
+    expect(((await remove.json()) as { error?: string }).error).toBe("CANNOT_DELETE_SELF");
   });
 
   it("creates a Viewer and refuses malformed account requests (W681)", async () => {

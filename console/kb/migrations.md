@@ -27,11 +27,12 @@ rustiron-plan migrate \
 
 ## Migrate WordPress content to EmDash CMS {#wp-to-emdash}
 
-Use packaging/wordpress-to-emdash.py to convert a WordPress WXR XML export and captured uploads into an EmDash 1.6.0 migration plan with SHA-256 media verification, 301 permalink redirect maps, and strict draft isolation (unpublished drafts stay 404 publicly).
+Use `rustiron-host wordpress-to-emdash` to prepare a migration plan from a WordPress WXR export and captured uploads. Verify the media digests, redirects, and publication status against the target after import.
 
 ```sh title="Plan an offline WordPress -> EmDash WXR migration" where="Workstation (operator)"
-python3 packaging/wordpress-to-emdash.py plan \
+target/product-staging/release/rustiron-host wordpress-to-emdash plan \
   --wxr ./wordpress-export.xml \
-  --uploads ./wp-content/uploads \
+  --media-dir ./wp-content/uploads \
+  --source-origin https://old.example.test --target-origin https://new.example.test \
   --out ./emdash-migration-plan
 ```

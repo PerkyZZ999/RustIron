@@ -13,7 +13,7 @@ import {
 } from "./platform-data";
 import { FindingChip, OwnerBadge, hostFindings } from "./findings-panel";
 import { InspectorPanel, useDrawerSelection } from "./inspector";
-import { copyText, Crumbs, Glyph, Page, TableScroll } from "./ui";
+import { copyText, Crumbs, Glyph, Page, DataTable } from "./ui";
 
 function FindingRows({
   items,
@@ -179,30 +179,20 @@ function DiagnosesTableCard({
 }) {
   return (
     <div className="panel flush">
-      <TableScroll label="Open host diagnosis findings">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>State</th>
-              <th>Check</th>
-              <th>Subject</th>
-              <th>Owner</th>
-              <th>Seen</th>
-            </tr>
-          </thead>
-          <tbody>
-            {open.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="muted">
-                  No failing, unknown, or warning findings.
-                </td>
-              </tr>
-            ) : (
-              <FindingRows items={open} selectedId={selectedId} showSeen onSelect={onSelect} />
-            )}
-          </tbody>
-        </table>
-      </TableScroll>
+      <DataTable
+        label="Open host diagnosis findings"
+        columns={["State", "Check", "Subject", "Owner", "Seen"]}
+      >
+        {open.length === 0 ? (
+          <tr>
+            <td colSpan={5} className="muted">
+              No failing, unknown, or warning findings.
+            </td>
+          </tr>
+        ) : (
+          <FindingRows items={open} selectedId={selectedId} showSeen onSelect={onSelect} />
+        )}
+      </DataTable>
       <button
         type="button"
         className="disc-btn"
@@ -213,22 +203,12 @@ function DiagnosesTableCard({
         <Glyph icon={passedOpen ? ChevronDown : ChevronRight} />
       </button>
       {passedOpen ? (
-        <TableScroll label="Passed host diagnosis checks">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>State</th>
-                <th>Check</th>
-                <th>Subject</th>
-                <th>Owner</th>
-                <th>Seen</th>
-              </tr>
-            </thead>
-            <tbody>
-              <FindingRows items={passed} selectedId={selectedId} showSeen onSelect={onSelect} />
-            </tbody>
-          </table>
-        </TableScroll>
+        <DataTable
+          label="Passed host diagnosis checks"
+          columns={["State", "Check", "Subject", "Owner", "Seen"]}
+        >
+          <FindingRows items={passed} selectedId={selectedId} showSeen onSelect={onSelect} />
+        </DataTable>
       ) : null}
     </div>
   );
@@ -414,53 +394,42 @@ export function HostUpdatesPage() {
       </QuietDetails>
 
       <div className="panel flush">
-        <TableScroll label="Support matrix components">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Component</th>
-                <th>Series</th>
-                <th>Observed</th>
-                <th>Minimum patch</th>
-                <th>End of life</th>
-                <th>State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {components.map((comp) => (
-                <tr key={comp.id} className={selected?.id === comp.id ? "selected" : undefined}>
-                  <td>
-                    <button
-                      type="button"
-                      className="row-btn"
-                      style={{ fontFamily: "var(--font)" }}
-                      onClick={() => setSelectedId((cur) => (cur === comp.id ? null : comp.id))}
-                    >
-                      {comp.component}
-                    </button>
-                  </td>
-                  <td>{comp.series}</td>
-                  <td className="mono">{comp.observed}</td>
-                  <td className="mono">{comp.minimumPatch}</td>
-                  <td>{comp.endOfLife}</td>
-                  <td>
-                    <span
-                      className={
-                        comp.state === "supported"
-                          ? "pill ok"
-                          : comp.state === "optional"
-                            ? "pill"
-                            : "pill warn"
-                      }
-                    >
-                      {comp.stateLabel}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
+        <DataTable
+          label="Support matrix components"
+          columns={["Component", "Series", "Observed", "Minimum patch", "End of life", "State"]}
+        >
+          {components.map((comp) => (
+            <tr key={comp.id} className={selected?.id === comp.id ? "selected" : undefined}>
+              <td>
+                <button
+                  type="button"
+                  className="row-btn"
+                  style={{ fontFamily: "var(--font)" }}
+                  onClick={() => setSelectedId((cur) => (cur === comp.id ? null : comp.id))}
+                >
+                  {comp.component}
+                </button>
+              </td>
+              <td>{comp.series}</td>
+              <td className="mono">{comp.observed}</td>
+              <td className="mono">{comp.minimumPatch}</td>
+              <td>{comp.endOfLife}</td>
+              <td>
+                <span
+                  className={
+                    comp.state === "supported"
+                      ? "pill ok"
+                      : comp.state === "optional"
+                        ? "pill"
+                        : "pill warn"
+                  }
+                >
+                  {comp.stateLabel}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </DataTable>
       </div>
 
       {selected ? (

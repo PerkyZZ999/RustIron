@@ -18,7 +18,7 @@ use std::{
 
 use rustiron_contracts::approval::{
     AppDatabase, AppLifecycleAction, AppRuntime, AppTopology, MAX_APP_RELEASE_BYTES,
-    MAX_APP_RELEASE_FILES, valid_manifest_path,
+    MAX_APP_RELEASE_FILES, MAX_APP_RELEASE_MANIFEST_BYTES, valid_manifest_path,
 };
 use rustiron_journal::{
     AppFacts, AppFullstackSpec, AppRelease, AppReleaseStep, AppSlot, ProvisionStep,
@@ -55,8 +55,6 @@ use crate::{
 /// Recorded Recipe step name for a P27 app site.
 pub(crate) const APP_RECIPE: &str = "app_v1";
 
-/// Maximum size of a `manifest.sha256` file in an app intake directory (8 MiB).
-const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 /// Maximum size of a `private/app.env` file inspected for key presence (64 KiB).
 const MAX_ENV_FILE_BYTES: u64 = 64 * 1024;
 /// Startup grace attempts for the loopback HTTP health probe (16 x 250ms = 4.0s;

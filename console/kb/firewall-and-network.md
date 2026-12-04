@@ -11,11 +11,11 @@ consoleLinks: [{"to":"/host/firewall","label":"Firewall"},{"to":"/host/cron","la
 
 ## The rustiron firewalld zone {#firewall-zone}
 
-packaging/firewall-zone.py creates and verifies a dedicated rustiron zone that opens only public web ports (80/tcp, 443/tcp, 443/udp for HTTP/3) and your active SSH port — keeping MariaDB (3306), OpenLiteSpeed WebAdmin (7080), the Console loopback listener (4319), and internal app ports closed to the internet.
+`rustiron-host firewall-zone` verifies a dedicated zone for HTTP, HTTPS, and the enrolled SSH port. It includes DNS and DHCPv6 when enrolled, and UDP 443 when the policy includes Caddy.
 
 ```sh title="Check or apply the rustiron firewalld zone safely (verifies sshd first)" where="Server (root)"
-sudo python3 packaging/firewall-zone.py --check
-sudo python3 packaging/firewall-zone.py --apply
+sudo target/product-staging/release/rustiron-host firewall-zone --check
+sudo target/product-staging/release/rustiron-host firewall-zone --apply
 ```
 
 ## Managed systemd timers & traffic-budget deferral {#cron-and-budget}

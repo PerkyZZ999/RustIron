@@ -563,7 +563,7 @@ export const fixtureMigrations: MigrationRecord[] = [
       { name: "Draft isolation (404 public)", source: "observed" },
       { name: "DNS cutover sign-off", source: "declared" },
     ],
-    note: "Planned offline with packaging/wordpress-to-emdash.py and verified live against SQLite + HTTP without modifying the incumbent WordPress site.",
+    note: "Planned offline from WXR and captured media. The rehearsal checked the target over HTTP and SQLite.",
   },
   {
     id: "imp_2c71",

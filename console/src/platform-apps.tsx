@@ -24,7 +24,12 @@ import {
   type Selection,
   useSelection,
 } from "@/components/console/bulk";
-import { buildAppLifecycleCmd } from "./cli-commands";
+import {
+  buildAppDeployCmd,
+  buildAppLifecycleCmd,
+  buildAppPackCmd,
+  shellQuote,
+} from "./cli-commands";
 import {
   FilterChips,
   ListArea,
@@ -36,7 +41,7 @@ import {
   SMALL_LIST,
   usePaged,
 } from "@/components/console/list";
-import { Crumbs, EmptyState, Glyph, Page, TableScroll } from "./ui";
+import { Crumbs, EmptyState, Glyph, Page, DataTable } from "./ui";
 import { AppsAnswer } from "./platform-host";
 
 function releasePillClass(state: AppRecord["releases"][number]["state"]) {
@@ -110,7 +115,13 @@ function AppRow({
         <span className="size-8 shrink-0" />
       ) : null}
       <div className="min-w-0 flex-1">
-        <Link className={rowLinkClass} to="/apps/$appId" params={{ appId: app.id }} translate="no">
+        <Link
+          className={rowLinkClass}
+          to="/apps/$appId"
+          params={{ appId: app.id }}
+          translate="no"
+          data-morph={`/apps/${app.id}`}
+        >
           {app.hostname}
         </Link>
         <p className="truncate text-sm text-muted-foreground">
@@ -158,35 +169,36 @@ function AppList({
   const bulk = apps.filter(restartable).length > 1;
   return (
     <div className="flex flex-col gap-4">
-      <ListToolbar
-        hidden={apps.length <= SMALL_LIST}
-        filters={
-          <FilterChips
-            label="Show"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: "all", label: "All", count: apps.length },
-              { value: "attention", label: "Needs a look", count: attention },
-              { value: "running", label: "Running", count: apps.length - attention },
+      {apps.length <= SMALL_LIST ? null : (
+        <ListToolbar
+          filters={
+            <FilterChips
+              label="Show"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "all", label: "All", count: apps.length },
+                { value: "attention", label: "Needs a look", count: attention },
+                { value: "running", label: "Running", count: apps.length - attention },
+              ]}
+            />
+          }
+        >
+          <ListControls
+            count={apps.length}
+            searchLabel="Find an app"
+            query={query}
+            onQuery={setQuery}
+            sort={sort}
+            onSort={setSort}
+            sorts={[
+              { value: "attention", label: "Needs a look first" },
+              { value: "name", label: "Name A–Z" },
+              { value: "kind", label: "Kind of app" },
             ]}
           />
-        }
-      >
-        <ListControls
-          count={apps.length}
-          searchLabel="Find an app"
-          query={query}
-          onQuery={setQuery}
-          sort={sort}
-          onSort={setSort}
-          sorts={[
-            { value: "attention", label: "Needs a look first" },
-            { value: "name", label: "Name A–Z" },
-            { value: "kind", label: "Kind of app" },
-          ]}
-        />
-      </ListToolbar>
+        </ListToolbar>
+      )}
       <ListArea
         label="Apps"
         noun="apps"
@@ -197,13 +209,14 @@ function AppList({
           setFilter("all");
         }}
         top={
-          <PageCheck
-            enabled={bulk}
-            selection={selection}
-            wholeList={paged.pageCount === 1}
-            pageIds={paged.rows.filter(restartable).map((app) => app.siteId)}
-            noun="apps"
-          />
+          bulk ? (
+            <PageCheck
+              selection={selection}
+              pageCount={paged.pageCount}
+              pageIds={paged.rows.filter(restartable).map((app) => app.siteId)}
+              noun="apps"
+            />
+          ) : null
         }
         bottom={
           <BulkBar
@@ -453,39 +466,41 @@ function AppOverviewTab({ app }: { app: AppRecord }) {
 function AppDeploymentsTab({ app }: { app: AppRecord }) {
   return (
     <div className="panel flush">
-      <TableScroll label="App release history">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Release ID</th>
-              <th>Version</th>
-              <th>Migration</th>
-              <th>State</th>
-              <th>When</th>
-              <th>Outcome</th>
-            </tr>
-          </thead>
-          <tbody>
-            {app.releases.map((rel) => (
-              <tr key={rel.releaseId}>
-                <td className="mono">{rel.releaseId}</td>
-                <td>{rel.version}</td>
-                <td className="mono">{rel.migration ?? "—"}</td>
-                <td>
-                  <span className={releasePillClass(rel.state)}>{rel.state}</span>
-                </td>
-                <td>{rel.when}</td>
-                <td>{rel.note}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+      <DataTable
+        label="App release history"
+        columns={["Release ID", "Version", "Migration", "State", "When", "Outcome"]}
+      >
+        {app.releases.map((rel) => (
+          <tr key={rel.releaseId}>
+            <td className="mono">{rel.releaseId}</td>
+            <td>{rel.version}</td>
+            <td className="mono">{rel.migration ?? "—"}</td>
+            <td>
+              <span className={releasePillClass(rel.state)}>{rel.state}</span>
+            </td>
+            <td>{rel.when}</td>
+            <td>{rel.note}</td>
+          </tr>
+        ))}
+      </DataTable>
     </div>
   );
 }
 
 function AppConfigTab({ app }: { app: AppRecord }) {
+  const releaseId = "<release_id>";
+  const packCommand = buildAppPackCmd({
+    siteId: app.siteId,
+    releaseId,
+    topology: app.topology,
+    runtime: app.runtimeProfile,
+    database: app.database,
+    healthPath: app.healthPath,
+    entrypoint: "<backend_entrypoint>",
+    frontendRuntime: "<frontend_runtime>",
+    frontendEntrypoint: "<frontend_entrypoint>",
+    blueGreen: Boolean(app.blueGreen),
+  });
   return (
     <section className="grid g2">
       <article className="panel">
@@ -510,16 +525,21 @@ function AppConfigTab({ app }: { app: AppRecord }) {
         <div className="panel-head">
           <h2>CLI deploy and lifecycle workflow</h2>
         </div>
-        <pre className="code signed-bytes">
+        <pre className="code signed-bytes" translate="no">
           {app.kind === "EmDash CMS"
-            ? `# Build deterministic EmDash release off-host
-python3 packaging/emdash-recipe.py package-release --src ./app --out ./out --release-id ${app.currentRelease}
-# Draft signed app_deploy plan (requires <=24h capture when migrating)
-rustiron plan create app-deploy --site-id ${app.siteId} --release-id ${app.currentRelease} --runtime ${app.runtimeProfile}`
-            : `# Pack deterministic full-stack release off-host (zero server build step)
-python3 packaging/rustiron-app-pack.py pack --site-id ${app.siteId} --release-id ${app.currentRelease} --out ./out --topology ${app.topology} --runtime ${app.runtimeProfile} --backend-dist ./dist${app.blueGreen ? " --blue-green-cutover" : ""}
-# Draft signed app_deploy plan${app.blueGreen ? " with zero-downtime blue/green cutover" : ""}
-rustiron plan create app-deploy --site-id ${app.siteId} --release-id ${app.currentRelease} --runtime ${app.runtimeProfile}${app.blueGreen ? " --blue-green-cutover" : ""}`}
+            ? `# Choose a new release ID and package the EmDash release off-host
+target/product-staging/release/rustiron-host emdash-recipe package-release --src ./app --out ./out --release-id ${shellQuote(releaseId)} --entrypoint dist/server/entry.mjs
+# Draft a deployment plan with the digests, file count, and total bytes from release-meta.json
+# For an upgrade that runs a migration, follow the EmDash upgrade runbook
+${buildAppDeployCmd({
+  siteId: app.siteId,
+  releaseId,
+  runtime: app.runtimeProfile,
+  healthPath: app.healthPath,
+})}`
+            : `# Fill in the placeholders and pack the release off-host
+${packCommand}
+# Use deploy_plan_command from release-meta.json and set the plan validity window`}
         </pre>
       </article>
     </section>
@@ -586,7 +606,9 @@ export function AppDetailPage({ appId, tab }: { appId: string; tab: AppTab }) {
       <div className="page-head">
         <div>
           <div className="row" style={{ gap: 10 }}>
-            <h1 className="mono">{app.hostname}</h1>
+            <h1 className="mono" data-morph={`/apps/${app.id}`}>
+              {app.hostname}
+            </h1>
             <span className={`pill ${app.servingKind}`}>{app.serving}</span>
             <span className="rm-tag">{app.kind}</span>
           </div>

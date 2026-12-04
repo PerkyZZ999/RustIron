@@ -459,7 +459,11 @@ describe("backend-server (D-090 loopback hardening)", () => {
         data: {
           kind: "site_list",
           value: {
+            // W976: entries that are not objects are skipped, not read.
             sites: [
+              null,
+              7,
+              "s02",
               {
                 site_id: "s01",
                 hostname: "app.prod.test",

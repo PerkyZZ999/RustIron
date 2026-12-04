@@ -243,10 +243,7 @@ fn run_worker(
     let layout = context.layout;
     let level = crate::capture::site_level(layout)?;
     let import_path = layout.root.join("tmp").join(IMPORT_DIR);
-    let mut random = [0_u8; 4];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let suffix = crate::generation::random_hex_n::<4>()?;
     let name = format!("rustiron-import-{}-{step}-{suffix}.out", layout.account);
     let output = format!("{}/{name}", crate::capture::OUTPUT_DIR);
     let limit = rustiron_contracts::migration::MAX_MIGRATION_INVENTORY_BYTES;

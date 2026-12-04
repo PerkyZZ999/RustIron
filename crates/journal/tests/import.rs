@@ -1,6 +1,7 @@
 //! W442 (journal v21, D-053): a site import is a provision whose Recipe step
 //! holds the import steps. W457 (v22, D-057): the scrub of an import's
 //! leftover secrets. Real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::{
     approval::{Hostname, SiteId},
     migration::PhpVersion,
@@ -15,7 +16,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-mod support;
 use support::*;
 
 #[path = "import/admission.rs"]

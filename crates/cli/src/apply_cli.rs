@@ -176,7 +176,7 @@ fn wait_for_state(socket: &Path, operation_id: &Id, wait: Duration) -> Option<Ou
         if let Ok(Response {
             result: Ok(ReadData::OperationStatus(status)),
             ..
-        }) = crate::exchange(socket, &request)
+        }) = crate::read_exchange::exchange_read(socket, &request)
             && status.operation_id == *operation_id
             && status.state != OutcomeState::Intent
         {

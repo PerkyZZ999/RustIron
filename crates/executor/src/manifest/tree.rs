@@ -146,7 +146,7 @@ fn hash_file(path: &Path, listed: &fs::Metadata) -> Result<String, Error> {
         return Err(Error::Malformed);
     }
     let digest: [u8; 32] = hasher.finalize().into();
-    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(super::format::lower_hex(&digest))
 }
 
 /// `O_NOFOLLOW | O_NONBLOCK`: a link or a FIFO swapped in is not opened.

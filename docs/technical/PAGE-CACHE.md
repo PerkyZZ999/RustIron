@@ -214,7 +214,7 @@ A site administrator can still change a stored option in the dashboard, but the 
 
 | Artifact | Pin | Where |
 | --- | --- | --- |
-| Plugin archive `litespeed-cache.7.9.3.zip` (867,612 bytes) | `8ab0373e41a3e9d4329d8fa6f99f3afd096cc21ac2befb0a84dc005d8afb36d7` | [`page-cache-recipe.py`](../../packaging/page-cache-recipe.py) |
+| Plugin archive `litespeed-cache.7.9.3.zip` (867,612 bytes) | `8ab0373e41a3e9d4329d8fa6f99f3afd096cc21ac2befb0a84dc005d8afb36d7` | `rustiron-host page-cache-recipe` ([W989](../validation/S10-W989/README.md)) |
 | WordPress.org checksum list for 7.9.3 (321 files) | `41dc8e796d55435e69abefd7274c075c694c2a7f451084095be9bfd38112d982` | The tool and the executor (`page_cache.rs`) |
 | Recipe archive `litespeed-cache-7.9.3.tar` (3,123,200 bytes) | `0db968c7e9ae8a17023f2db3fef1134ba006e1e3f104c3fe715b7f46534e20a9` | The executor; the plan `recipe_digest` |
 | Settings file | `228da3f62ee49332fd316cac3bae14e599268eda8681bef87b1e51f5401b8343` | The executor |

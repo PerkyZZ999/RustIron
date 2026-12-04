@@ -18,7 +18,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { toastManager } from "@/components/ui/toast";
 import { isRealHost, useData } from "./data";
-import { CopyButton, Crumbs, EmptyState, Glyph, Page, TableScroll } from "./ui";
+import { CopyButton, Crumbs, EmptyState, Glyph, Page, DataTable } from "./ui";
 
 type StagedFwRule = {
   id: string;
@@ -195,43 +195,34 @@ function StagedFirewallRules({
   setRules: (update: (prev: StagedFwRule[]) => StagedFwRule[]) => void;
 }) {
   return (
-    <TableScroll label="Staged firewall rules">
-      <table className="data">
-        <thead>
-          <tr>
-            <th>Action</th>
-            <th>Port / Protocol</th>
-            <th>Source</th>
-            <th>Remove</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rules.map((r) => (
-            <tr key={r.id}>
-              <td>
-                <span className={r.action === "add" ? "pill ok" : "pill warn"}>
-                  {r.action === "add" ? "Allow" : "Remove"}
-                </span>
-              </td>
-              <td className="mono">
-                {r.port}/{r.proto}
-              </td>
-              <td className="mono">{r.source || "0.0.0.0/0"}</td>
-              <td>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={`Remove rule ${r.port}/${r.proto}`}
-                  onClick={() => setRules((prev) => prev.filter((item) => item.id !== r.id))}
-                >
-                  <Glyph icon={Trash2} />
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableScroll>
+    <DataTable
+      label="Staged firewall rules"
+      columns={["Action", "Port / Protocol", "Source", "Remove"]}
+    >
+      {rules.map((r) => (
+        <tr key={r.id}>
+          <td>
+            <span className={r.action === "add" ? "pill ok" : "pill warn"}>
+              {r.action === "add" ? "Allow" : "Remove"}
+            </span>
+          </td>
+          <td className="mono">
+            {r.port}/{r.proto}
+          </td>
+          <td className="mono">{r.source || "0.0.0.0/0"}</td>
+          <td>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={`Remove rule ${r.port}/${r.proto}`}
+              onClick={() => setRules((prev) => prev.filter((item) => item.id !== r.id))}
+            >
+              <Glyph icon={Trash2} />
+            </button>
+          </td>
+        </tr>
+      ))}
+    </DataTable>
   );
 }
 
@@ -329,35 +320,23 @@ export function HostCronPage() {
           </div>
           <span className="meta">Managed via systemd timers</span>
         </div>
-        <TableScroll label="System timers">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Timer unit</th>
-                <th>Schedule</th>
-                <th>Status</th>
-                <th>Purpose</th>
+        <DataTable label="System timers" columns={["Timer unit", "Schedule", "Status", "Purpose"]}>
+          {managedTimers.map((t) => {
+            const st = timerStatus(t.unit);
+            return (
+              <tr key={t.unit}>
+                <td className="mono">{t.unit}</td>
+                <td>{t.schedule}</td>
+                <td>
+                  <span className={st === "active" || st === "Active" ? "pill ok" : "pill"}>
+                    {st}
+                  </span>
+                </td>
+                <td className="muted">{t.purpose}</td>
               </tr>
-            </thead>
-            <tbody>
-              {managedTimers.map((t) => {
-                const st = timerStatus(t.unit);
-                return (
-                  <tr key={t.unit}>
-                    <td className="mono">{t.unit}</td>
-                    <td>{t.schedule}</td>
-                    <td>
-                      <span className={st === "active" || st === "Active" ? "pill ok" : "pill"}>
-                        {st}
-                      </span>
-                    </td>
-                    <td className="muted">{t.purpose}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </TableScroll>
+            );
+          })}
+        </DataTable>
       </section>
 
       <section className="panel flush" aria-label="Per-site WordPress cron jobs">
@@ -377,33 +356,24 @@ export function HostCronPage() {
             />
           </div>
         ) : (
-          <TableScroll label="Per-site WordPress cron jobs">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Website</th>
-                  <th>Schedule</th>
-                  <th>Traffic budget check</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.sites.map((s) => (
-                  <tr key={s.id}>
-                    <td>
-                      <Link className="mono" to="/sites/$siteId" params={{ siteId: s.id }}>
-                        {s.domain}
-                      </Link>
-                    </td>
-                    <td>Every 5 min (/wp-cron.php)</td>
-                    <td className="mono">
-                      rustiron-control --background-budget ./merged.json --job site_cron --site{" "}
-                      {s.id}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
+          <DataTable
+            label="Per-site WordPress cron jobs"
+            columns={["Website", "Schedule", "Traffic budget check"]}
+          >
+            {data.sites.map((s) => (
+              <tr key={s.id}>
+                <td>
+                  <Link className="mono" to="/sites/$siteId" params={{ siteId: s.id }}>
+                    {s.domain}
+                  </Link>
+                </td>
+                <td>Every 5 min (/wp-cron.php)</td>
+                <td className="mono">
+                  rustiron-control --background-budget ./merged.json --job site_cron --site {s.id}
+                </td>
+              </tr>
+            ))}
+          </DataTable>
         )}
       </section>
     </Page>

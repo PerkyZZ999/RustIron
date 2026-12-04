@@ -15,7 +15,7 @@ A short-lived overlay copy of `w508-retire` (AlmaLinux 10.3) showed ([facts](../
 
 - Rustiron owns one zone, `rustiron`, and sets it as the default zone, so every interface without an explicit zone uses it. It never edits the system zones.
 - The zone allows only fixed services, from the enrolled policy. No plan and no request opens a port.
-- `packaging/firewall-zone.py` applies the zone, run as root by the operator after enrolling the section. The installer and the updater do not call it: the zone depends only on the policy, which they do not change, and a separate step keeps the lockout check in front of the operator. The executor and the admin helper do not change the firewall.
+- The operator applies the zone as root with `rustiron-host firewall-zone --apply` after enrolling the section. The manual step keeps the SSH check in front of the operator.
 - The diagnosis reads the firewall and reports drift.
 
 ## Enrollment
@@ -31,18 +31,18 @@ The zone allows SSH on `ssh_port`, HTTP, and HTTPS, plus DNS on port 53 (UDP and
 
 ## Apply
 
-`packaging/firewall-zone.py --apply`:
+`rustiron-host firewall-zone --apply` performs these steps.
 
 1. Renders `/etc/firewalld/zones/rustiron.xml` from the policy. When the file, the default zone, and the allowed set already match, it reports `unchanged`.
 2. Checks that firewalld runs, that the default zone is `public` or `rustiron`, that no permanent binding holds an interface with a default route in another zone, and that `sshd` listens on `ssh_port`. If not, it stops before any change, so the operator cannot be locked out.
 3. Writes the file, runs `restorecon` and `firewall-cmd --check-config`, reloads, and sets `rustiron` as the default zone.
-4. Checks that each interface with a default route is in the zone and that the zone allows exactly the enrolled set: services, ports, and no protocols, source ports, forward ports, rich rules, sources, ICMP blocks, or masquerade. A failed step or check sets `public` as the default zone again and removes the file.
+4. Checks that each routed interface uses the zone and that its services and ports match enrollment. The listed protocols, source ports, forward ports, rich rules, sources, and ICMP blocks must be empty, and masquerade must be off. A failed change restores the prior zone file and default from a private record. If recovery is interrupted or fails, the record stays on disk.
 
 Without `--apply` it prints the zone and the plan. `--restore --apply` is the way back: `public` as the default zone, the file removed, and a reload. The operator runs it before the uninstaller.
 
 ## Drift
 
-[W568](../validation/S10-W568/README.md): the unprivileged diagnosis cannot ask firewalld (polkit refuses it) or read `/etc/firewalld` (root-only), nor the policy. So `packaging/firewall-zone.py --check`, run as root, reports drift instead:
+The unprivileged diagnosis reports unknown when host permissions prevent an observation. Run `rustiron-host firewall-zone --check` as root to check these conditions. [W568](../validation/S10-W568/README.md)
 
 - a zone file that differs from the render, or a zone that is not loaded;
 - another default zone, or an interface in another zone;
@@ -58,5 +58,5 @@ It changes nothing. When it cannot read firewalld, the diagnosis's `firewall` fi
 ## Slices
 
 1. Done ([W559](../validation/S10-W559/README.md)): the `firewall` policy section, the zone tool, and its tests; lab proof on an overlay, including SSH kept, a wrong port refused, a reboot, and `public` restored.
-2. Done ([W568](../validation/S10-W568/README.md)): drift, checked as root by `firewall-zone.py --check`.
+2. Done ([W568](../validation/S10-W568/README.md)): drift, checked as root by `firewall-zone --check`, now `rustiron-host firewall-zone --check`.
 3. Done ([W569](../validation/S10-W569/README.md)): W558-F1 fixed and W558-F2 explained.

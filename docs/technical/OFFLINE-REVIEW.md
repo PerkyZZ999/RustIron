@@ -11,7 +11,8 @@ Real human custody/enrollment, root authorization and replay/durability proof re
 
 ```sh
 cargo run --locked -p rustiron-cli --bin rustiron-review -- --help
-python3 scripts/check_fixture_review.py
+cargo build --locked -p rustiron-host
+target/debug/rustiron-host check-fixture-review
 ```
 
 The campaign creates disposable **synthetic** Ed25519 keys, exercises the actual binary and OpenSSH verifier, then removes its temporary directory.

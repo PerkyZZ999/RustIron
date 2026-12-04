@@ -24,13 +24,12 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use crate::support;
 use rustiron_contracts::{Id, Timestamp, approval::Sha256Digest};
 use rustiron_executor::{Executor, ExecutorError, TrustAnchor, ols};
 use rustiron_journal::{FixtureJournal, Intent, RecordedState, ResourceHistory};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-#[allow(dead_code, reason = "this suite signs no request")]
-mod support;
 use support::{KEYGEN, hex, new_key, private_dir, private_file};
 
 const CONFIRM: &str = "ols_bootstrap_confirm";

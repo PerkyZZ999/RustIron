@@ -15,27 +15,36 @@ A validated attached store serves real persisted metadata.
 ## Reproduce the complete local smoke check
 
 Use the ordinary development user, not root or a setuid invocation.
+See [build optimization](BUILD_OPTIMIZATION.md) for targeted `-p <package>` iteration commands, profile trade-offs, and `target/` cleanup guidance.
 From the repository root:
 
 ```sh
 rust-tc check
 rust-tc quick
 rust-tc doctor
-python3 scripts/check_local_cli.py
+cargo build --locked -p rustiron-host
+target/debug/rustiron-host check-local-cli
+target/debug/rustiron-host check-readonly-acceptance
 ```
 
 First setup also needs `cargo fetch --locked` to populate the dependency cache before the isolated feature gate runs offline.
 Python 3.11 or later is required for the standard-library lockfile reader.
 
-The smoke script builds locked workspace binaries and starts the coordinator in its own mode-0700 temporary directory.
-The script checks JSON/human doctor, malformed/oversized frames, eight-handler limits, disconnect recovery, and stale-socket refusal.
-It terminates only its own test process and removes its own temporary directory.
+The smoke command builds the CLI and coordinator with the locked dependencies.
+Use `--no-build` to check the existing debug binaries.
+The command starts the coordinator in a mode-0700 temporary directory.
+It checks JSON and human doctor output, malformed frames, the eight-handler limit, disconnect recovery, and stale-socket refusal.
+It stops its test coordinator and removes its temporary directory.
 
 It also verifies explicit inventory init/ import/export, list/inspect provenance, daemon restart, cursor expiry, competing writer denial and corrupt-store refusal.
 Inventory fixtures are synthetic and are never adopted host resources.
 Its JSON includes selected host observations and four sampled configuration hashes.
 
 Equal hashes are not exhaustive proof that every host/network/service property stayed unchanged.
+
+The read-only acceptance command runs the smoke check under Bubblewrap.
+It checks six private namespaces, zero effective capabilities, and a kernel read-only mount refusal.
+It also verifies how doctor reports unreadable OS metadata.
 
 Rust tests also exercise parser/codec goldens, exact kernel peer-UID policy checks, unsafe/symlink socket paths, absolute read/write deadlines, unresponsive coordinator, request correlation and fixed canary-safe errors.
 Distinct-UID live integration remains **not run** here: this session did not create users, change identities, use sudo or mutate the VM.

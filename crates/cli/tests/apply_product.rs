@@ -3,6 +3,7 @@
 //! outcome. The coordinator here is synthetic; the coordinator-to-executor
 //! hop is tested in `rustiron-control` against a fake executor socket.
 
+use crate::mock_server::{Server, stopped};
 use rustiron_contracts::{
     ErrorCode, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, ReadCommand, ReadData, Response,
     apply::{ApplyOutcome, ApplyResponse, decode_apply_request, encode_apply_response},
@@ -146,13 +147,13 @@ impl Fixture {
         plan_field: &str,
         reply: Option<SubmissionReply>,
         states: Vec<OutcomeState>,
-    ) -> thread::JoinHandle<usize> {
+    ) -> Server<usize> {
         let plan = text(vector, plan_field).trim().as_bytes().to_vec();
         let grant = text(vector, "grant_input").trim().as_bytes().to_vec();
         let capture = vector["name"] == "capture";
         let listener = rustiron_control::bind(&self.socket).unwrap();
         listener.set_nonblocking(true).unwrap();
-        thread::spawn(move || {
+        Server::spawn(move |stop| {
             let mut reply = Some(reply);
             let mut served = 0;
             let mut idle = Instant::now();
@@ -172,7 +173,7 @@ impl Fixture {
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        if idle.elapsed() > Duration::from_secs(8) {
+                        if stopped(&stop) || idle.elapsed() > Duration::from_secs(8) {
                             return served;
                         }
                         thread::sleep(Duration::from_millis(5));

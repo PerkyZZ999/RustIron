@@ -1,5 +1,13 @@
 import { Link } from "@/components/console/link";
-import { Check, ChevronRight, Copy, type LucideIcon, ServerOff, Trash2 } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  CircleMinus,
+  Copy,
+  type LucideIcon,
+  ServerOff,
+  Trash2,
+} from "lucide-react";
 import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useState } from "react";
 
 import { toastManager } from "@/components/ui/toast";
@@ -253,6 +261,80 @@ export function TableScroll({
     >
       {children}
     </div>
+  );
+}
+
+/** W988: the facts a page would show that the current observation does not carry. */
+export function NotObserved({ items }: { items: string[] }) {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Not in this observation</h2>
+      </div>
+      <ul className="list">
+        {items.map((item) => (
+          <li key={item}>
+            <Glyph icon={CircleMinus} />
+            {item}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** W988: a titled panel holding one key–value list (`dt`/`dd` children). */
+export function FactPanel({
+  title,
+  meta,
+  kv,
+  children,
+}: {
+  title: string;
+  meta?: string;
+  /** Extra classes on the list, such as `tnum`. */
+  kv?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>{title}</h2>
+        {meta ? <span className="meta">{meta}</span> : null}
+      </div>
+      <dl className={kv ? `kv ${kv}` : "kv"}>{children}</dl>
+    </section>
+  );
+}
+
+/**
+ * W988: a scrollable data table with plain-text column headers. Tables whose
+ * headers carry markup or attributes write the table out themselves.
+ */
+export function DataTable({
+  label,
+  columns,
+  style,
+  children,
+}: {
+  label: string;
+  columns: string[];
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  return (
+    <TableScroll label={label} style={style}>
+      <table className="data">
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column}>{column}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </TableScroll>
   );
 }
 

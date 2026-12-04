@@ -271,7 +271,11 @@ function extractCoordinatorSites(value: unknown): CoordinatorSiteEntry[] {
   if (!value || typeof value !== "object") return [];
   const obj = value as { items?: unknown; sites?: unknown };
   const list = Array.isArray(obj.items) ? obj.items : obj.sites;
-  return Array.isArray(list) ? (list as CoordinatorSiteEntry[]) : [];
+  if (!Array.isArray(list)) return [];
+  // W976: the coordinator is a boundary; an entry that is not an object is skipped.
+  return list.filter(
+    (entry: unknown): entry is CoordinatorSiteEntry => typeof entry === "object" && entry !== null,
+  );
 }
 
 function buildCoordinatorObservation(doctorVal: unknown, sitesVal: unknown) {

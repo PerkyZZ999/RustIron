@@ -1,6 +1,7 @@
 //! W572 (journal v40, D-095): proxy site provisions. The signed routes are
 //! stored with the reservation and replay exactly; the steps are the
 //! provision's. Real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, ProxyRoute, SiteId};
 use rustiron_journal::{
     Admitted, DeleteIntent, FixtureJournal, JournalError, ProvisionIntent, ProvisionState,
@@ -12,11 +13,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

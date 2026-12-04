@@ -5,6 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
+autotests = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "product_profile"
+path = "tests/product_profile.rs"
 
 [[bin]]
 name = "rustiron-s02-executor"
@@ -43,7 +52,7 @@ sha2.workspace = true
 fault-injection = []
 
 [dev-dependencies]
-rustiron-executor = { path = ".", version = "=0.4.0", features = ["fault-injection"] }
+rustiron-executor = { path = ".", version = "=0.5.0", features = ["fault-injection"] }
 
 [lints]
 workspace = true

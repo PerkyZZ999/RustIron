@@ -251,12 +251,17 @@ export const newMailboxBody = z.strictObject({
   quotaMb: quotaMbSchema.default(1024),
 });
 
-/** W681: a non-boolean `enabled` is now refused instead of ignored. */
-export const mailboxPatchBody = z.strictObject({
-  quotaMb: quotaMbSchema.optional(),
-  enabled: z.boolean().optional(),
-  password: mailPassword.optional(),
-});
+/**
+ * W681: a non-boolean `enabled` is now refused instead of ignored.
+ * W981: a patch must change something; `{}` used to answer 200 and change nothing.
+ */
+export const mailboxPatchBody = z
+  .strictObject({
+    quotaMb: quotaMbSchema.optional(),
+    enabled: z.boolean().optional(),
+    password: mailPassword.optional(),
+  })
+  .refine((patch) => Object.values(patch).some((value) => value !== undefined));
 
 export const aliasBody = z.strictObject({ source: mailAddress, destination: mailAddress });
 

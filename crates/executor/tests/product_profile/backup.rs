@@ -275,54 +275,22 @@ fn product_observation_reports_only_the_validated_destination_pin() {
     assert_eq!(fixture.replay_state(), before);
 }
 
-/// W374: `packaging/enrollment-policy.py` writes the schema 2 policy that
-/// W371 wrote by hand. The product executor loads it with the reviewed
-/// projection and refuses it when the pinned digest is not the projection's.
+/// W374: the enrollment tool writes the schema 2 policy that W371 wrote by
+/// hand; `rustiron-host enrollment-policy` renders the same `product_backup`
+/// object (its W990 unit test). The product executor loads it with the
+/// reviewed projection and refuses it when the pinned digest is not the
+/// projection's.
 #[test]
-fn the_enrollment_tool_writes_a_schema_2_policy_the_product_executor_loads() {
+fn the_enrolled_schema_2_policy_loads_in_the_product_executor() {
     let fixture = BackupFixture::new();
     private_file(&fixture.projection_path(), PROJECTION);
     let path = fixture.anchor.policy_dir.join("policy.json");
-    let enrolled: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    let text = |key: &str| enrolled[key].as_str().unwrap().to_owned();
+    let base = fixture.product_policy();
     let tool = |digest: &str| {
         fs::remove_file(&path).unwrap();
-        let output = std::process::Command::new("python3")
-            .arg("-I")
-            .arg(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../packaging/enrollment-policy.py"
-            ))
-            .args(["policy", "--out"])
-            .arg(&path)
-            .args([
-                "--host-id",
-                &text("host_id"),
-                "--host-epoch",
-                &text("host_epoch"),
-            ])
-            .args(["--profile-digest", &text("profile_digest")])
-            .args(["--requester", &text("requester"), "--requester-uid", "4242"])
-            .args(["--issuer", &text("issuer")])
-            .args(["--signer-policy-epoch", &text("signer_policy_epoch")])
-            .args(["--verifier-sha256", &text("verifier_sha256")])
-            .args(["--wordpress-sha256", &"d".repeat(64)])
-            .args(["--uid-range", "3001-3099", "--category-range", "201-299"])
-            .args([
-                "--quota-block-hard-kib",
-                "5242880",
-                "--quota-inode-hard",
-                "500000",
-            ])
-            .args(["--product-backup-destination-id", "offsite_fixture"])
-            .args(["--product-backup-digest", digest])
-            .output()
-            .expect("python3");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let mut policy = base.clone();
+        policy["product_backup"]["destination_policy_digest"] = json!(digest);
+        fixture.write_policy(&policy);
     };
     tool(PROJECTION_DIGEST.trim_end());
     let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();

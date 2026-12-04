@@ -78,17 +78,15 @@ export function PageCheck({
   selection,
   pageIds,
   noun,
-  wholeList,
-  enabled = true,
+  pageCount,
 }: {
   selection: Selection;
   pageIds: string[];
   noun: string;
-  wholeList: boolean;
-  /** False on a list too short for choosing several (fewer than two entries). */
-  enabled?: boolean;
+  /** Pages in the list; with one, the text says "all" without "on this page". */
+  pageCount: number;
 }) {
-  if (!enabled || pageIds.length === 0) return null;
+  if (pageIds.length === 0) return null;
   const chosen = pageIds.filter((id) => selection.has(id)).length;
   return (
     <label className="flex w-fit cursor-pointer items-center gap-2.5 px-4 text-sm text-muted-foreground sm:px-5">
@@ -99,7 +97,7 @@ export function PageCheck({
           onCheckedChange={(on) => selection.setMany(pageIds, on)}
         />
       </span>
-      {wholeList ? `Choose all ${noun}` : `Choose all ${noun} on this page`}
+      {pageCount === 1 ? `Choose all ${noun}` : `Choose all ${noun} on this page`}
     </label>
   );
 }

@@ -128,7 +128,7 @@ pub(super) fn firewall(machine: &Value, out: &mut Vec<Finding>) {
             "host",
             "firewalld",
             "The firewall state could not be read.",
-            "As root, run `firewall-cmd --state`, and `packaging/firewall-zone.py --check` for drift from the Rustiron zone (page 28).",
+            "As root, run `firewall-cmd --state` and use the staged `rustiron-host firewall-zone --check` to check for drift (page 28).",
         )
     } else if firewall["state"] == "running" {
         finding(

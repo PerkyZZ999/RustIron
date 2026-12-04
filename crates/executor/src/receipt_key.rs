@@ -26,7 +26,6 @@ use rustiron_contracts::execution::{
     RECEIPT_SIGNATURE_NAMESPACE,
 };
 use rustix::fs::{self, AtFlags, FileType};
-use sha2::{Digest, Sha256};
 
 use crate::{
     ExecutorError, TrustAnchor,
@@ -158,10 +157,7 @@ fn sign_with(
     let text = document.get("body").ok_or(unavailable)?.to_string();
     let canonical =
         rustiron_contracts::CanonicalObject::decode(text.as_bytes()).map_err(|_| unavailable)?;
-    let digest: String = Sha256::digest(canonical.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let digest: String = crate::manifest::format::digest_hex(canonical.as_bytes());
     if document["body_sha256"] != digest.as_str() {
         return Err(unavailable);
     }

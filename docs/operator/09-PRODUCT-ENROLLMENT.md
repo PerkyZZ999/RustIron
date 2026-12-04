@@ -29,7 +29,7 @@ Copy only the public half of a signer key to the host. These items never go to t
 | Role | Does |
 | --- | --- |
 | Operator (root on the host) | Measures the host facts, chooses the identity values, reviews each file, installs the files, and starts the services |
-| `packaging/enrollment-policy.py` | Writes `policy.json` and `allowed_signers` from explicit arguments. Checks each value against the executor rules. Writes a new file with mode 0600 and prints its SHA-256. It invents no value and reads no private key |
+| `rustiron-host enrollment-policy` | Writes a new `policy.json` or `allowed_signers` file from explicit arguments, sets mode 0600, and prints its SHA-256 |
 | `rustiron-executor initialize` | Creates the journal and writes the admission mark with count 0 |
 | `rustiron-control --init-state` | Creates the coordinator store |
 | Signer (PC) | Signs each grant. The host never sees the private key |
@@ -83,7 +83,7 @@ The executor signs each exported receipt with it. A signed receipt is still self
 
 Do not copy, print, or move the private key. The key file never leaves the host. The uninstaller deletes it ([uninstall](12-UNINSTALL.md#evidence-and-the-archive)).
 
-To check a receipt off the host, run `python3 scripts/check_receipt.py RECEIPT.json --public-key HOST-receipt.pub`.
+To check a receipt off the host, run `rustiron-host check-receipt RECEIPT.json --public-key HOST-receipt.pub`.
 The command requires a signature and passes only when the key in the record signed the receipt body.
 
 ## Sites file system
@@ -154,23 +154,23 @@ Run each step as root on the host unless the step names the PC.
    ```
 
    Stop if a digest does not match. The executor compiles in the checksum-list digest and refuses any other list.
-   For the page-cache opt-in ([W368](../validation/S10-W368/README.md)), also prepare the LiteSpeed Cache recipe. Fetch the two files into a new private folder, then run the tool from the source tree of the installed build:
+   For the page-cache opt-in ([W368](../validation/S10-W368/README.md)), also prepare the LiteSpeed Cache recipe. Fetch the two files into a new private folder, then run the installed host tool:
 
    ```sh
    curl -fsS -o litespeed-cache.7.9.3.zip https://downloads.wordpress.org/plugin/litespeed-cache.7.9.3.zip
    curl -fsS -o litespeed-cache.7.9.3.checksums.json https://downloads.wordpress.org/plugin-checksums/litespeed-cache/7.9.3.json
    install -d -m 0700 OUT
-   python3 -I packaging/page-cache-recipe.py litespeed-cache.7.9.3.zip litespeed-cache.7.9.3.checksums.json OUT
+   /usr/libexec/rustiron/rustiron-host page-cache-recipe litespeed-cache.7.9.3.zip litespeed-cache.7.9.3.checksums.json OUT
    install -o root -g root -m 0644 OUT/litespeed-cache-7.9.3.tar OUT/litespeed-cache-7.9.3.checksums.json /var/lib/rustiron/recipes/
    restorecon -R /var/lib/rustiron/recipes
    ```
 
    The tool checks both pins and prints `0db968c7e9ae8a17023f2db3fef1134ba006e1e3f104c3fe715b7f46534e20a9` for the archive. Stop if it prints `REFUSED`.
 2. **Signer public key.** On the PC, copy only the public key file (for example `operator_synthetic.pub` in the lab) to the host.
-3. **Policy file.** From the source tree of the installed build, write the policy into a private folder:
+3. **Policy file.** Use the [staged host binary](../../packaging/README.md#rustiron-product-staging) from the installed build to write the policy into a private folder.
 
    ```sh
-   python3 packaging/enrollment-policy.py policy --out DIR/policy.json \
+   target/product-staging/release/rustiron-host enrollment-policy policy --out DIR/policy.json \
        --host-id HOST --host-epoch EPOCH --profile-digest HEX \
        --requester rustiron_coordinator --requester-uid "$(id -u rustiron-coordinator)" \
        --issuer ISSUER --signer-policy-epoch SIGNER_EPOCH \
@@ -184,7 +184,7 @@ Run each step as root on the host unless the step names the PC.
 4. **Signer list.** Write `allowed_signers` from the public key, and an empty revocation list:
 
    ```sh
-   python3 packaging/enrollment-policy.py allowed-signers --out DIR/allowed_signers \
+   target/product-staging/release/rustiron-host enrollment-policy allowed-signers --out DIR/allowed_signers \
        --issuer ISSUER --public-key KEY.pub
    : >DIR/revocations
    ```
@@ -277,7 +277,7 @@ An `openssh` update replaces `/usr/bin/ssh-keygen`, the program that checks ever
 ```sh
 rpm -V openssh-clients        # no output: the installed files match the signed package
 install -d -m 0700 /root/verifier-update
-python3 packaging/enrollment-policy.py verifier --policy /etc/rustiron/policy.json \
+target/product-staging/release/rustiron-host enrollment-policy verifier --policy /etc/rustiron/policy.json \
     --out /root/verifier-update/policy.json
 install -o root -g root -m 0600 /root/verifier-update/policy.json /etc/rustiron/policy.json
 restorecon -R /etc/rustiron

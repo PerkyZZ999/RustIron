@@ -31,8 +31,8 @@ certbot comes from EPEL ([D-059](../decisions/D-059-certificates.md)). It is not
 
 | Step | Check | Effect |
 | --- | --- | --- |
-| Install | `install-preflight.py` reads `rpm -q --qf '%{VERSION}'` for each package and the os-release `VERSION_ID` | Refused before any change |
-| Product update | `update-product.py` checks the same with the new build's matrix | Refused before any change |
+| Installer preflight | `rustiron-host install-preflight` reads `rpm -q --qf '%{VERSION}'` for each package and the os-release `VERSION_ID` | Refused before any change |
+| Product update | `rustiron-host update-product` checks the same with the new build's matrix | Refused before any change |
 | Diagnosis | `rustiron-control --host-status --diagnose` compares the observed versions with the built-in matrix (check `support`) | Read-only finding ([diagnoses](HEALTH-DIAGNOSES.md)) |
 
 ## Stack update procedures

@@ -111,6 +111,18 @@ def sha256_file(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def check_host_tool(directory: int, version: tuple[int, int, int, int, tuple]) -> None:
+    try:
+        info = os.stat(release_manifest.HOST_TOOL, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        if version[:3] < (0, 5, 0):
+            return
+    else:
+        if stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o755:
+            return
+    raise BundleError(f"management/{release_manifest.HOST_TOOL} missing or mode is not 0755")
+
+
 def canonical_json(obj: dict) -> bytes:
     return (json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("utf-8")
 
@@ -325,7 +337,7 @@ def pack_release(
     built_at: str | None = None,
 ) -> dict:
     """Package a unified signed-ready release bundle tarball + .sha256 checksum file."""
-    parse_semver(version)
+    parsed_version = parse_semver(version)
     if channel not in VALID_CHANNELS:
         raise BundleError(f"channel must be one of {VALID_CHANNELS}")
     if not COMMIT_RE.fullmatch(git_commit):
@@ -343,6 +355,7 @@ def pack_release(
             actual_sums = src.read(len(expected_sums) + 1)
         if actual_sums != expected_sums:
             raise BundleError("management_root/SHA256SUMS does not match staged files")
+        check_host_tool(dir_fd, parsed_version)
     finally:
         os.close(dir_fd)
 
@@ -452,7 +465,7 @@ def verified_bundle_dir(
         meta = json.loads(meta_path.read_bytes())
         if not isinstance(meta, dict) or meta.get("schema") != BUNDLE_SCHEMA:
             raise BundleError("unrecognized release.json schema")
-        parse_semver(str(meta.get("version", "")))
+        parsed_version = parse_semver(str(meta.get("version", "")))
         if meta.get("channel") not in VALID_CHANNELS:
             raise BundleError("invalid channel in release.json")
 
@@ -473,6 +486,7 @@ def verified_bundle_dir(
             actual_sums = sums_path.read_bytes()
             if actual_sums != expected_sums:
                 raise BundleError("inner management/SHA256SUMS does not match files")
+            check_host_tool(dir_fd, parsed_version)
         finally:
             os.close(dir_fd)
         if hashlib.sha256(actual_sums).hexdigest() != meta.get("management_sha256sums_sha256"):

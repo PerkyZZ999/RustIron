@@ -164,6 +164,7 @@ export function ActivityPage() {
           </h2>
           <ul
             aria-label={`Activity: ${group.label}`}
+            data-glide
             className="divide-y divide-border overflow-hidden rounded-panel border border-border bg-surface"
           >
             {group.events.map((event) => (

@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::support;
 use rustiron_contracts::{
     ErrorCode, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
     execution::{OutcomeState, SubmissionReply, encode_submission},
@@ -21,9 +22,8 @@ use rustiron_contracts::{
 use rustiron_executor::{
     AdmissionRequest, Executor, ExecutorError, Fault, TrustAnchor, admit, serve,
 };
-use serde_json::{Value, json};
-mod support;
 use rustiron_journal::{Admitted, ProvisionState, ProvisionStep, RecordedState, StepState};
+use serde_json::{Value, json};
 use support::{KEYGEN, hex, new_key, private_dir, private_file, sign};
 
 #[path = "admission/certificate.rs"]
@@ -551,7 +551,7 @@ fn run_child(root: &std::path::Path, kill_after: Option<std::time::Duration>) ->
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "power_loss::w214_power_loss_child",
+            "admission::power_loss::w214_power_loss_child",
             "--ignored",
             "--nocapture",
             "--test-threads=1",

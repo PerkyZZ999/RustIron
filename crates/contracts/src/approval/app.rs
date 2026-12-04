@@ -59,6 +59,8 @@ pub const MAX_APP_QUOTA_MIB: u64 = 65_536;
 pub const MAX_APP_RELEASE_FILES: u64 = 50_000;
 /// Maximum total unpacked bytes in one prepared app release bundle (512 MiB).
 pub const MAX_APP_RELEASE_BYTES: u64 = 512 * 1024 * 1024;
+/// Maximum byte length of an app release's `manifest.sha256` file.
+pub const MAX_APP_RELEASE_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 /// Maximum byte length of a release identifier.
 pub const MAX_APP_RELEASE_ID_BYTES: usize = 64;
 /// PostgreSQL default port, forbidden for tenant app loopback listeners.

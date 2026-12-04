@@ -326,35 +326,36 @@ function DatabasesList({
   const paged = usePaged(visible, `${query}|${engineFilter}|${sort}|${entries.length}`);
   return (
     <>
-      <ListToolbar
-        hidden={entries.length <= SMALL_LIST}
-        filters={
-          <FilterChips
-            label="Engine"
-            value={engineFilter}
-            onChange={setEngineFilter}
-            options={[
-              { value: "all", label: "All", count: entries.length },
-              { value: "MariaDB", label: "MariaDB", count: count("MariaDB") },
-              { value: "PostgreSQL 18", label: "PostgreSQL 18", count: count("PostgreSQL 18") },
-              { value: "SQLite", label: "SQLite", count: count("SQLite") },
+      {entries.length <= SMALL_LIST ? null : (
+        <ListToolbar
+          filters={
+            <FilterChips
+              label="Engine"
+              value={engineFilter}
+              onChange={setEngineFilter}
+              options={[
+                { value: "all", label: "All", count: entries.length },
+                { value: "MariaDB", label: "MariaDB", count: count("MariaDB") },
+                { value: "PostgreSQL 18", label: "PostgreSQL 18", count: count("PostgreSQL 18") },
+                { value: "SQLite", label: "SQLite", count: count("SQLite") },
+              ]}
+            />
+          }
+        >
+          <ListControls
+            count={entries.length}
+            searchLabel="Find a database or website"
+            query={query}
+            onQuery={setQuery}
+            sort={sort}
+            onSort={setSort}
+            sorts={[
+              { value: "website", label: "Website A–Z" },
+              { value: "name", label: "Database A–Z" },
             ]}
           />
-        }
-      >
-        <ListControls
-          count={entries.length}
-          searchLabel="Find a database or website"
-          query={query}
-          onQuery={setQuery}
-          sort={sort}
-          onSort={setSort}
-          sorts={[
-            { value: "website", label: "Website A–Z" },
-            { value: "name", label: "Database A–Z" },
-          ]}
-        />
-      </ListToolbar>
+        </ListToolbar>
+      )}
       <ListArea
         label="Databases"
         noun="databases"

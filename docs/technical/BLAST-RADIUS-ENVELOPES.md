@@ -24,10 +24,10 @@ rustiron-plan envelope PLAN.json
 
 ## Enrolled limits and durable enforcement
 
-Enroll optional limits in `policy.json` using `packaging/enrollment-policy.py`:
+Use the staged `rustiron-host enrollment-policy` to write a policy copy with the optional limits.
 
 ```sh
-python3 packaging/enrollment-policy.py blast-radius \
+target/product-staging/release/rustiron-host enrollment-policy blast-radius \
   --policy /etc/rustiron/policy.json \
   --out /tmp/policy-with-budget.json \
   --blast-radius-window-seconds 3600 \

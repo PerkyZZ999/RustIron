@@ -22,11 +22,7 @@ use rustiron_journal::{
     ProvisionStep, ProxyFacts, StepState,
 };
 
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
+use crate::support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

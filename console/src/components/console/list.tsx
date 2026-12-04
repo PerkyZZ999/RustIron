@@ -5,10 +5,18 @@
 // (docs/mockup/refined/src/components/console/list.tsx).
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { usePreferences } from "../../prefs";
+import { glide } from "../../view-transitions";
+
+/** W986: a filter or sort change, with the rows gliding to their new places. */
+const glideTo =
+  <T,>(onChange: (value: T) => void) =>
+  (value: T) =>
+    glide(() => flushSync(() => onChange(value)));
 
 /** Up to this many entries, a list needs no search or sorting. */
 export const SMALL_LIST = 8;
@@ -170,7 +178,7 @@ function ListSort<T extends string>({
         className="input"
         aria-label="Sort by"
         value={value}
-        onChange={(event) => onChange(event.target.value as T)}
+        onChange={(event) => glideTo(onChange)(event.target.value as T)}
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -207,7 +215,7 @@ export function FilterChips<T extends string>({
             key={option.value}
             type="button"
             aria-pressed={active}
-            onClick={() => onChange(option.value)}
+            onClick={() => glideTo(onChange)(option.value)}
             className={cn(
               "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors duration-150",
               active
@@ -227,17 +235,8 @@ export function FilterChips<T extends string>({
 }
 
 /** Filters on the left; search and sorting on the right (stacked on phones). */
-export function ListToolbar({
-  filters,
-  children,
-  hidden = false,
-}: {
-  filters?: ReactNode;
-  children?: ReactNode;
-  /** True on a short list that shows no filters, search, or sorting. */
-  hidden?: boolean;
-}) {
-  if (hidden || (!filters && !children)) return null;
+export function ListToolbar({ filters, children }: { filters?: ReactNode; children?: ReactNode }) {
+  if (!filters && !children) return null;
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">{filters}</div>
@@ -255,6 +254,7 @@ function ListPanel({ label, children }: { label: string; children: ReactNode }) 
   return (
     <ul
       aria-label={label}
+      data-glide
       className="scroll-mt-24 divide-y divide-border overflow-hidden rounded-panel border border-border bg-surface"
     >
       {children}

@@ -31,9 +31,11 @@ pub(crate) struct Enrolled<'a> {
 /// time outside the grant `OutsideValidity`, in that order.
 macro_rules! check_signed_header {
     ($plan:expr, $grant:expr, $enrolled:expr) => {{
-        let (p, g, e) = (&$plan.record, &$grant.record, $enrolled);
+        // Each argument is evaluated once.
+        let (plan, grant, e) = (&$plan, &$grant, $enrolled);
+        let (p, g) = (&plan.record, &grant.record);
         $crate::approval::header::check(
-            g.plan_digest == $plan.digest()
+            g.plan_digest == plan.digest()
                 && g.plan_id == p.plan_id
                 && p.host_id == *e.host_id
                 && g.host_id == *e.host_id

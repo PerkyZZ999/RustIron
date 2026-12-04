@@ -656,6 +656,34 @@ html:active-view-transition-type(nav-back)::view-transition-old(page) {
 html:active-view-transition-type(nav-back)::view-transition-new(page) {
   animation-name: vt-in-left;
 }
+/* W985: a list row's name moves into the detail heading (and back). The old
+   text is hidden so the two sizes never cross-fade; the new text keeps its box. */
+::view-transition-group(detail-title) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+::view-transition-old(detail-title) {
+  display: none;
+}
+::view-transition-new(detail-title) {
+  animation: none;
+  object-fit: none;
+  object-position: left top;
+}
+/* W986: during a filter or sort change, each visible row of a short list is
+   its own group, so rows that stay glide to their new places, and rows that
+   leave or arrive fade. The old and new images keep the group's duration so
+   a moving row's cross-fade stays fully opaque. */
+html[data-glide] [data-glide] > li {
+  view-transition-name: match-element;
+  view-transition-class: glide-row;
+  /* The panel paints the row background; a row in flight needs its own. */
+  background: var(--surface);
+}
+::view-transition-group(.glide-row) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
 ::view-transition-old(.drawer-out) {
   animation: 200ms ease-in both vt-drawer-out;
 }

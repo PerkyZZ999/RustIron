@@ -121,7 +121,7 @@ impl Store for EnrolledStore<'_> {
 /// W658 (D-102 C2): runs product capture for WordPress/static sites or modern
 /// app sites with any enrolled database engine (`none`, `sqlite`, `mariadb`,
 /// `postgresql_18`).
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "one capture call carries the trust anchor, policy, site, layout, operation, freeze flag, and app facts"
 )]

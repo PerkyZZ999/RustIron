@@ -93,16 +93,10 @@ pub(crate) fn switch(
         Ok(_) => return SwitchOutcome::NotAttempted(ExecutorError::PreconditionChanged),
         Err(error) => return SwitchOutcome::NotAttempted(error),
     }
-    let mut random = [0; 8];
-    if rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty()).is_err() {
+    let Ok(suffix) = crate::generation::random_hex() else {
         return SwitchOutcome::NotAttempted(ExecutorError::Unavailable);
-    }
-    let temporary: String = random
-        .iter()
-        .fold(String::from("current.next-"), |mut name, byte| {
-            name.push_str(&format!("{byte:02x}"));
-            name
-        });
+    };
+    let temporary = format!("current.next-{suffix}");
     let link = format!("generations/{}", target.as_str());
     if fs::symlinkat(link.as_str(), &resource_dir, temporary.as_str()).is_err() {
         return SwitchOutcome::NotAttempted(ExecutorError::Unavailable);

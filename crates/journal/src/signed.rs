@@ -224,6 +224,8 @@ pub(crate) const INTENTS: &str = "SELECT operation_id, plan_digest, grant_digest
 /// On open: each link row names one recorded intent with the same grant
 /// digest; each object hashes to its key, is a canonical object and is
 /// named by a link row; each kept plan hashes to its intent's plan digest.
+/// The named-object check builds the digest set once: a per-object scan of
+/// the link rows grew with the square of the admissions (W969).
 pub(crate) fn validate(c: &rusqlite::Connection) -> Result<(), JournalError> {
     let u = storage::unavailable;
     let broken: bool = c
@@ -231,8 +233,8 @@ pub(crate) fn validate(c: &rusqlite::Connection) -> Result<(), JournalError> {
             &format!(
                 "SELECT EXISTS(SELECT 1 FROM admission_signatures a WHERE (SELECT count(*) FROM ({INTENTS}) i \
                  WHERE i.operation_id=a.operation_id AND i.grant_digest=a.grant_sha256)<>1) \
-                 OR EXISTS(SELECT 1 FROM signed_objects o WHERE NOT EXISTS(SELECT 1 FROM admission_signatures a \
-                 WHERE a.plan_sha256=o.sha256 OR a.grant_sha256=o.sha256)) \
+                 OR EXISTS(SELECT 1 FROM signed_objects o WHERE o.sha256 NOT IN \
+                 (SELECT plan_sha256 FROM admission_signatures UNION SELECT grant_sha256 FROM admission_signatures)) \
                  OR EXISTS(SELECT 1 FROM admission_signatures a JOIN signed_objects o ON o.sha256=a.plan_sha256 \
                  WHERE length(CAST(o.canonical AS BLOB))<>a.plan_bytes) \
                  OR EXISTS(SELECT 1 FROM admission_signatures a JOIN signed_objects o ON o.sha256=a.grant_sha256 \

@@ -40,7 +40,7 @@ import {
   signerFacts,
   type SignerFacts,
 } from "./live";
-import { Glyph, Page, TableScroll } from "./ui";
+import { Glyph, Page, TableScroll, FactPanel } from "./ui";
 import { EvidenceKey } from "./page-parts";
 
 const themeChoices: { value: ThemePreference; label: string }[] = [
@@ -231,37 +231,32 @@ function SettingsFixtureSigners() {
 
 function SettingsAbout({ live, host }: { live: boolean; host: ObservedHost | null }) {
   return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>About</h2>
-      </div>
-      <dl className="kv">
-        <dt>Console</dt>
-        <dd>{live ? "0.4.0 · read-only" : "0.4.0 · fixture preview, read-only"}</dd>
-        {host ? (
-          <>
-            <dt>Host</dt>
-            <dd translate="no">{host.host_id}</dd>
-            <dt>Host epoch</dt>
-            <dd translate="no">{host.host_epoch}</dd>
-          </>
-        ) : live ? (
-          <>
-            <dt>Host</dt>
-            <dd>Not in this observation</dd>
-          </>
-        ) : (
-          <>
-            <dt>Coordinator</dt>
-            <dd>0.4.0</dd>
-            <dt>Executor</dt>
-            <dd>0.4.0 · host epoch 3</dd>
-          </>
-        )}
-        <dt>Observation retention</dt>
-        <dd>{live ? enrolledRetentionText(host?.backup_retention_days) : "30 days"}</dd>
-      </dl>
-    </section>
+    <FactPanel title="About">
+      <dt>Console</dt>
+      <dd>{live ? "0.5.0 · read-only" : "0.5.0 · fixture preview, read-only"}</dd>
+      {host ? (
+        <>
+          <dt>Host</dt>
+          <dd translate="no">{host.host_id}</dd>
+          <dt>Host epoch</dt>
+          <dd translate="no">{host.host_epoch}</dd>
+        </>
+      ) : live ? (
+        <>
+          <dt>Host</dt>
+          <dd>Not in this observation</dd>
+        </>
+      ) : (
+        <>
+          <dt>Coordinator</dt>
+          <dd>0.5.0</dd>
+          <dt>Executor</dt>
+          <dd>0.5.0 · host epoch 3</dd>
+        </>
+      )}
+      <dt>Observation retention</dt>
+      <dd>{live ? enrolledRetentionText(host?.backup_retention_days) : "30 days"}</dd>
+    </FactPanel>
   );
 }
 

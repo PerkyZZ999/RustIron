@@ -40,9 +40,9 @@ Rustiron is an open-source Rust/TypeScript hosting panel designed as a safer, de
 - **Deploy or upgrade modern apps and EmDash sites:**
   - Build release archives off-host, stage in `/var/lib/rustiron/app-intake`, sign `app_deploy` (referencing a recent P03 capture whenever migrations run), and rely on loopback health probes + automatic rollback ([32-MODERN-APPS.md](32-MODERN-APPS.md), [33-EMDASH.md](33-EMDASH.md)).
 - **Update WordPress sites safely:**
-  - Run read-only `update-inventory` + `wordpress-update-watch.py` on the operator PC, then apply signed pinned recipes with automatic code+database rollback ([24-WORDPRESS-UPDATE.md](24-WORDPRESS-UPDATE.md)).
+  - Run read-only `update-inventory` + `rustiron-host wordpress-update-watch` on the operator PC, then apply signed pinned recipes with automatic code+database rollback ([24-WORDPRESS-UPDATE.md](24-WORDPRESS-UPDATE.md)).
 - **Watch upstream security advisories:**
-  - Run `scripts/release/advisory_watch.py` on the operator PC against pinned `Cargo.lock`, `console/bun.lock`, AlmaLinux 10 errata, and `support-matrix.json` ([31-ADVISORY-WATCH.md](31-ADVISORY-WATCH.md)).
+  - Run `rustiron-host advisory-watch` on the operator PC. [Advisory watch procedure](31-ADVISORY-WATCH.md)
 - **Restore, export, break-glass, or eject:**
   - Live site restore behind a safety capture: [26-SITE-RESTORE.md](26-SITE-RESTORE.md); offline DB export to PC: [27-DATABASE-EXPORT.md](27-DATABASE-EXPORT.md); emergency manual edits: [17-BREAK-GLASS.md](17-BREAK-GLASS.md); full uninstall keeping sites serving: [12-UNINSTALL.md](12-UNINSTALL.md).
 

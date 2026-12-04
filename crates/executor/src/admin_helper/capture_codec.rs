@@ -33,10 +33,6 @@ pub fn product_capture_effects_for(
 
 /// W658 (D-102 C2): as [`product_capture_effects_for`] with explicit modern app
 /// database engine selection (`none`/`sqlite`/`mariadb`/`postgresql_18`).
-#[allow(
-    clippy::too_many_arguments,
-    reason = "each argument is one journaled fact of the step; a struct would only rename them"
-)]
 pub fn product_capture_effects_for_app_db(
     anchor: &TrustAnchor,
     policy: &rustiron_contracts::approval::ProductBackupPolicy,

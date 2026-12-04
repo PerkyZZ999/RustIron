@@ -18,7 +18,7 @@ Nothing here edits a file by hand. Do not change the lock file `wp-content/mu-pl
 ## Before the change
 
 1. The host journal is version 19. On a host with an older journal, stop the coordinator and executor services and run `rustiron-executor migrate` first.
-2. The recipe store holds the prepared plugin archive and checksum list ([product enrollment](09-PRODUCT-ENROLLMENT.md); `packaging/page-cache-recipe.py` checks the WordPress.org pins `8ab0373e…36d7` and `41dc8e79…d982`).
+2. The recipe store holds the prepared plugin archive and checksum list ([product enrollment](09-PRODUCT-ENROLLMENT.md); `rustiron-host page-cache-recipe` checks the WordPress.org pins `8ab0373e…36d7` and `41dc8e79…d982`).
 3. No OLS operation is unresolved. Use `rustiron-executor status OP` for the last activation.
 4. The site is not opted in. If it is opted in with `litespeed_cache_793_v1`, opt it out first (step 3 below, with that recipe).
 5. Read the live generation and digest with the services stopped:

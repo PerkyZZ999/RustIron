@@ -12,6 +12,7 @@ import { type AppTab, APP_TABS } from "./app-tabs";
 import { lazyPage } from "./lazy-page";
 import { Shell } from "./shell";
 import { EmptyState, Page, PageSkeleton } from "./ui";
+import { morphPath, reducedMotion, setPendingMorph } from "./view-transitions";
 
 // W707 (follow-up 32): each page module loads with its first route, so the
 // first load holds only the shell and the page it opens.
@@ -482,13 +483,6 @@ function pathDepth(pathname: string): number {
   return pathname.split("/").filter(Boolean).length;
 }
 
-function reducedMotion(): boolean {
-  return (
-    document.documentElement.dataset.motion === "reduce" ||
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
-  );
-}
-
 /**
  * W695 (v0.2 pass 18): the route transition type. Going deeper slides forward,
  * going up slides back, and a same-depth move only fades; a search-only change
@@ -499,7 +493,11 @@ export function routeTransitionTypes(change: {
   toLocation: { pathname: string };
   pathChanged: boolean;
 }): string[] | false {
-  if (!change.pathChanged || reducedMotion()) return false;
+  if (!change.pathChanged || reducedMotion()) {
+    setPendingMorph(null);
+    return false;
+  }
+  setPendingMorph(morphPath(change.fromLocation?.pathname, change.toLocation.pathname));
   const from = change.fromLocation ? pathDepth(change.fromLocation.pathname) : 0;
   const to = pathDepth(change.toLocation.pathname);
   if (to > from) return ["nav-forward"];

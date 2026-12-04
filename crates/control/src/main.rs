@@ -10,6 +10,7 @@ mod delegation;
 mod diagnose;
 mod drift;
 mod experiment_card;
+mod file_input;
 mod fleet;
 mod host;
 mod php_profiles;
@@ -24,9 +25,7 @@ use rustiron_contracts::{
 };
 use rustiron_core::InventoryStore;
 use std::{
-    fs::OpenOptions,
-    io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
+    io::Write,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -428,21 +427,6 @@ fn host_command(args: &Args) -> Result<(), ErrorCode> {
 }
 
 fn read_report(path: &Path) -> Result<rustiron_contracts::InventorySnapshot, ErrorCode> {
-    let flags = (rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOFOLLOW)
-        .bits()
-        .try_into()
-        .map_err(|_| ErrorCode::InvalidRequest)?;
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open(path)
-        .map_err(local::io_code)?;
-    if !file.metadata().map_err(local::io_code)?.is_file() {
-        return Err(ErrorCode::InvalidRequest);
-    }
-    let mut bytes = Vec::new();
-    file.take((MAX_RESPONSE_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(local::io_code)?;
+    let bytes = file_input::read_regular(path, MAX_RESPONSE_BYTES)?;
     decode_inventory_snapshot(&bytes).map_err(|error| error.api_error().code())
 }

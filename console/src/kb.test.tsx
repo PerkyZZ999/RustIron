@@ -52,7 +52,7 @@ describe("Integrated Documentation & Knowledge Base (W649)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /All guides/ }));
     fireEvent.change(screen.getByLabelText(/Search docs, commands, runbooks, and terms/), {
-      target: { value: "rustiron-updater.py" },
+      target: { value: "rustiron-host updater" },
     });
     expect(screen.getByRole("link", { name: /Update RustIron/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /WordPress sites/ })).toBeNull();
@@ -76,8 +76,8 @@ describe("Integrated Documentation & Knowledge Base (W649)", () => {
         name: "Update RustIron",
       }),
     ).toBeTruthy();
-    expect(screen.getByText(/packaging\/rustiron-updater\.py status/)).toBeTruthy();
-    expect(screen.getByText(/scripts\/release\/bundle_release\.py pack/)).toBeTruthy();
+    expect(screen.getByText(/rustiron-host updater status/)).toBeTruthy();
+    expect(screen.getByText(/rustiron-host release-bundle pack/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Host updates" })).toBeTruthy();
 
     await act(() => router.navigate({ to: "/help/$slug", params: { slug: "does-not-exist" } }));

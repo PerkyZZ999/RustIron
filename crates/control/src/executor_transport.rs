@@ -253,4 +253,6 @@ fn check_socket(path: &Path, owner_uid: u32) -> Result<(), ErrorCode> {
 }
 
 #[cfg(test)]
+mod path_tests;
+#[cfg(test)]
 mod tests;

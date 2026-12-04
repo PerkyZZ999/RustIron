@@ -19,10 +19,7 @@ pub(crate) fn facts(allowed: &[u8], revocations: &[u8]) -> serde_json::Value {
     let Some((principal, namespace, algorithm, fingerprint)) = parsed else {
         return serde_json::Value::Null;
     };
-    let revoked: String = Sha256::digest(revocations)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let revoked: String = crate::manifest::format::digest_hex(revocations);
     serde_json::json!({
         "principal": principal,
         "namespace": namespace,

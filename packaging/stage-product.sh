@@ -28,7 +28,7 @@ RUSTFLAGS='--cfg rustiron_profile="product"' cargo build --release --locked --of
     --target-dir "$build" \
     --bin rustiron --bin rustiron-control --bin rustiron-s02-executor \
     --bin rustiron-admin-helper --bin rustiron-restore-inventory --bin rustiron-capture-manifest \
-    --bin rustiron-migration-inventory --bin rustiron-mcp
+    --bin rustiron-migration-inventory --bin rustiron-mcp --bin rustiron-host
 
 stage=$(mktemp -d "$output/rustiron-product.XXXXXXXX")
 policy_build=
@@ -58,6 +58,7 @@ bin=$build/release
 libexec=$stage/usr/libexec/rustiron
 install -D -m 0755 "$bin/rustiron" "$stage/usr/bin/rustiron"
 install -D -m 0755 "$bin/rustiron-control" "$libexec/rustiron-control"
+install -D -m 0755 "$bin/rustiron-host" "$libexec/rustiron-host"
 # W776: the stdio MCP server; an agent runs it as rustiron-coordinator over SSH.
 install -D -m 0755 "$bin/rustiron-mcp" "$libexec/rustiron-mcp"
 install -D -m 0755 "$bin/rustiron-s02-executor" "$libexec/rustiron-executor"
@@ -112,7 +113,7 @@ for unit in rustiron-store-netns.service rustiron-store-relay@.socket rustiron-s
     install -D -m 0644 "packaging/systemd/$unit" "$stage/usr/lib/systemd/system/$unit"
 done
 install -D -m 0644 packaging/mail/rustiron-mail-relay.php "$stage/usr/share/rustiron/rustiron-mail-relay.php"
-install -D -m 0755 packaging/mail-relay.py "$libexec/mail-relay"
+install -D -m 0755 packaging/mail/mail-relay "$libexec/mail-relay"
 install -D -m 0755 packaging/store/rustiron-store-netns "$libexec/store-netns"
 install -D -m 0755 packaging/alert/rustiron-alert-checkin "$libexec/alert-checkin"
 # W777: the sudoers rule for rustiron-agents (rustiron-mcp only).

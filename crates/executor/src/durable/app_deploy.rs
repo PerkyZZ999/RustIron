@@ -333,7 +333,7 @@ impl Executor {
     /// W873 (item 115): after the health check, activates the Caddy generation that
     /// serves the release (through the helper, or in process in the lab) and records it,
     /// or finishes the blue-green slot flip; the caller reverts the slot on failure.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "each argument is one fact of the admitted release; a struct would only rename them"
     )]

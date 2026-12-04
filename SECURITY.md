@@ -26,7 +26,7 @@ Release directories and unified release bundles carry OpenSSH SSHSIG signatures 
 
 ```sh
 scripts/release/release_sig.sh verify RELEASE_DIR allowed_signers SIGNER_ID
-python3 scripts/release/bundle_release.py verify BUNDLE.tar.gz --release-signers allowed_signers --release-signer-id SIGNER_ID
+rustiron-host release-bundle verify BUNDLE.tar.gz --release-signers allowed_signers --release-signer-id SIGNER_ID
 ```
 
 Verification refuses tampered bytes, extra or missing files, symlinks, hardlinks, path traversal, setuid bits, and signatures from untrusted keys or other namespaces.

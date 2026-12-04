@@ -1,4 +1,5 @@
 //! W257 (D-021 option A, A2) frozen captures (schema v12) on real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId};
 use rustiron_journal::{
     CaptureConsistency, CaptureIntent, CaptureMethod, CaptureState, FixtureJournal, JournalError,
@@ -10,11 +11,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
 use support::*;
 
 const SNAPSHOT: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

@@ -17,6 +17,7 @@ concurrency:
 env:
   TMPDIR: /tmp
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   rust:
@@ -43,9 +44,16 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace --all-features
+      - name: Generate and verify the release SBOM with rustiron-host
+        run: |
+          cargo fetch --locked
+          cargo build --locked --offline -p rustiron-host
+          target/debug/rustiron-host sbom generate target/ci-release-sbom.json
+          target/debug/rustiron-host sbom check target/ci-release-sbom.json
+          target/debug/rustiron-host sbom validate target/ci-release-sbom.json
 
   python:
-    name: Python (packaging and release tests)
+    name: Python (packaging and compatibility tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

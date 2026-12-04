@@ -2,6 +2,7 @@
 //! step holds the clone steps. Its reservation rechecks the source capture
 //! in the same transaction. W501 (v30): the scrub after a failed clone
 //! step. Real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId, SnapshotId};
 use rustiron_journal::{
     Admitted, CaptureConsistency, CaptureIntent, CaptureManifest, CaptureMethod, CloneFacts,
@@ -14,7 +15,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-mod support;
 use support::*;
 
 /// The exact v29 and v30 tables.

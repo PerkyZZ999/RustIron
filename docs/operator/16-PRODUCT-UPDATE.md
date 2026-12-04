@@ -29,7 +29,7 @@ An added file may need a new folder inside `/usr/share/rustiron` or `/usr/libexe
 ## Before the update
 
 1. Build the new source with the same toolchain steps as the installed build, as the build account. Stage the product and the job tools into a new output folder.
-2. Assemble the update root with the new tree's own `packaging/assemble-install-root.py` into a new root-only folder.
+2. Assemble the update root with the new tree's own `rustiron-host assemble-install-root` into a new root-only folder.
 3. Record the state:
 
    ```sh
@@ -45,16 +45,16 @@ An added file may need a new folder inside `/usr/share/rustiron` or `/usr/libexe
 From the new source tree, with the new root, the new management and host job folders, the job tools profile, and the trusted `rustiron-release-v1` allowed-signers file:
 
 ```sh
-python3 packaging/update-product.py ROOT MANAGEMENT JOBS PROFILE \
+target/product-staging/release/rustiron-host update-product ROOT MANAGEMENT JOBS PROFILE \
   --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
-python3 packaging/update-product.py ROOT MANAGEMENT JOBS PROFILE \
+target/product-staging/release/rustiron-host update-product ROOT MANAGEMENT JOBS PROFILE \
   --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID --apply
 ```
 
 The command refuses unsigned staging roots by default (`H-09`). Disposable lab rehearsals without a release signature must pass `--allow-unsigned-lab` explicitly.
 
 The first command prints each `CHANGE` and the units it would stop, and changes nothing.
-The second prints `UPDATE FOLDER`, each `REPLACED` file, each `ACTIVE` unit, and `PASS update applied`.
+The second prints `UPDATE FOLDER`, the file changes, each `ACTIVE` unit, and `PASS update applied`. With `--leave-stopped`, it leaves units stopped for a separate journal migration.
 Keep the printed update folder name.
 
 ## Check
@@ -89,8 +89,8 @@ The migration from v20 is not rehearsed on a product host.
 ## Roll back
 
 ```sh
-python3 packaging/update-product.py --rollback /var/lib/rustiron/updates/STAMP
-python3 packaging/update-product.py --rollback /var/lib/rustiron/updates/STAMP --apply
+target/product-staging/release/rustiron-host update-product --rollback /var/lib/rustiron/updates/STAMP
+target/product-staging/release/rustiron-host update-product --rollback /var/lib/rustiron/updates/STAMP --apply
 ```
 
 The rollback refuses when an installed file or the install record changed after that update.
@@ -98,34 +98,42 @@ The update folder stays as evidence. The [uninstaller](12-UNINSTALL.md) archives
 
 ## Unified release bundles and one-command updater (W647)
 
-Maintainers can package a staged management root (`packaging/stage-product.sh`), optional Console Admin Panel source archive (`console/`), optional CycloneDX SBOM, and `release.json` into a single reproducible, off-host signed tarball and channel index (`releases.json`) using `scripts/release/bundle_release.py`:
+Maintainers use `rustiron-host release-bundle` to pack a staged management root, sign and verify the bundle, and update the signed channel index. [Release procedure](../../scripts/release/README.md#unified-signed-release-bundles)
+
+Use the installed `rustiron-host updater` for status, signed channel checks, offline verification, updates, and rollback. On a v0.4 host, use the trusted `target/product-staging/release/rustiron-host` from the product build. Keep it available if you plan to roll back to v0.4, whose payload omits the installed executable. [W935](../validation/S10-W935/README.md) [W918](../validation/S10-W918/README.md) · [W919](../validation/S10-W919/README.md) · [W920](../validation/S10-W920/README.md) · [W921](../validation/S10-W921/README.md) · [W922](../validation/S10-W922/README.md)
 
 ```sh
-python3 scripts/release/bundle_release.py pack --version X.Y.Z --git-commit COMMIT \
-  --management-root MANAGEMENT_ROOT --console-dir console --out-dir dist-release
-python3 scripts/release/bundle_release.py sign dist-release/rustiron-X.Y.Z-almalinux10-x86_64.tar.gz --key OFFHOST_RELEASE_KEY
-python3 scripts/release/bundle_release.py index --index dist-release/releases.json \
-  --bundle dist-release/rustiron-X.Y.Z-almalinux10-x86_64.tar.gz \
-  --bundle-url https://releases.example.invalid/rustiron-X.Y.Z-almalinux10-x86_64.tar.gz
-python3 scripts/release/bundle_release.py sign dist-release/releases.json --key OFFHOST_RELEASE_KEY
+/usr/libexec/rustiron/rustiron-host updater status
+/usr/libexec/rustiron/rustiron-host updater check \
+  --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
+/usr/libexec/rustiron/rustiron-host updater verify --bundle rustiron-X.Y.Z-almalinux10-x86_64.tar.gz \
+  --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
+/usr/libexec/rustiron/rustiron-host updater plan --bundle rustiron-X.Y.Z-almalinux10-x86_64.tar.gz \
+  --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
+/usr/libexec/rustiron/rustiron-host updater apply --bundle rustiron-X.Y.Z-almalinux10-x86_64.tar.gz \
+  --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
+/usr/libexec/rustiron/rustiron-host updater rollback --update-dir /var/lib/rustiron/updates/STAMP
+/usr/libexec/rustiron/rustiron-host updater rollback --update-dir /var/lib/rustiron/updates/STAMP --apply
 ```
 
-Operators on an enrolled AlmaLinux 10 host can then inspect status, check a signed channel index, verify a bundle offline, dry-run, apply, or roll back both the Rust control plane and the Console Admin Panel in one command via `packaging/rustiron-updater.py`:
+For `plan --json`, stdout contains the plan JSON and stderr shows the product checks and planned file changes. The plan uses private scratch space and reports any required journal migration.
 
-```sh
-python3 packaging/rustiron-updater.py status
-python3 packaging/rustiron-updater.py check \
-  --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
-python3 packaging/rustiron-updater.py plan --bundle rustiron-X.Y.Z-almalinux10-x86_64.tar.gz \
-  --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
-python3 packaging/rustiron-updater.py apply --bundle rustiron-X.Y.Z-almalinux10-x86_64.tar.gz \
-  --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
-python3 packaging/rustiron-updater.py rollback --update-dir /var/lib/rustiron/updates/STAMP --apply
-```
+Run the native updater as root. If the plan reports that the signed release raises the schema, review the migration and add `--migrate-journal`. The retained update folder contains `fixture-journal.before-migrate.sqlite` when a migration took place. The updater keeps the recovery marker through migration, the Console swap, service checks, and version recording.
 
-The updater verifies both the outer bundle signature and the inner `management/SHA256SUMS.sig` in `rustiron-release-v1`, delegates core payload replacement to `packaging/update-product.py`, preserves `/etc/rustiron-console/env` and SQLite databases during Console swaps, captures `console.before.tar.gz` for rollback, refuses downgrades unless `--allow-downgrade` is passed, and requires explicit `--migrate-journal` when a release raises the journal schema version. Without `--manifest-file` or `--manifest-url`, `check` reads the signed `releases.json` (and its `.sig`) that each release publishes on GitHub Releases (`https://github.com/PerkyZZ999/RustIron/releases/latest/download/releases.json`, v0.4 item 95). `--write-result FILE` also writes the result as JSON (mode `0644`) for the Console. Releases are published there only with the owner's approval; until the first one is, `check` reports a fetch failure. No supported production release exists.
+When the signed bundle includes the Console and the managed working directory is present, the updater retains `console.before.tar.gz` and prepares the new tree beside the active tree. Bun runs under the Console service account. The updater reuses installed dependencies when the lockfile matches and runs a frozen install when it changes. The swap preserves `.live` and leaves the managed environment and databases in their configured state directories. Pass `--skip-console` to apply only the management payload.
+
+Preview a completed release rollback before passing `--apply`. The updater checks the installed payload and release record, retained copies, and any Console archive. It restores prior release tracking when the update retained it. A rollback creates its own recovery folder and keeps the live journal and admission mark. When the prior payload used a different schema, reconcile the journal and admission state before returning to that payload.
+
+For rollback points from older tools that lack recorded schemas, confirm the prior payload supports the live journal schema and supply that number with `--legacy-journal-schema` on both commands. An update folder containing a pre-migration journal requires manual reconciliation. Status reports an untracked version after a legacy rollback that lacks a prior version record.
+
+The updater verifies the outer bundle signature and the inner `management/SHA256SUMS.sig` in `rustiron-release-v1`. Applying an older release requires `--allow-downgrade`. Without `--manifest-file` or `--manifest-url`, `check` verifies the signed index from GitHub Releases. `--write-result FILE` also writes the result as JSON with mode 0644 for the Console. [Published release index](https://github.com/PerkyZZ999/RustIron/releases/latest/download/releases.json)
 
 ## After a failure
 
-A `FAILED incomplete` line names the update folder. The folder holds a copy of each changed file and the old record.
-The units that the command stopped stay stopped. Compare the installed files with `update.json` in that folder before you start a unit.
+Read `/var/lib/rustiron/updates/.pending` for the transaction folder. An interrupted update keeps this marker and both source updaters refuse another attempt while it exists. The folder contains the prior install record, copies of the replaced and removed files, and `update.json`. The manifest records the intended changes and the units selected to stop.
+
+Inspect the current install record, file bytes and modes, and unit states. A `started` manifest can describe a partially replaced payload. A `complete` manifest with a pending marker can mean file replacement and record publication finished before the units were confirmed active.
+
+For a Console interruption, compare the installed directory and the retained workspace against the directory inodes in `console-swap.json`. Check the source archive digest in `console-update.json`. If the updater retained a prior unit file, use `console-unit.before` to verify the unit change. Treat the workspace as part of the recovery evidence until serving and release state are reconciled.
+
+Reconcile each affected file with the manifest, retained record, and verified release. When restoring the previous payload, check the retained copies against the old record before restoring them. Verify each added file against the release before removing it. Check SELinux labels and any affected policy, identity, or service state before restarting units. Check the journal and admission mark before resuming management. After reconciliation, preserve the marker in its transaction folder so the next update can proceed. [Interrupted update rehearsal](../validation/S10-W917/README.md)

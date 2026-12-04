@@ -11,6 +11,7 @@ sh packaging/stage-product.sh EXISTING_OUTPUT_PARENT
 
 The command prints the path of a new private staging root.
 The root contains the product management binaries, two Rust job workers, systemd units, sysusers configuration, and SELinux policy packages.
+The build provides `target/product-staging/release/rustiron-host` for use before installation. The management root includes the executable at `usr/libexec/rustiron/rustiron-host` with mode 0755. Sign its digest with the other payload entries in `SHA256SUMS`. [W935](../docs/validation/S10-W935/README.md)
 The site PHP units use the shared sandbox checker and the installed LSPHP executable.
 `SHA256SUMS` records their bytes for subsequent integrity checks.
 
@@ -42,15 +43,15 @@ The executor refuses store jobs unless the file, the namespace filter, and the o
 
 ## Host job tools
 
-Stage the vendor executables on the host with the installed RPMs.
+Stage the vendor executables on the host with the installed RPMs, as an unprivileged user.
 Use the reviewed pin file and an existing private output parent.
 
 ```sh
-python3 packaging/stage-job-tools.py PROFILE EXISTING_OUTPUT_PARENT
+target/product-staging/release/rustiron-host stage-job-tools PROFILE EXISTING_OUTPUT_PARENT
 ```
 
 The command checks package identity, RPM file digests, and the bytes it copies.
-It prints a separate host job root for the installer.
+It prints `host_job_root=` and the new host job root for the installer, and removes the root when a check fails.
 Keep that root on the same host and keep the Rustiron artifact bundle separate.
 
 The [lab pin file](profiles/alma10-lab-job-tools.toml) records the AlmaLinux 10.2 tuple installed on the lab VM.
@@ -61,15 +62,18 @@ Production package provenance, host enrollment, and service activation remain op
 
 Run the read-only check as root on the intended AlmaLinux 10 host.
 Use both private staging roots and the same reviewed host job profile.
+Keep the release signers file outside the managed Rustiron paths during preflight.
 
 ```sh
-python3 packaging/install-preflight.py MANAGEMENT_ROOT HOST_JOB_ROOT JOB_PROFILE
+target/product-staging/release/rustiron-host install-preflight MANAGEMENT_ROOT HOST_JOB_ROOT JOB_PROFILE \
+  --release-signers RELEASE_SIGNERS --release-signer-id RELEASE_SIGNER_ID
 ```
 
+The check verifies the staged management signature in the `rustiron-release-v1` namespace.
 The check verifies the exact payload inventory and file modes.
 It checks the pinned host executables again and reports existing Rustiron paths, units, identities, and policy modules.
 Exit 0 means the checked prerequisites passed. Exit 1 identifies a refusal. Exit 2 identifies a usage error.
-Host enrollment, artifact authenticity, and runtime acceptance require separate checks.
+Host enrollment and runtime acceptance require separate checks.
 
 ## Offline installation root
 
@@ -77,7 +81,7 @@ Use the staged inputs to assemble a disposable filesystem root for verification.
 Run as root with an existing root-owned mode-0700 output parent and trusted ancestry.
 
 ```sh
-python3 packaging/assemble-install-root.py MANAGEMENT_ROOT HOST_JOB_ROOT JOB_PROFILE OUTPUT_PARENT
+target/product-staging/release/rustiron-host assemble-install-root MANAGEMENT_ROOT HOST_JOB_ROOT JOB_PROFILE OUTPUT_PARENT
 ```
 
 The command prints a new root with the fixed payloads and empty state directories.
@@ -88,20 +92,24 @@ Keep the offline root private and verify it before use.
 ## Host installation
 
 Run the installer as root on the fresh host with the assembled root and the same inputs.
+Install the AlmaLinux `selinux-policy-targeted-extra` package from CRB for the type required by the bundled admin policy.
+Keep the release signers file outside the managed Rustiron paths.
 
 ```sh
-python3 packaging/install-product.py INSTALL_ROOT MANAGEMENT_ROOT HOST_JOB_ROOT JOB_PROFILE \
-  --release-signers /etc/rustiron/release-allowed-signers --release-signer-id RELEASE_SIGNER_ID
+target/product-staging/release/rustiron-host install-product INSTALL_ROOT MANAGEMENT_ROOT HOST_JOB_ROOT JOB_PROFILE \
+  --release-signers RELEASE_SIGNERS --release-signer-id RELEASE_SIGNER_ID
 ```
 
-The installer verifies `MANAGEMENT_ROOT/SHA256SUMS.sig` against `--release-signers` in the `rustiron-release-v1` OpenSSH SSHSIG namespace before reading or writing any host file (disposable lab overlays without a release signature must pass `--allow-unsigned-lab` explicitly).
+The installer verifies `MANAGEMENT_ROOT/SHA256SUMS.sig` in the `rustiron-release-v1` namespace before changing managed host paths.
+Use `--allow-unsigned-lab` only for an unsigned bundle on a disposable lab overlay.
 
 The command accepts only the exact assembled inventory, bytes, modes, and ownership.
 The installer repeats the preflight host and conflict checks and refuses before the first write.
 It copies the payload and state directories without replacing a path and creates the coordinator identity.
 Then it loads the policy packages, relabels the installed paths, and reloads systemd.
-The installer does not enable or start a unit, enroll the host, or roll back a failure after the first write.
-[W339](../docs/validation/S10-W339/README.md) records the first clean-host installation.
+Enroll the host and start Rustiron units after the installation.
+If an installation fails after writing host paths, use the install record to inspect the partial state before recovery.
+[W914](../docs/validation/S10-W914/README.md) records the Rust and Python comparison.
 
 The installer also relabels the package `lsphp`, which the `rustiron_php` module labels as the site PHP entry point ([W358](../docs/validation/S10-W358/README.md)).
 Preflight requires `lsphp84-mysqlnd`, `lsphp84-process`, and `quota` with the server packages. Since [D-054](../docs/decisions/D-054-site-php-extensions.md) it also requires the WordPress extensions `lsphp84-xml`, `lsphp84-gd`, `lsphp84-opcache`, `lsphp84-sodium`, and `lsphp84-bcmath`. `mbstring` and `intl` are optional: [`repos/`](repos/) holds the pinned source of their libraries ([D-055](../docs/decisions/D-055-remi-php-libraries.md)).
@@ -110,10 +118,9 @@ The installer keeps that mount point and relabels it. Any other existing `/srv/s
 
 ## Product update
 
-`packaging/update-product.py` updates the payload of an enrolled host from a new assembled root and rolls one update back ([D-049](../docs/decisions/D-049-product-update.md)).
-It refuses a changed payload file set, mode, or shipped parent template, drift from the install record, and an active capture or probe unit.
-It stops only the management units, keeps a copy of each changed file below `/var/lib/rustiron/updates`, and renames each new file into place.
-The [product update page](../docs/operator/16-PRODUCT-UPDATE.md) gives the procedure. [W409](../docs/validation/S10-W409/README.md) is the rehearsal.
+`rustiron-host update-product` plans and applies updates from a verified assembled root. It also rolls back a retained update. Build the host binary through the staging command. [W917](../docs/validation/S10-W917/README.md)
+
+The updater refuses installed drift, payload mode changes, a changed OLS parent template, and active capture or probe units. It can add and remove files under the approved payload rules. It keeps copies under `/var/lib/rustiron/updates` before stopping management units or replacing files. A retained `.pending` marker identifies an interrupted transaction that needs reconciliation. [D-049](../docs/decisions/D-049-product-update.md) · [D-062](../docs/decisions/D-062-update-payload-set.md) · [Product update procedure](../docs/operator/16-PRODUCT-UPDATE.md)
 
 ## Scheduled capture units
 
@@ -154,10 +161,11 @@ The first activation and its compensation require `KillMode=mixed` ([W364](../do
 The installer writes `/var/lib/rustiron/install-record.json` before the first payload file ([W385](../docs/validation/S10-W385/README.md)).
 The record names each installed file with its SHA-256 and mode, and the folders that the installer made.
 It also names the policy modules, the identities, and the facts of the package OLS parent.
-Run the uninstaller as root from the source tree of the installed build:
+Use `rustiron-host uninstall-preflight --ols-parent keep --json` to inspect the recorded payload, units, journal, SELinux, archive inputs, and OLS serving disposition. [W923](../docs/validation/S10-W923/README.md) · [W924](../docs/validation/S10-W924/README.md)
+Run the staged uninstaller as root from the source tree of the installed build. [W927](../docs/validation/S10-W927/README.md)
 
 ```sh
-python3 packaging/uninstall-product.py --ols-parent keep|package [--apply]
+target/product-staging/release/rustiron-host uninstall-product --ols-parent keep --leave-managed-sites
 ```
 
 Without `--apply`, the command prints each planned action and changes nothing.
@@ -169,46 +177,87 @@ Only `--destroy-evidence` deletes the evidence. The command never changes site f
 With sites that `site_eject` made standalone, `package` writes a standalone parent instead, copies each standalone vhost into `/usr/local/lsws/conf/vhosts`, and starts OLS ([D-037](../docs/decisions/D-037-independent-eject.md), [W387](../docs/validation/S10-W387/README.md)).
 The [uninstall page](../docs/operator/12-UNINSTALL.md) gives the procedure.
 
+## Off-host app packaging
+
+Build the host tool in the source tree on your build machine.
+
+```sh
+python3 scripts/prepare_sqlite.py --fetch
+cargo build --release --locked -p rustiron-host --target-dir target/product-staging
+target/product-staging/release/rustiron-host app-pack presets
+```
+
+Use `app-pack pack` with the prebuilt frontend, backend, or both, and a new or empty output directory. The tool writes the archive, manifest, and deployment metadata as one directory. Use digests from the metadata of the release you stage. [App deployment runbook](../docs/operator/32-MODERN-APPS.md#full-stack-apps-behind-caddy-v011) · [W929](../docs/validation/S10-W929/README.md)
+
 ## Host enrollment
 
 After the installation, enroll the host with the [product enrollment procedure](../docs/operator/09-PRODUCT-ENROLLMENT.md).
-`enrollment-policy.py` writes `policy.json` and `allowed_signers` from explicit operator values:
+The staged `rustiron-host enrollment-policy` writes `policy.json` and `allowed_signers` from explicit operator values. [W928](../docs/validation/S10-W928/README.md)
 
 ```sh
-python3 packaging/enrollment-policy.py policy --out FILE --host-id ID ...
-python3 packaging/enrollment-policy.py allowed-signers --out FILE --issuer ID --public-key KEY.pub
+target/product-staging/release/rustiron-host enrollment-policy policy --out FILE --host-id ID ...
+target/product-staging/release/rustiron-host enrollment-policy allowed-signers --out FILE --issuer ID --public-key KEY.pub
 ```
 
-The tool checks each value against the executor rules and writes a new file with mode 0600. It reads no private key.
+The tool checks the inputs against the executor rules and publishes one new file with mode 0600. Review that file before installing it under `/etc/rustiron`.
 Without a backup pin, the policy is schema 1.
 With `--product-backup-destination-id` and `--product-backup-digest`, the tool writes schema 2 with the `product_backup` pin ([W374](../docs/validation/S10-W374/README.md)).
 The [product store enrollment](../docs/operator/10-PRODUCT-STORE-ENROLLMENT.md) gives the procedure.
 With `--dns-listen`, `--dns-name-servers`, `--dns-hostmaster`, `--dns-secondaries`, `--dns-tsig-key`, and `--dns-soa`, the tool writes the `dns` section of [D-091](../docs/decisions/D-091-cp05-v1-scope.md) ([W550](../docs/validation/S10-W550/README.md)). `rustiron-executor dns-config` prints the `pdns.conf` that the enrolled section renders, for review; nothing installs or starts PowerDNS yet.
 The `dns` command sets only that section in a copy of an installed policy. [`repos/`](repos/) holds the pinned PowerDNS 5.1 source of [D-092](../docs/decisions/D-092-powerdns-source.md): the repository file limited to `pdns`, `pdns-backend-sqlite`, and `pdns-tools`, and the key's SHA-256 ([W560](../docs/validation/S10-W560/README.md)).
-`packaging/dns-zone-sets.py` prints a zone's record sets with the digests a signed `dns_change` expects, or the canonical zone text, from `pdnsutil zone list` output; it changes nothing ([run DNS](../docs/operator/29-DNS.md)).
+`rustiron-host dns-zone-sets` prints a zone's record sets with the digests a signed `dns_change` expects, or the canonical zone text, from `pdnsutil zone list` output; it changes nothing ([run DNS](../docs/operator/29-DNS.md)).
 With `--firewall-ssh-port` (and `--firewall-dhcpv6-client`), the tool writes the `firewall` section of [D-095](../docs/decisions/D-095-cp08-v1-scope.md); the `firewall` command sets only that section in a copy of an installed policy ([W559](../docs/validation/S10-W559/README.md)).
 With `--acme-directory` (and optional `--acme-ca-bundle` under `/var/lib/rustiron-acme/`), the tool writes the `acme` section of [D-059](../docs/decisions/D-059-tls-certificates.md); the `acme` command sets only that section in a copy of an installed policy ([W646](../docs/validation/S10-W646/README.md)).
 
-## Installation wizard
+## Per-site mail relay
 
-`packaging/rustiron-install-wizard.py` provides an interactive (`--interactive`) and auditable non-interactive (`--plan` default, `--json`, `--apply`) AlmaLinux 10 x86_64 onboarding wizard ([W646](../docs/validation/S10-W646/README.md)):
+`rustiron-host mail-relay` configures and checks outbound Postfix relays. The packaged `/usr/libexec/rustiron/mail-relay` launcher forwards arguments to the installed host tool. Use the packaged WordPress plugin and the site's enrolled SELinux level. [Operator runbook](../docs/operator/36-MAIL-RELAY-AND-CUTOVER.md)
+
+## WordPress update recipe
+
+`rustiron-host wordpress-recipe` checks release archives and checksums offline, then writes `recipe.tar` and prints the signed-plan manifest digest. `rustiron-host wordpress-update-watch` compares one site's `update-inventory` with WordPress.org and, with `--fetch`, downloads the newer releases and builds their recipes. `rustiron-host page-cache-recipe` prepares the pinned LiteSpeed Cache recipe ([W989](../docs/validation/S10-W989/README.md)). [Operator runbook](../docs/operator/24-WORDPRESS-UPDATE.md) · [W932](../docs/validation/S10-W932/README.md)
+
+## EmDash release recipe
+
+Build the Rust host tool before preparing an EmDash release or upgrade.
 
 ```sh
-python3 packaging/rustiron-install-wizard.py --interactive
-python3 packaging/rustiron-install-wizard.py --host-id HOST_ID --public-ipv4 IP --issuer SIGNER_ID --json
+cargo build --release --locked -p rustiron-host --target-dir target/product-staging
 ```
 
-Without `--apply`, the wizard inspects host prerequisites read-only and prints a validated blueprint covering OS packages, key-only SSH hardening (`01-rustiron-ssh.conf`), SELinux Enforcing (`/.autorelabel` reboot gate), dedicated XFS `usrquota` `/srv/sites` setup, signed release installation (`rustiron-release-v1`), `enrollment-policy.py` (including ACME, TLS, firewall, and blast-radius limits), `rustiron-admin-helper` and `rustiron-site-cron` listener IP drop-ins, `firewall-zone.py`, and optional D-090 loopback Console setup (`NODE_ENV=production`, `RUSTIRON_CONSOLE_AUTH_REQUIRED=1`, out-of-band setup token).
-It never creates or reads private signing keys on the host. This wizard is experimental pre-release tooling; no supported public release exists yet.
+`rustiron-host emdash-recipe` packages a prebuilt release and binds an upgrade to its baseline metadata. Use the artifact digest printed for the bundle you stage. [Operator runbook](../docs/operator/33-EMDASH.md) · [W933](../docs/validation/S10-W933/README.md)
+
+`rustiron-host wordpress-to-emdash plan` prepares the four migration files from a local WXR export and captured uploads. Use `verify` to check the files' manifest digests, the target's HTTP responses, and an optional read-only SQLite copy. [Migration procedure](../docs/operator/33-EMDASH.md#rehearse-a-wordpress-migration-wxr--captured-media) · [W934](../docs/validation/S10-W934/README.md)
+
+## Installation wizard
+
+`rustiron-host install-wizard` provides an interactive and non-interactive AlmaLinux 10 x86_64 onboarding wizard. Build the host binary with the [staging command](#rustiron-product-staging). [W915](../docs/validation/S10-W915/README.md)
+
+```sh
+target/product-staging/release/rustiron-host install-wizard --interactive
+target/product-staging/release/rustiron-host install-wizard --host-id HOST_ID --public-ipv4 IP --issuer SIGNER_ID --json
+```
+
+Without `--apply`, the wizard inspects host prerequisites read-only and prints a validated blueprint covering OS packages, key-only SSH hardening (`01-rustiron-ssh.conf`), SELinux Enforcing (`/.autorelabel` reboot gate), dedicated XFS `usrquota` `/srv/sites` setup, signed release installation (`rustiron-release-v1`), `rustiron-host enrollment-policy` (including ACME, TLS, firewall, and blast-radius limits), `rustiron-admin-helper` and `rustiron-site-cron` listener IP drop-ins, `rustiron-host firewall-zone`, and optional D-090 loopback Console setup (`NODE_ENV=production`, `RUSTIRON_CONSOLE_AUTH_REQUIRED=1`, out-of-band setup token).
+Pass `--apply` as root to write the SSH and service drop-ins, optional Console files, and SELinux relabel marker when required. Apply preserves an existing private Console environment file. The XFS setup, package installation, enrollment, firewall, and service activation commands are operator steps in the blueprint.
+The wizard keeps plan and release signing keys off-host. This is experimental pre-release tooling.
 
 ## Unified release updater
 
-`packaging/rustiron-updater.py` wraps `stage-job-tools.py`, `assemble-install-root.py`, `update-product.py` (D-049/D-062/D-063/H-09), optional atomic Console Admin Panel swaps, and signed `releases.json` channel checks in one command (`status`, `check`, `verify`, `plan`, `apply`, `rollback`, [W647](../docs/validation/S10-W647/README.md)).
-Release bundles and channel indexes are packed and signed off-host with `scripts/release/bundle_release.py` in the dedicated `rustiron-release-v1` OpenSSH SSHSIG namespace ([product update runbook](../docs/operator/16-PRODUCT-UPDATE.md#unified-release-bundles-and-one-command-updater-w647)).
+`rustiron-host updater status` reports the installed release, journal schema, and rollback points. `rustiron-host updater check` verifies the channel index and can write the Console check result. [W918](../docs/validation/S10-W918/README.md)
+
+`rustiron-host updater verify` checks both signature layers of a local bundle. `rustiron-host updater plan` checks a local bundle or selects one from a signed index, verifies the RPM job tools, and reports the update without applying it. [W919](../docs/validation/S10-W919/README.md)
+
+`rustiron-host updater apply` applies the signed management payload and swaps an installed Console when the bundle includes it. Pass `--skip-console` for management only. A journal schema increase requires `--migrate-journal` and retains a verified copy of the prior journal in the update folder. [W920](../docs/validation/S10-W920/README.md) · [W921](../docs/validation/S10-W921/README.md)
+
+`rustiron-host updater rollback --update-dir DIR` verifies a retained release point. Pass `--apply` to restore its management payload, Console source, and prior release tracking with an unchanged journal schema. [W922](../docs/validation/S10-W922/README.md)
+
+The updater combines job-tool staging, install-root assembly, the product update (D-049/D-062/D-063/H-09), optional atomic Console Admin Panel swaps, and signed `releases.json` channel checks in one command (`status`, `check`, `verify`, `plan`, `apply`, `rollback`, [W647](../docs/validation/S10-W647/README.md)). The Python tools it replaced were retired in [W990](../docs/validation/S10-W990/README.md).
+Maintainers pack and sign release bundles and channel indexes off-host with `rustiron-host release-bundle`. [Release procedure](../scripts/release/README.md#unified-signed-release-bundles)
 
 ## Host firewall zone
 
-`packaging/firewall-zone.py` renders the `rustiron` firewalld zone from the `firewall` section and makes it the default zone ([firewall design](../docs/technical/FIREWALL.md)).
+`rustiron-host firewall-zone` renders the enrolled `rustiron` firewalld zone. Root can apply it, check runtime drift, or restore `public`. [Firewall design](../docs/technical/FIREWALL.md) · [Operator procedure](../docs/operator/28-FIREWALL-ZONE.md)
 Without `--apply` it prints the zone and the plan. It refuses before any change unless `sshd` listens on the enrolled port and the default zone is `public` or `rustiron`.
 After the change it checks the interfaces and the exact allowed set, and sets `public` back as the default when a step or check fails. `--restore --apply` sets `public` back and removes the zone file. `--check` reports drift from the enrolled zone and changes nothing ([W568](../docs/validation/S10-W568/README.md)).
 

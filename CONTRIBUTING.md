@@ -30,6 +30,11 @@ python3 scripts/prepare_sqlite.py --fetch
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features
+cargo fetch --locked
+cargo build --locked --offline -p rustiron-host
+target/debug/rustiron-host sbom generate target/ci-release-sbom.json
+target/debug/rustiron-host sbom check target/ci-release-sbom.json
+target/debug/rustiron-host sbom validate target/ci-release-sbom.json
 uvx ruff@0.17.6 check --no-cache   # or: pipx run ruff==0.17.6 check --no-cache
 python3 -m unittest discover -s scripts/tests -v
 bun run --cwd console verify

@@ -17,7 +17,7 @@ When provisioning a modern app, select one of four closed database modes: none (
 - PostgreSQL 18 is pinned via AlmaLinux 10 PGDG EL-10 repositories with SHA-256 key verification, listen_addresses = '127.0.0.1', and strict scram-sha-256 pg_hba.conf rules.
 
 ```sh title="Enable hardened PostgreSQL 18.7 during host setup" where="Server (root)"
-sudo python3 packaging/rustiron-install-wizard.py --enable-postgres --dry-run
+sudo target/product-staging/release/rustiron-host install-wizard --enable-postgres --plan
 ```
 
 ## Zero-exposure DATABASE_URL provisioning & password rotation {#database-url-rotation}

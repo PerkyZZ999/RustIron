@@ -22,5 +22,5 @@ Rustiron's lab-verified v1.0 host mail baseline runs no IMAP server, no host mai
 - `packaging/selinux/rustiron_mail_relay.te` and `packaging/selinux/rustiron_mail_relay.fc`
 - `packaging/systemd/rustiron-mail-relay@.socket` and `packaging/systemd/rustiron-mail-relay@.service`
 - `packaging/mail/rustiron-mail-relay.php` (staged to `/usr/share/rustiron/rustiron-mail-relay.php`)
-- `packaging/mail-relay.py` (staged to `/usr/libexec/rustiron/mail-relay`)
+- `rustiron-host mail-relay` (installed as `/usr/libexec/rustiron/mail-relay`)
 - Operator runbook: [`docs/operator/36-MAIL-RELAY-AND-CUTOVER.md`](../operator/36-MAIL-RELAY-AND-CUTOVER.md)

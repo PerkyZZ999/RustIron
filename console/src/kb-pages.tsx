@@ -30,7 +30,7 @@ import {
   operatorRunbooks,
 } from "./kb-data";
 import { liveHelpItems } from "./live";
-import { CopyButton, Crumbs, Glyph, Page, TableScroll } from "./ui";
+import { CopyButton, Crumbs, Glyph, Page, DataTable } from "./ui";
 
 function KbCommandBlock({ command }: { command: KbCommand }) {
   return (
@@ -182,78 +182,54 @@ function KbReferenceTabs({ needle }: { needle: string }) {
       </div>
 
       {tab === "runbooks" ? (
-        <TableScroll label="Operator runbooks">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Runbook</th>
-                <th>Area</th>
-                <th>Summary</th>
-                <th>Guide</th>
+        <DataTable
+          label="Operator runbooks"
+          columns={["ID", "Runbook", "Area", "Summary", "Guide"]}
+        >
+          {shownRunbooks.length === 0 ? (
+            <tr>
+              <td colSpan={5} className="muted">
+                No runbook matches this search.
+              </td>
+            </tr>
+          ) : (
+            shownRunbooks.map((rb) => (
+              <tr key={rb.id}>
+                <td className="mono">{rb.id}</td>
+                <td>
+                  <strong>{rb.title}</strong>
+                  <div className="cap mono">{rb.file}</div>
+                </td>
+                <td>
+                  <span className="pill">{rb.group}</span>
+                </td>
+                <td className="muted">{rb.summary}</td>
+                <td>
+                  <Link className="btn quiet sm" to="/help/$slug" params={{ slug: rb.guideSlug }}>
+                    Open guide
+                  </Link>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {shownRunbooks.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="muted">
-                    No runbook matches this search.
-                  </td>
-                </tr>
-              ) : (
-                shownRunbooks.map((rb) => (
-                  <tr key={rb.id}>
-                    <td className="mono">{rb.id}</td>
-                    <td>
-                      <strong>{rb.title}</strong>
-                      <div className="cap mono">{rb.file}</div>
-                    </td>
-                    <td>
-                      <span className="pill">{rb.group}</span>
-                    </td>
-                    <td className="muted">{rb.summary}</td>
-                    <td>
-                      <Link
-                        className="btn quiet sm"
-                        to="/help/$slug"
-                        params={{ slug: rb.guideSlug }}
-                      >
-                        Open guide
-                      </Link>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </TableScroll>
+            ))
+          )}
+        </DataTable>
       ) : (
-        <TableScroll label="Glossary of terms">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Term</th>
-                <th>Meaning</th>
+        <DataTable label="Glossary of terms" columns={["Term", "Meaning"]}>
+          {shownTerms.length === 0 ? (
+            <tr>
+              <td colSpan={2} className="muted">
+                No term matches this search.
+              </td>
+            </tr>
+          ) : (
+            shownTerms.map(([term, meaning]) => (
+              <tr key={term}>
+                <th scope="row">{term}</th>
+                <td className="muted">{meaning}</td>
               </tr>
-            </thead>
-            <tbody>
-              {shownTerms.length === 0 ? (
-                <tr>
-                  <td colSpan={2} className="muted">
-                    No term matches this search.
-                  </td>
-                </tr>
-              ) : (
-                shownTerms.map(([term, meaning]) => (
-                  <tr key={term}>
-                    <th scope="row">{term}</th>
-                    <td className="muted">{meaning}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </TableScroll>
+            ))
+          )}
+        </DataTable>
       )}
     </section>
   );

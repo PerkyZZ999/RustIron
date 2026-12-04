@@ -89,6 +89,7 @@ The isolation script uses Python 3.11+ and intentionally refuses an uncached off
 `rust-tc quick` provides fmt/check/Clippy/Nextest/doctests.
 `rust-tc doctor` is the full local gate and also covers dependency/feature checks.
 Use `rust-tc` as the public command.
+See [build optimization](BUILD_OPTIMIZATION.md) for Cargo dev profile settings, batch-gate cache hygiene (`CARGO_INCREMENTAL=0`), and targeted iteration commands.
 
 Do not add cargo-audit, rust-doctor, Sonar, or blanket warning suppressions.
 Run deeper feature powersets only for a stated risk.

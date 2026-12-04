@@ -1,7 +1,7 @@
 //! D-084 (W515): the recipe check of a signed WordPress plugin and theme
 //! update, before its intent.
 //!
-//! The operator copies the recipe that `packaging/wordpress-update-recipe.py`
+//! The operator copies the recipe that `rustiron-host wordpress-recipe`
 //! wrote to `<UPDATE_INTAKE_DIR>/<site_id>/recipe.tar`. The executor opens it
 //! by descriptor from the admitted site ID, reads only its first member, the
 //! manifest, and requires that the manifest's SHA-256 is the signed recipe
@@ -32,9 +32,7 @@ mod rollback;
 
 // Items moved into the phase modules keep their old paths.
 use rollback::move_out_and_remove;
-pub(crate) use rollback::{
-    clear_fetch, import_dump_file, import_fetched_dump, rollback, store_unit,
-};
+pub(crate) use rollback::rollback;
 
 /// The recipe's file name in the site's intake folder.
 pub(crate) const RECIPE: &str = "recipe.tar";

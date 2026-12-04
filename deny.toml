@@ -24,6 +24,18 @@ name = "unicode-ident"
 version = "=1.0.27"
 allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
 
+# W939: allow these exact permissive transitive dependencies of the offline
+# schema validator. Preserve the default license allowlist and all source checks.
+[[licenses.exceptions]]
+name = "borrow-or-share"
+version = "=0.2.4"
+allow = ["MIT-0"]
+
+[[licenses.exceptions]]
+name = "foldhash"
+version = "=0.2.0"
+allow = ["Zlib"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

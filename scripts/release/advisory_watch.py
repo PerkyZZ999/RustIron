@@ -334,7 +334,7 @@ def query_osv(
                         "sla_hours": sla,
                         "fixed_version": osv_fixed_version(vuln, ecosystem, name),
                         "summary": sanitize_text(vuln.get("summary") or vuln.get("details") or ""),
-                        "next_action": "Review advisory, prepare tested patch, run all 27 gates, and request owner signature.",
+                        "next_action": "Review advisory, prepare tested patch, run all required gates, and request owner signature.",
                     }
                 )
     return findings

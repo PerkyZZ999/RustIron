@@ -21,10 +21,12 @@ test: native
     just product-profile
 
 # W287: the product host profile is a second build of the executor crate. Its
-# own target directory keeps the default (lab) build cache intact.
+# own target directory keeps the default (lab) build cache intact, and
+# CARGO_INCREMENTAL=0 prevents stale incremental sessions from accumulating in
+# this batch verification target directory.
 product-profile: native
-    RUSTFLAGS='--cfg rustiron_profile="product"' cargo clippy --locked -p rustiron-executor --target-dir target/product-profile --lib --bins --test product_profile -- -D warnings
-    RUSTFLAGS='--cfg rustiron_profile="product"' cargo test --locked -p rustiron-executor --target-dir target/product-profile --test product_profile
+    env -u CARGO_ENCODED_RUSTFLAGS CARGO_INCREMENTAL=0 RUSTFLAGS='--cfg rustiron_profile="product"' cargo clippy --locked -p rustiron-executor --target-dir target/product-profile --lib --bins --test product_profile -- -D warnings
+    env -u CARGO_ENCODED_RUSTFLAGS CARGO_INCREMENTAL=0 RUSTFLAGS='--cfg rustiron_profile="product"' cargo test --locked -p rustiron-executor --target-dir target/product-profile --test product_profile
 
 quick: fmt check clippy test
 
@@ -40,7 +42,10 @@ features: native
 docs: native
     RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --workspace --document-private-items
 
-doctor: fmt clippy test deps features docs
+doctor: fmt clippy test features doctor-extra
+
+# The repository runner executes quick and features before these checks.
+doctor-extra: deps docs
     @echo "Rust-Toolchain: PASS"
 
 features-deep: native

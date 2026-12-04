@@ -1,20 +1,16 @@
 //! W552 (journal v38, D-091): signed DNS zone imports. One live import per
 //! zone; a done import owns the zone; a failed one frees it. Real SQLite;
 //! no host effects.
+use crate::support;
 use rustiron_contracts::approval::ZoneName;
+use rustiron_journal::{
+    Admitted, DnsImport, DnsImportIntent, FixtureJournal, JournalError, StepState,
+};
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
-};
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
-use rustiron_journal::{
-    Admitted, DnsImport, DnsImportIntent, FixtureJournal, JournalError, StepState,
 };
 use support::*;
 

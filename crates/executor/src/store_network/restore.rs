@@ -7,10 +7,7 @@ use super::*;
 pub(super) const RESTORE_MEMORY_HIGH: &str = "MemoryHigh=384M";
 
 pub(super) fn unit_name(kind: &str, site: &SiteId) -> Result<String, ExecutorError> {
-    let mut random = [0_u8; 8];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let suffix = crate::generation::random_hex_n::<8>()?;
     Ok(format!(
         "rustiron-store-{kind}-{}-{suffix}",
         site.account_name()

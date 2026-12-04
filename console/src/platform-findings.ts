@@ -133,7 +133,8 @@ function firewallReadableFinding(firewall: NonNullable<Machine["firewall"]>): Di
     owner: "host",
     seen: "live",
     reason: "Active firewalld daemon state and default zone observed via firewall-cmd.",
-    action: "Start firewalld and verify the rustiron zone with packaging/firewall-zone.py --check.",
+    action:
+      "Start firewalld and verify the Rustiron zone with rustiron-host firewall-zone --check.",
     command: "sudo systemctl status firewalld",
   };
 }

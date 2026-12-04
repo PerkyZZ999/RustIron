@@ -1,12 +1,12 @@
 //! Real SQLite/process-lease fixture tests; no grant authority or host effects.
+use crate::support;
+use rustiron_journal::{Admitted, FixtureJournal, JournalError, RecordedState};
 use std::{
     fs,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-mod support;
-use rustiron_journal::{Admitted, FixtureJournal, JournalError, RecordedState};
 use support::*;
 
 #[path = "ledger/history.rs"]

@@ -14,10 +14,10 @@ consoleLinks: [{"to":"/domains","label":"Domains"},{"to":"/domains/new","label":
 RustIron issues single-hostname ECDSA P-256 certificates using confined HTTP-01 challenges under the rustiron-acme account. Private keys never leave the host, and certbot-renew.timer renews certificates inside the 30-day window before triggering a graceful OLS reload.
 
 - Make sure DNS A/AAAA records point to your server's public IP and TCP ports 80 & 443 are open in the rustiron firewalld zone.
-- Verify the active ACME directory (Let's Encrypt production vs. staging) with packaging/enrollment-policy.py.
+- Check the enrolled ACME directory in `/etc/rustiron/policy.json`.
 
 ```sh title="Check enrolled ACME configuration on the server" where="Server (root)"
-sudo python3 packaging/enrollment-policy.py acme --show
+sudo jq -r '.acme.directory // empty' /etc/rustiron/policy.json
 sudo systemctl status certbot-renew.timer
 ```
 

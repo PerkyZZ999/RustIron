@@ -32,6 +32,7 @@ use crate::{
     ExecutorError, TrustAnchor, files,
     import::{self, path_text, site_uid},
     provision::{self, SiteLayout},
+    site_fetch,
 };
 
 /// The dump's folder for the worker's `site-import` action.
@@ -99,14 +100,6 @@ fn bound_destination(context: &CloneStepContext<'_>) -> Result<ProductBackupPoli
     Ok(destination)
 }
 
-fn unit(layout: &SiteLayout, step: &str) -> Result<String, ExecutorError> {
-    let mut random = [0_u8; 4];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(format!("rustiron-clone-{}-{step}-{suffix}", layout.account))
-}
-
 /// Fetch: the size check, then the restore, both as the target.
 fn fetch_step(context: &CloneStepContext<'_>) -> Result<(), ExecutorError> {
     let layout = context.layout;
@@ -121,7 +114,7 @@ fn fetch_step(context: &CloneStepContext<'_>) -> Result<(), ExecutorError> {
         &layout.account,
         &level,
         snapshot,
-        unit(layout, "size")?,
+        site_fetch::unit_name("clone", layout, "size")?,
     )?;
     if !crate::restore::within_ceilings(size, count) {
         return Err(ExecutorError::StepFailed);
@@ -133,7 +126,7 @@ fn fetch_step(context: &CloneStepContext<'_>) -> Result<(), ExecutorError> {
         &layout.account,
         &level,
         snapshot,
-        unit(layout, "fetch")?,
+        site_fetch::unit_name("clone", layout, "fetch")?,
     )?;
     let uid = site_uid(layout)?;
     let tmp = files::open_traversable_directory(&layout.root.join("tmp"), uid)?;
@@ -210,7 +203,7 @@ pub(crate) fn fetched_manifest_for_db(
     root: &str,
     app_db: Option<rustiron_contracts::approval::AppDatabase>,
 ) -> Result<Option<crate::manifest::Built>, ExecutorError> {
-    let name = format!("{}.tree", unit(layout, "tree")?);
+    let name = format!("{}.tree", site_fetch::unit_name("clone", layout, "tree")?);
     let output = format!("{}/{name}", crate::capture::OUTPUT_DIR);
     let tmp = layout.root.join("tmp");
     let args = tree_arguments(&layout.account, level, path_text(&tmp)?, &output);
@@ -252,7 +245,7 @@ fn tree_summary(
     step: &str,
     folder: &Path,
 ) -> Result<rustiron_contracts::migration::FileSummary, ExecutorError> {
-    let name = format!("{}.out", unit(layout, step)?);
+    let name = format!("{}.out", site_fetch::unit_name("clone", layout, step)?);
     let output = format!("{}/{name}", crate::capture::OUTPUT_DIR);
     let limit = rustiron_contracts::migration::MAX_MIGRATION_INVENTORY_BYTES;
     let tmp = layout.root.join("tmp");
@@ -380,56 +373,16 @@ fn files_step(context: &CloneStepContext<'_>) -> Result<(), ExecutorError> {
 /// own database as its own database user.
 fn database_step(context: &CloneStepContext<'_>) -> Result<(), ExecutorError> {
     let layout = context.layout;
-    let uid = site_uid(layout)?;
+    let target_uid = site_uid(layout)?;
     let level = crate::capture::site_level(layout)?;
-    let tmp_path = layout.root.join("tmp");
-    let import_path = tmp_path.join(IMPORT_DIR);
-    let dump = fetched_root(context)
-        .join("tmp")
-        .join(crate::layout::CAPTURE_DUMP_FILE);
-    unpack_job(
+    site_fetch::import_fetched_dump(
         layout,
         &level,
-        &tmp_path,
-        &[
-            "/usr/bin/mkdir",
-            "--mode=0700",
-            "--",
-            path_text(&import_path)?,
-        ],
-    )?;
-    unpack_job(
-        layout,
-        &level,
-        &tmp_path,
-        &[
-            "/usr/bin/mv",
-            "--no-clobber",
-            "--no-target-directory",
-            "--",
-            path_text(&dump)?,
-            path_text(&import_path.join(crate::layout::CAPTURE_DUMP_FILE))?,
-        ],
-    )?;
-    let tmp = files::open_traversable_directory(&tmp_path, uid)?;
-    let folder = files::open_child_directory(&tmp, IMPORT_DIR, uid)?;
-    let stat = fs::statat(
-        &folder,
-        crate::layout::CAPTURE_DUMP_FILE,
-        AtFlags::SYMLINK_NOFOLLOW,
+        site_fetch::FetchedDump::Clone {
+            source: &context.facts.source_site_id,
+            target_uid,
+        },
     )
-    .map_err(|_| ExecutorError::StepFailed)?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
-        || stat.st_nlink != 1
-        || stat.st_uid != uid
-    {
-        return Err(ExecutorError::StepFailed);
-    }
-    let bytes = u64::try_from(stat.st_size).map_err(|_| ExecutorError::StepFailed)?;
-    if bytes == 0 {
-        return Err(ExecutorError::StepFailed);
-    }
-    import::import_dump(layout, bytes)
 }
 
 /// Whether `text` is the native recipe's `wp-config.php`: the template with

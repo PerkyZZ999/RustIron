@@ -540,8 +540,9 @@ impl Executor {
                 None => Ok(()),
             });
         let observed = ols::observe(&include).ok();
-        if activated.is_ok() && observed.as_ref() == Some(&(target, target_digest)) {
-            let (id, digest) = observed.unwrap_or_else(|| unreachable!());
+        if activated.is_ok()
+            && let Some((id, digest)) = observed.filter(|seen| *seen == (target, target_digest))
+        {
             return Ok(Admitted::New(self.journal.record_observation(
                 &operation,
                 Some(&id),
@@ -744,7 +745,7 @@ fn write_ejected_vhost(
 impl Executor {
     /// W869 (item 111): the refusals that need no journal row: generation and bootstrap
     /// drift through the helper, and the in-process drift and bootstrap facts (D-016).
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "each argument is one fact the checks read; a struct would only rename them"
     )]

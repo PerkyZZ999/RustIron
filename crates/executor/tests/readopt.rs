@@ -5,6 +5,7 @@
 
 use std::{fs, path::PathBuf};
 
+use crate::support;
 use rustiron_contracts::{
     Id, Timestamp,
     approval::{Hostname, ReadoptGrant, ReadoptPlan, SiteId},
@@ -16,9 +17,8 @@ use rustiron_executor::{
         OLS_DROPIN, SiteInput, dropin_text, expected_grants,
     },
 };
-use serde_json::{Value, json};
-mod support;
 use rustiron_journal::{Admitted, ProvisionState, ReadoptState};
+use serde_json::{Value, json};
 use support::{KEYGEN, hex, new_key, private_dir, private_file, sign};
 #[path = "readopt/w377.rs"]
 mod w377;

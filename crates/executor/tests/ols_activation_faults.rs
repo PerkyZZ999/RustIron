@@ -22,6 +22,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use crate::support;
 use rustiron_contracts::{
     Id, Timestamp,
     approval::{OlsGrant, OlsPlan, Sha256Digest},
@@ -29,9 +30,8 @@ use rustiron_contracts::{
 use rustiron_executor::{
     AdmissionRequest, Executor, ExecutorError, Fault, TrustAnchor, admin_helper::AdminStep, ols,
 };
-use serde_json::{Value, json};
-mod support;
 use rustiron_journal::{Admitted, FixtureJournal, ProvisionIntent, ProvisionStep, RecordedState};
+use serde_json::{Value, json};
 use support::{KEYGEN, hex, new_key, private_dir, private_file, sign};
 
 const INCLUDE: &str = "/etc/rustiron-ols";

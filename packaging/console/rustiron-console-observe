@@ -2,7 +2,7 @@
 # Rustiron Console observation feed (W733, QA-02). Root reads the executor
 # journal; the coordinator user adds unprivileged host status and one resource
 # sample. Replaces the observation file atomically. Installed by
-# packaging/rustiron-install-wizard.py and run by rustiron-console-observe.timer.
+# rustiron-host install-wizard and run by rustiron-console-observe.timer.
 #   rustiron-console-observe /var/lib/rustiron-console/observe/observation.json
 set -eu
 OUT=${1:?absolute observation path}

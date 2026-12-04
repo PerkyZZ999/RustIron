@@ -2,6 +2,7 @@
 //! rechecks the site and its capture and sets the provision to `deleted` in
 //! one transaction, so no later check treats the site as served. Real
 //! SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId};
 use rustiron_journal::{
     Admitted, CaptureConsistency, CaptureIntent, CaptureManifest, CaptureMethod, DeleteIntent,
@@ -13,11 +14,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
 use support::*;
 
 const SNAPSHOT: &str = "89f5ad054604acf1033adc33725d0a96c5b609225525bda3bff495d4cc61f3ad";

@@ -244,3 +244,34 @@ mod w904_tests {
         assert!(other["result"]["structuredContent"]["result"]["hint"].is_null());
     }
 }
+
+#[test]
+fn site_list_arguments_refuse_a_bad_limit_before_a_bad_cursor() {
+    let args = |limit, cursor: &str| SiteListArgs {
+        limit,
+        cursor: Some(cursor.to_owned()),
+    };
+    assert_eq!(
+        site_list_command(args(0, "not an id")).err(),
+        Some("INVALID_LIMIT")
+    );
+    assert_eq!(
+        site_list_command(args(10, "not an id")).err(),
+        Some("INVALID_CURSOR")
+    );
+    let reply = handle_tool_call(
+        json!(7),
+        Some(json!({ "name": "rustiron_site_list", "arguments": { "limit": 0 } })),
+        None,
+        &WritePolicy {
+            tier: WriteTier::Read,
+            agent_id: None,
+            max_changes: 4,
+            max_ols_reloads: 1,
+            now_override: None,
+            diagnose_program: std::path::PathBuf::from(DIAGNOSE_PROGRAM),
+            logs_program: std::path::PathBuf::from(mcp_logs::LOGS_PROGRAM),
+        },
+    );
+    assert_eq!(reply["error"]["message"], "INVALID_LIMIT");
+}

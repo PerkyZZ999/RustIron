@@ -152,7 +152,7 @@ fn read(socket: &Path, command: ReadCommand) -> Result<ReadData, ErrorCode> {
         request_id: crate::cli_request_id(""),
         command,
     };
-    match crate::exchange(socket, &request)? {
+    match crate::read_exchange::exchange_read(socket, &request)? {
         Response {
             result: Ok(data), ..
         } => Ok(data),

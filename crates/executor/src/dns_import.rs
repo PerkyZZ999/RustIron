@@ -174,10 +174,7 @@ pub(crate) fn control_args(unit: &str) -> Vec<String> {
 impl Pdns for SystemPdns {
     fn util(&mut self, args: &[&str], input: Option<&[u8]>) -> Result<String, ExecutorError> {
         use rustix::fs::{AtFlags, unlinkat};
-        let mut random = [0_u8; 8];
-        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-            .map_err(|_| ExecutorError::Unavailable)?;
-        let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let suffix = crate::generation::random_hex_n::<8>()?;
         let unit = format!("rustiron-pdns-{suffix}");
         let folder = crate::layout::ADMIN_RUNTIME_DIR;
         let output = format!("{folder}/{unit}.out");
@@ -220,10 +217,7 @@ impl Pdns for SystemPdns {
     }
 
     fn control(&mut self, args: &[&str]) -> Result<(), ExecutorError> {
-        let mut random = [0_u8; 8];
-        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-            .map_err(|_| ExecutorError::Unavailable)?;
-        let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let suffix = crate::generation::random_hex_n::<8>()?;
         let mut argv = control_args(&format!("rustiron-pdns-control-{suffix}"));
         argv.push("--".to_owned());
         argv.push(PDNS_CONTROL.to_owned());

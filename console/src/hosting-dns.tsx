@@ -8,7 +8,7 @@ import {
   INSPECT_AND_SIGN_STEPS,
   renderDnsOperationsJson,
 } from "./cli-commands";
-import { CopyButton, Glyph, TableScroll } from "./ui";
+import { CopyButton, Glyph, DataTable } from "./ui";
 import { SubmitSignedDisclosure } from "./write-panel";
 import { IPV4_RE, InlineErr, downloadTextFile } from "./hosting-website-model";
 
@@ -184,58 +184,47 @@ function StagedDnsSection({
 
   return (
     <div className="stack">
-      <TableScroll label="Staged DNS changes">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Action</th>
-              <th>Type</th>
-              <th>Name</th>
-              <th>TTL</th>
-              <th>Value</th>
-              <th>Edit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ops.map((op) => (
-              <tr key={op.id}>
-                <td>
-                  <span className={op.action === "delete" ? "pill err" : "pill ok"}>
-                    {op.action === "delete" ? "Delete" : "Upsert"}
-                  </span>
-                </td>
-                <td className="mono">{op.type}</td>
-                <td className="mono">{op.name}</td>
-                <td className="tnum">{op.ttl} s</td>
-                <td className="mono">
-                  {op.priority !== undefined ? `${op.priority} ` : ""}
-                  {op.value}
-                </td>
-                <td>
-                  <div className="row" style={{ gap: 4 }}>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`Edit ${op.type} ${op.name}`}
-                      onClick={() => onEdit(op)}
-                    >
-                      <Glyph icon={Pencil} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`Remove ${op.type} ${op.name}`}
-                      onClick={() => onRemove(op.id)}
-                    >
-                      <Glyph icon={Trash2} />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+      <DataTable
+        label="Staged DNS changes"
+        columns={["Action", "Type", "Name", "TTL", "Value", "Edit"]}
+      >
+        {ops.map((op) => (
+          <tr key={op.id}>
+            <td>
+              <span className={op.action === "delete" ? "pill err" : "pill ok"}>
+                {op.action === "delete" ? "Delete" : "Upsert"}
+              </span>
+            </td>
+            <td className="mono">{op.type}</td>
+            <td className="mono">{op.name}</td>
+            <td className="tnum">{op.ttl} s</td>
+            <td className="mono">
+              {op.priority !== undefined ? `${op.priority} ` : ""}
+              {op.value}
+            </td>
+            <td>
+              <div className="row" style={{ gap: 4 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Edit ${op.type} ${op.name}`}
+                  onClick={() => onEdit(op)}
+                >
+                  <Glyph icon={Pencil} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Remove ${op.type} ${op.name}`}
+                  onClick={() => onRemove(op.id)}
+                >
+                  <Glyph icon={Trash2} />
+                </button>
+              </div>
+            </td>
+          </tr>
+        ))}
+      </DataTable>
 
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <button

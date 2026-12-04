@@ -32,10 +32,7 @@ pub(crate) fn verify(
     scratch: &OwnedFd,
 ) -> Result<(), ExecutorError> {
     check_verifier(loaded)?;
-    let mut random = [0; 16];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    let name: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let name = crate::generation::random_hex_n::<16>()?;
     fs::mkdirat(scratch, name.as_str(), Mode::RWXU).map_err(|_| ExecutorError::Unavailable)?;
     let result = (|| {
         let directory = fs::openat(

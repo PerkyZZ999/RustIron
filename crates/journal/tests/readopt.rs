@@ -3,6 +3,7 @@
 //! verified outcome turns it into `adopted` (with a provision row in state
 //! `adopted`, or the one generation adoption) or `refused`. Real SQLite; no
 //! host effects.
+use crate::support;
 use rustiron_contracts::{
     Id,
     approval::{Hostname, ReadoptForm, ReadoptPlan, SiteId},
@@ -17,7 +18,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

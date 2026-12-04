@@ -2,7 +2,7 @@
 import { ChevronDown, FileCode, CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { type Site } from "./fixture";
-import { Glyph, TableScroll } from "./ui";
+import { Glyph, TableScroll, FactPanel } from "./ui";
 import { SiteSection, detailedSiteId, ownershipLabel } from "./site-overview";
 
 type Comparison = { label: string; kind: "ok" | "warn" | "unknown" };
@@ -149,25 +149,20 @@ function ShopConfiguration() {
 function ShopConfigurationAside() {
   return (
     <aside className="stack">
-      <section className="panel">
-        <div className="panel-head">
-          <h2>Configuration scope</h2>
-        </div>
-        <dl className="kv">
-          <dt>Owned include</dt>
-          <dd>
-            <code>conf/rustiron/sites/site_8KD2QW.conf</code>
-          </dd>
-          <dt>Parent config</dt>
-          <dd>Adopted at bootstrap · not edited per site</dd>
-          <dt>Global effect</dt>
-          <dd>
-            Every activation gracefully restarts OpenLiteSpeed and probes all 8 registered sites
-          </dd>
-          <dt>Last verified</dt>
-          <dd>Generation 41 · Tue 14:02 UTC</dd>
-        </dl>
-      </section>
+      <FactPanel title="Configuration scope">
+        <dt>Owned include</dt>
+        <dd>
+          <code>conf/rustiron/sites/site_8KD2QW.conf</code>
+        </dd>
+        <dt>Parent config</dt>
+        <dd>Adopted at bootstrap · not edited per site</dd>
+        <dt>Global effect</dt>
+        <dd>
+          Every activation gracefully restarts OpenLiteSpeed and probes all 8 registered sites
+        </dd>
+        <dt>Last verified</dt>
+        <dd>Generation 41 · Tue 14:02 UTC</dd>
+      </FactPanel>
       <section className="panel">
         <div className="panel-head">
           <h2>Changing configuration</h2>

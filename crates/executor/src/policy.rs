@@ -52,7 +52,7 @@ pub(crate) struct Policy {
     #[serde(default)]
     pub dns: Option<crate::dns::DnsPolicy>,
     /// W559 (D-095): the host firewall zone; absent means the operator has
-    /// not enrolled one. Only `packaging/firewall-zone.py` applies it.
+    /// not enrolled one. Only `rustiron-host firewall-zone` applies it.
     #[serde(default)]
     pub firewall: Option<FirewallPolicy>,
     /// W594 (P23, D-098): durable blast-radius envelope limits; absent means
@@ -417,7 +417,7 @@ pub(crate) struct FirewallPolicy {
     /// Whether the zone allows DHCPv6 replies.
     #[expect(
         dead_code,
-        reason = "packaging/firewall-zone.py reads it; the executor only checks the section's shape"
+        reason = "rustiron-host firewall-zone reads it; the executor only checks the section's shape"
     )]
     pub dhcpv6_client: bool,
 }

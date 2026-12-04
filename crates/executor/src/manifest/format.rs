@@ -74,7 +74,8 @@ fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     Option::deserialize(d)
 }
 
-fn lower_hex(bytes: &[u8]) -> String {
+/// Bytes as lowercase hex, two digits per byte.
+pub(crate) fn lower_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -185,7 +186,7 @@ pub(crate) fn build(stream: &[u8]) -> Option<Built> {
     finish(entries, end.end)
 }
 
-fn finish(mut entries: Vec<Entry>, end: End) -> Option<Built> {
+fn finish(entries: Vec<Entry>, end: End) -> Option<Built> {
     let count = u64::try_from(entries.len()).ok()?;
     if count != end.entries || count > MAX_ENTRIES {
         return None;
@@ -200,7 +201,7 @@ fn finish(mut entries: Vec<Entry>, end: End) -> Option<Built> {
         return None;
     }
     let mut keyed: Vec<(Vec<u8>, Entry)> = entries
-        .drain(..)
+        .into_iter()
         .map(|e| decode_path(&e.path).map(|raw| (raw, e)))
         .collect::<Option<_>>()?;
     keyed.sort_by(|a, b| a.0.cmp(&b.0));

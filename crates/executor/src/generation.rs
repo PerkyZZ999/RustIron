@@ -281,10 +281,16 @@ pub(crate) fn leftovers_in(generations: &OwnedFd) -> Result<Vec<String>, Executo
 
 /// 16 hex characters from the kernel's random source.
 pub(crate) fn random_hex() -> Result<String, ExecutorError> {
-    let mut random = [0_u8; 8];
+    random_hex_n::<8>()
+}
+
+/// `N` bytes from the kernel's random source as `2 * N` lowercase hex digits.
+/// Callers choose `N`: unit, account, and secret shapes depend on it.
+pub(crate) fn random_hex_n<const N: usize>() -> Result<String, ExecutorError> {
+    let mut random = [0_u8; N];
     rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
         .map_err(|_| ExecutorError::Unavailable)?;
-    Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(crate::manifest::format::lower_hex(&random))
 }
 
 /// Atomically repoints `current` at `generations/<id>`: a temporary
@@ -314,4 +320,21 @@ pub fn clear_current(parent: &OwnedFd) -> Result<(), ExecutorError> {
         Err(_) => return Err(ExecutorError::StepFailed),
     }
     fs::fsync(parent).map_err(|_| ExecutorError::StepFailed)
+}
+
+#[cfg(test)]
+mod random_tests {
+    #[test]
+    fn random_hex_n_returns_two_lowercase_digits_per_byte() {
+        let short = super::random_hex_n::<3>().unwrap();
+        let secret = super::random_hex_n::<24>().unwrap();
+        assert_eq!((short.len(), secret.len()), (6, 48));
+        assert_eq!(super::random_hex().unwrap().len(), 16);
+        assert!(
+            secret
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        );
+        assert_ne!(secret, super::random_hex_n::<24>().unwrap());
+    }
 }

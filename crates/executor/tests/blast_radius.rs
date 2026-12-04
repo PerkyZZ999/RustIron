@@ -11,7 +11,7 @@ use rustiron_executor::{AdmissionRequest, Executor, ExecutorError, TrustAnchor};
 
 use serde_json::{Value, json};
 
-mod support;
+use crate::support;
 use rustiron_journal::Admitted;
 use support::{KEYGEN, hex, new_key, private_dir, private_file, sign};
 

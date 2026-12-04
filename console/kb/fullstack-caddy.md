@@ -26,18 +26,18 @@ On single-IP servers running both WordPress and modern apps, enable caddy_edge_o
 - Confined SELinux domain (rustiron_caddy_t): Caddy cannot bind outbound HTTP/HTTPS, cannot write certificates, and runs with ProtectSystem=strict and CapabilityBoundingSet=CAP_NET_BIND_SERVICE.
 
 ```sh title="Enable Dual-Mode Caddy Edge-over-OLS with HTTP/3" where="Server (root)"
-sudo python3 packaging/rustiron-install-wizard.py --ingress-mode caddy_edge_over_ols --dry-run
+sudo target/product-staging/release/rustiron-host install-wizard --ingress-mode caddy_edge_over_ols --plan
 ```
 
 ## Off-host packaging & zero-downtime blue/green deploys {#pack-and-blue-green}
 
-Never run npm install or bundlers as root on the server. Build locally or in CI, pack a deterministic tarball with packaging/rustiron-app-pack.py (which refuses symlinks, .env secrets, and missing entrypoints), upload it, and sign an app-deploy plan.
+Build locally or in CI. Use the staged `rustiron-host app-pack` command to publish the bundle in a new or empty directory. Use `release-meta.json` for the intake location and deployment arguments. Fill in the host values and set the plan validity window before signing.
 
 When blue/green is enabled, RustIron unpacks the new release, starts the standby slot (Slot B or A), probes its loopback health endpoint, reloads Caddy atomically onto the healthy standby port, and drains the old slot — rolling back automatically if health checks fail.
 
 ```sh title="List built-in presets and pack a Vite + Elysia full-stack bundle off-host" where="Workstation (operator)"
-python3 packaging/rustiron-app-pack.py presets
-python3 packaging/rustiron-app-pack.py pack \
+target/product-staging/release/rustiron-host app-pack presets
+target/product-staging/release/rustiron-host app-pack pack \
   --preset vite-elysia \
   --frontend-dist ./frontend/dist \
   --backend-dist ./backend/dist \

@@ -142,10 +142,12 @@ function useSubmitFlow() {
     setCheckError(null);
     setResult(null);
   };
+  // W977: a file that cannot be read empties its slot, so an earlier file is never sent in its place.
   const load = (slot: Slot, file: File) =>
-    void file
-      .text()
-      .then((text) => setFiles((cur) => ({ ...cur, [slot]: { name: file.name, text } })));
+    void file.text().then(
+      (text) => setFiles((cur) => ({ ...cur, [slot]: { name: file.name, text } })),
+      () => setFiles((cur) => ({ ...cur, [slot]: null })),
+    );
 
   async function check() {
     if (!files.plan || !files.grant) return;

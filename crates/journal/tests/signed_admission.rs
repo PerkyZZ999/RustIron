@@ -1,6 +1,7 @@
 //! W396 (journal v20, D-045): each admission keeps the exact canonical plan
 //! and grant bytes with the verified signer facts, in the same transaction
 //! as its intent. Real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::{
     CanonicalObject,
     approval::{Hostname, Sha256Digest, SiteId},
@@ -16,7 +17,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

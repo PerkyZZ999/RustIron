@@ -14,7 +14,7 @@ consoleLinks: [{"to":"/mail","label":"Email"},{"to":"/domains","label":"Domains 
 PHP pools run without arbitrary outbound network access or shell execution, preventing compromised plugins from turning your server into a spam botnet. Instead, transactional mail routes through a confined per-site Postfix Unix socket and authenticated upstream smarthost.
 
 ```sh title="Check per-site mail relay policy and confinement on the server" where="Server (root)"
-sudo python3 packaging/mail-relay.py --check
+sudo /usr/libexec/rustiron/mail-relay check --account rs_example
 ```
 
 ## Optional Console mailbox & alias catalog {#mailbox-catalog}

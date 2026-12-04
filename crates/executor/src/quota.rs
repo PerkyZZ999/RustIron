@@ -601,10 +601,7 @@ impl SystemQuota {
     ) -> Result<String, ExecutorError> {
         use rustix::fs::{AtFlags, unlinkat};
         provision::check_program(program)?;
-        let mut random = [0_u8; 8];
-        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-            .map_err(|_| ExecutorError::Unavailable)?;
-        let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let suffix = crate::generation::random_hex_n::<8>()?;
         let unit = format!("rustiron-quota-{suffix}");
         let output = format!("{OUTPUT_DIR}/{unit}.out");
         crate::capture::ensure_output_dir()?;

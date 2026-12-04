@@ -11,21 +11,21 @@ consoleLinks: [{"to":"/users","label":"Users & access"},{"to":"/host/diagnoses",
 
 ## 1. Run the AlmaLinux 10 installation wizard {#install-wizard}
 
-On a fresh AlmaLinux 10 x86_64 server with Enforcing SELinux, run the guided installation wizard. It checks OS/SELinux prerequisites, verifies or installs the stack (OpenLiteSpeed, LSPHP 8.4, MariaDB, firewalld, Certbot), deploys binaries and SELinux policies, enrolls your operator signing key, hardens SSH, applies the rustiron firewalld zone, and configures the Console service.
+On a fresh AlmaLinux 10 x86_64 server with Enforcing SELinux, run the installation wizard from the product build. It inspects the OS, SELinux, and the stack (OpenLiteSpeed, LSPHP 8.4, MariaDB, firewalld, Certbot) and prints the installation blueprint: staging, signature checks, installation, enrollment of your operator signing key, the rustiron firewalld zone, and the Console service. With `--apply`, it writes the bounded host-preparation files that the blueprint marks as automated.
 
 ```sh title="Interactive installation wizard (recommended)" where="Server (root)"
-sudo python3 packaging/rustiron-install-wizard.py
+sudo target/product-staging/release/rustiron-host install-wizard --interactive
 ```
 
 ```sh title="Dry-run plan without modifying the server" where="Server (root)"
-sudo python3 packaging/rustiron-install-wizard.py --dry-run
+sudo target/product-staging/release/rustiron-host install-wizard --plan
 ```
 
-```sh title="Non-interactive install with explicit operator key & Console domain" where="Server (root)"
-sudo python3 packaging/rustiron-install-wizard.py --non-interactive \
+```sh title="Non-interactive preparation with explicit host settings & Console domain" where="Server (root)"
+sudo target/product-staging/release/rustiron-host install-wizard \
   --host-id prod-01 \
-  --signer-id operator \
-  --signer-pubkey /path/to/operator.pub \
+  --public-ipv4 203.0.113.10 \
+  --issuer operator \
   --console-domain console.example.com \
   --apply
 ```
@@ -47,6 +47,6 @@ sudo grep '^RUSTIRON_CONSOLE_SETUP_TOKEN=' /etc/rustiron-console/env
 After installation completes, confirm the executor, coordinator, SELinux confinement, and firewall zone are healthy.
 
 ```sh title="Run read-only diagnosis and firewall zone check" where="Server (root)"
-sudo python3 packaging/firewall-zone.py --check
+sudo target/product-staging/release/rustiron-host firewall-zone --check
 sudo systemctl is-active rustiron-executor rustiron-coordinator rustiron-console
 ```

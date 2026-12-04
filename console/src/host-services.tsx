@@ -16,7 +16,7 @@ import { hostLabel, useData } from "./data";
 import { InspectorPanel, useDrawerSelection } from "./inspector";
 import { serviceFactLines } from "./live";
 import { type HostService, type ServiceState } from "./fixture";
-import { Crumbs, Glyph, Page, TableScroll } from "./ui";
+import { Crumbs, Glyph, Page, DataTable } from "./ui";
 import { SourceNote } from "./page-parts";
 import { hostSubtitle } from "./host-overview";
 
@@ -180,57 +180,44 @@ export function HostServices() {
             · <SourceNote />
           </span>
         </div>
-        <TableScroll label="Services">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Service</th>
-                <th>Role</th>
-                <th>State</th>
-                <th>Since</th>
-                <th>Management</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.length === 0 ? (
-                <tr>
-                  <td colSpan={5}>No services match this filter.</td>
-                </tr>
-              ) : (
-                visible.map((service) => (
-                  <tr
-                    key={service.name}
-                    className={selected?.name === service.name ? "selected" : undefined}
+        <DataTable label="Services" columns={["Service", "Role", "State", "Since", "Management"]}>
+          {visible.length === 0 ? (
+            <tr>
+              <td colSpan={5}>No services match this filter.</td>
+            </tr>
+          ) : (
+            visible.map((service) => (
+              <tr
+                key={service.name}
+                className={selected?.name === service.name ? "selected" : undefined}
+              >
+                <td className="primary-cell">
+                  <button
+                    type="button"
+                    aria-pressed={selected?.name === service.name}
+                    onClick={() =>
+                      setSelectedName((cur) => (cur === service.name ? null : service.name))
+                    }
                   >
-                    <td className="primary-cell">
-                      <button
-                        type="button"
-                        aria-pressed={selected?.name === service.name}
-                        onClick={() =>
-                          setSelectedName((cur) => (cur === service.name ? null : service.name))
-                        }
-                      >
-                        {service.name}
-                      </button>
-                      <small className="mono" translate="no">
-                        {service.unit}
-                      </small>
-                    </td>
-                    <td>{service.role}</td>
-                    <td>
-                      <span className={serviceStateClass(service.state)}>
-                        <Glyph icon={serviceStateIcon(service.state)} />
-                        {service.state}
-                      </span>
-                    </td>
-                    <td className="muted">{service.since}</td>
-                    <td>{service.management}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </TableScroll>
+                    {service.name}
+                  </button>
+                  <small className="mono" translate="no">
+                    {service.unit}
+                  </small>
+                </td>
+                <td>{service.role}</td>
+                <td>
+                  <span className={serviceStateClass(service.state)}>
+                    <Glyph icon={serviceStateIcon(service.state)} />
+                    {service.state}
+                  </span>
+                </td>
+                <td className="muted">{service.since}</td>
+                <td>{service.management}</td>
+              </tr>
+            ))
+          )}
+        </DataTable>
       </section>
       {data.source.kind === "live" ? null : <FirewallNotCheckedNote />}
       {selected ? (

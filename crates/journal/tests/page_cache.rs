@@ -9,6 +9,7 @@
 //! W395 (journal v19, D-044): a change with the cache-on recipe
 //! `litespeed_cache_793_cache_on_v1` adds one `page_cache_recipes` row in the
 //! same transaction. The opt-out must name the recipe of the site's opt-in.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId};
 use rustiron_journal::{
     Admitted, FixtureJournal, JournalError, ProvisionIntent, ProvisionStep, RecordedState,
@@ -19,7 +20,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

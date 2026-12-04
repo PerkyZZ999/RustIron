@@ -114,23 +114,8 @@ pub(super) fn site_accounts_from_passwd(text: &str) -> Vec<String> {
 }
 
 pub(super) fn site_accounts() -> Option<Vec<String>> {
-    let flags = (rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOFOLLOW)
-        .bits()
-        .try_into()
-        .ok()?;
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open("/etc/passwd")
-        .ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut text = String::new();
-    file.take(256 * 1024 + 1).read_to_string(&mut text).ok()?;
-    if text.len() > 256 * 1024 {
-        return None;
-    }
+    let bytes = crate::file_input::read_regular(Path::new("/etc/passwd"), 256 * 1024).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
     Some(site_accounts_from_passwd(&text))
 }
 

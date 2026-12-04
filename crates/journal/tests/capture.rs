@@ -1,4 +1,5 @@
 //! Backup capture journal behavior on real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId};
 use rustiron_journal::{
     Admitted, CaptureIntent, CaptureMethod, CaptureState, FixtureJournal, JournalError,
@@ -10,7 +11,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

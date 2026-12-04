@@ -15,6 +15,7 @@ Public technical contracts, design specification, and operator runbooks for Rust
 
 - [Architecture](technical/ARCHITECTURE.md)
 - [Blast Radius Envelopes](technical/BLAST-RADIUS-ENVELOPES.md)
+- [Build Optimization](technical/BUILD_OPTIMIZATION.md)
 - [Canonical Bytes](technical/CANONICAL-BYTES.md)
 - [Capacity Envelope](technical/CAPACITY-ENVELOPE.md)
 - [Capture Launch](technical/CAPTURE-LAUNCH.md)

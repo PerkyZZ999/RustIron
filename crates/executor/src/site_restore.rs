@@ -18,7 +18,7 @@ use std::os::fd::OwnedFd;
 
 use rustix::fs::{self, AtFlags, Mode, OFlags};
 
-use crate::{ExecutorError, TrustAnchor, files, provision, provision::SiteLayout};
+use crate::{ExecutorError, TrustAnchor, files, provision, provision::SiteLayout, site_fetch};
 
 /// Everything one restore step needs.
 pub(crate) struct RestoreContext<'a> {
@@ -109,12 +109,7 @@ fn run_app_step(
                     };
                     crate::app_site::restore_app_sqlite(layout, facts, &bundle, &target_data)
                 }
-                AppDatabase::Mariadb => {
-                    let dump = fetched
-                        .join("tmp")
-                        .join(crate::layout::APP_MARIADB_DUMP_FILE);
-                    restore_app_mariadb(layout, level, &dump)
-                }
+                AppDatabase::Mariadb => restore_app_mariadb(layout, level),
                 AppDatabase::Postgresql18 => {
                     let dump = fetched.join("tmp").join(crate::layout::APP_PG_DUMP_FILE);
                     crate::postgres::restore_database(layout, &dump)
@@ -210,7 +205,7 @@ fn clear(layout: &SiteLayout, level: &str) -> Result<(), ExecutorError> {
             &["-R", "-F", "--", provision::path_str(&fetched)?],
         )?;
     }
-    crate::site_update::clear_fetch(layout, level)
+    site_fetch::clear_fetch(layout, level)
 }
 
 /// Fetch: the size check and the restore as the site, then the fetched
@@ -251,7 +246,7 @@ fn fetch_step(
         site,
         level,
         snapshot,
-        crate::site_update::store_unit("restore", &layout.account, "size")?,
+        site_fetch::unit_name("restore", layout, "size")?,
     )?;
     if !crate::restore::within_ceilings(size, count) {
         return Err(failed("restore size"));
@@ -262,7 +257,7 @@ fn fetch_step(
         site,
         level,
         snapshot,
-        crate::site_update::store_unit("restore", &layout.account, "fetch")?,
+        site_fetch::unit_name("restore", layout, "fetch")?,
     )?;
     let tmp = files::open_traversable_directory(&layout.root.join("tmp"), uid)?;
     files::open_child_directory(&tmp, crate::layout::CLONE_RESTORE_DIR, uid)?;
@@ -318,19 +313,15 @@ fn drop_site_tables(layout: &SiteLayout, level: &str) -> Result<(), ExecutorErro
 /// database user; root reads the schema empty; the fetched dump is imported.
 fn database_step(layout: &SiteLayout, level: &str) -> Result<(), ExecutorError> {
     drop_site_tables(layout, level)?;
-    crate::site_update::import_fetched_dump(layout, level)
+    site_fetch::import_fetched_dump(layout, level, site_fetch::FetchedDump::WordPress)
 }
 
 /// W658 (D-102 C2): drops tables in a MariaDB modern app site's database as the
 /// site user, verifies an empty schema, and imports the fetched app SQL dump.
-fn restore_app_mariadb(
-    layout: &SiteLayout,
-    level: &str,
-    dump_path: &std::path::Path,
-) -> Result<(), ExecutorError> {
+fn restore_app_mariadb(layout: &SiteLayout, level: &str) -> Result<(), ExecutorError> {
     drop_site_tables(layout, level)?;
     // W663-E3: import as the site's own database user, as WordPress restores do.
-    crate::site_update::import_dump_file(layout, level, dump_path)
+    site_fetch::import_fetched_dump(layout, level, site_fetch::FetchedDump::AppMariadb)
 }
 
 /// The number of tables and views in the site's own database. The name is

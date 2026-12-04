@@ -1,7 +1,7 @@
 // Single source of truth for copy-pastable CLI commands displayed by Console wizards.
-// Every `rustiron plan create ...`, `rustiron-plan ...`, and `wordpress-to-emdash.py ...`
-// command here matches the real argument parsers in `crates/cli/src/{main,plan_create,plan_main}.rs`
-// and `packaging/wordpress-to-emdash.py`, verified by `cli-commands.test.ts`.
+// Command examples match the Rust CLI parsers, as checked by cli-commands.test.ts.
+
+const STAGED_HOST = "target/product-staging/release/rustiron-host";
 
 export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
@@ -177,15 +177,16 @@ export function buildAppPackCmd(opts: {
   database?: AppDatabaseEngine;
   frontendDir?: string;
   entrypoint?: string;
-  frontendRuntime?: "node_22_v1" | "bun_1_v1";
+  frontendRuntime?: "node_22_v1" | "bun_1_v1" | "<frontend_runtime>";
   frontendEntrypoint?: string;
   blueGreen?: boolean;
   frontendDist?: string;
   backendDist?: string;
   outDir?: string;
+  healthPath?: string;
 }): string {
   const parts = [
-    "python3 packaging/rustiron-app-pack.py pack",
+    `${STAGED_HOST} app-pack pack`,
     `--site-id ${shellQuote(opts.siteId)}`,
     `--release-id ${shellQuote(opts.releaseId)}`,
     `--out ${shellQuote(opts.outDir ?? "./release-out")}`,
@@ -204,9 +205,10 @@ export function buildAppPackCmd(opts: {
     parts.push(`--entrypoint ${shellQuote(opts.entrypoint.trim())}`);
   }
   if (opts.topology === "fullstack_dual_ssr") {
-    if (opts.frontendRuntime) parts.push(`--frontend-runtime ${opts.frontendRuntime}`);
+    if (opts.frontendRuntime) parts.push(`--frontend-runtime ${shellQuote(opts.frontendRuntime)}`);
     appendQuotedOpt(parts, "--frontend-entrypoint", opts.frontendEntrypoint);
   }
+  appendQuotedOpt(parts, "--health-path", opts.healthPath);
   if (opts.blueGreen && opts.topology !== "static_spa") parts.push("--blue-green-cutover");
   return parts.join(" ");
 }
@@ -314,7 +316,7 @@ export function buildWordPressToEmdashPlanCmd(opts: {
   sourceOrigin: string;
   targetOrigin: string;
 }): string {
-  return `python3 packaging/wordpress-to-emdash.py plan --wxr ${shellQuote(opts.wxrPath)} --media-dir ${shellQuote(opts.mediaDir)} --source-origin ${shellQuote(opts.sourceOrigin)} --target-origin ${shellQuote(opts.targetOrigin)} --out ./emdash-migration`;
+  return `${STAGED_HOST} wordpress-to-emdash plan --wxr ${shellQuote(opts.wxrPath)} --media-dir ${shellQuote(opts.mediaDir)} --source-origin ${shellQuote(opts.sourceOrigin)} --target-origin ${shellQuote(opts.targetOrigin)} --out ./emdash-migration`;
 }
 
 /** Honest guidance for canonical executor verbs that do not have a `rustiron plan create` shorthand yet. */

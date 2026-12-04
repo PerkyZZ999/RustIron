@@ -7,6 +7,28 @@ RustIron is experimental pre-release software. No version below is a supported p
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-04
+
+### Added
+
+- **One native host tool.** `rustiron-host`, a Rust program installed at `/usr/libexec/rustiron/rustiron-host`, now does the host work that Python scripts did: the installer preflight, the install wizard, installation, product updates and rollback, uninstallation, host enrollment policy, the app packer, the firewalld zone tool, the outbound mail relay, the vendor job-tool staging (`stage-job-tools`), the DNS zone record sets, the page cache recipe, the WordPress update watch, and the WordPress and EmDash recipes, including the WordPress-to-EmDash migration. Each port was compared with the Python tool it replaces, and the host-changing ones were tried on an AlmaLinux 10 lab host with SELinux enforcing. The Python tools are removed.
+- **One-command updates in Rust.** `rustiron-host updater` shows what is installed (`status`), checks the signed release channel (`check`), verifies a signed bundle and shows what it would change (`verify`, `plan`), applies it, including the Console and, with `--migrate-journal`, the journal, and rolls back to a kept update (`rollback`). Each step can be previewed before `--apply`.
+- **Release tools in Rust.** `rustiron-host release-bundle` packs, signs, verifies, and indexes release bundles; `rustiron-host export-public` builds and audits the public repository. The SBOM and the security advisory watch moved too, and CI uses the Rust tools.
+
+### Changed
+
+- **Calmer movement between lists and details.** On Websites, Apps, Domains, and Operations, the record name moves from its list row into the detail heading and back. Filter and sort changes glide the rows of lists with 50 visible rows or fewer; search stays instant. Both follow the reduced-motion setting.
+- **Release bundles carry the host tool.** From 0.5.0, a bundle must contain `rustiron-host`. To update a v0.4 host, run the `rustiron-host` from the 0.5.0 product build; keep it if you may roll back to 0.4, whose bundle does not have it.
+- **A smaller Console download.** The Host overview loads about a quarter less compressed JavaScript: the build now keeps only the four animated icons it uses.
+- **Faster checks.** The repository checks run in Rust, and the full check run is about 17% faster.
+- **The journal opens faster on busy hosts.** A check that every command runs on the journal no longer grows with the square of its history.
+
+### Fixed
+
+- **Replacing a file in "Submit a signed plan".** If the new file cannot be read, the slot is now empty instead of keeping the earlier file, so an old plan or grant is not sent by mistake.
+- **A coordinator answer with a malformed site entry** no longer stops the live Console views; the entry is skipped.
+- **An empty mailbox change is refused.** A mailbox update that names no field now gets `400` instead of an answer that says it was saved.
+
 ## [0.4.0] — 2026-11-30
 
 ### Added

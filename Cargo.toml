@@ -1,9 +1,9 @@
 [workspace]
-members = ["crates/contracts", "crates/core", "crates/control", "crates/cli", "crates/journal", "crates/executor"]
+members = ["crates/contracts", "crates/core", "crates/control", "crates/cli", "crates/journal", "crates/executor", "crates/host"]
 resolver = "3"
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99.1"
 license = "Apache-2.0"
@@ -12,11 +12,11 @@ publish = false
 [workspace.dependencies]
 clap = { version = "=4.6.7", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 rustix = { version = "=1.1.5", features = ["net", "process", "event", "system", "fs", "rand", "thread"] }
-rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled", "fallible_uint"] }
-rustiron-core = { path = "crates/core", version = "=0.4.0" }
-rustiron-contracts = { path = "crates/contracts", version = "=0.4.0" }
-rustiron-control = { path = "crates/control", version = "=0.4.0" }
-rustiron-journal = { path = "crates/journal", version = "=0.4.0" }
+rusqlite = { version = "=0.41.0", default-features = false, features = ["backup", "bundled", "fallible_uint"] }
+rustiron-core = { path = "crates/core", version = "=0.5.0" }
+rustiron-contracts = { path = "crates/contracts", version = "=0.5.0" }
+rustiron-control = { path = "crates/control", version = "=0.5.0" }
+rustiron-journal = { path = "crates/journal", version = "=0.5.0" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["raw_value"] }
 serde_json_canonicalizer = "=0.4.1"
@@ -85,6 +85,26 @@ allow_attributes_without_reason = "warn"
 # W673 (rust-skills lint-unsafe-doc, doc-panics-section).
 undocumented_unsafe_blocks = "warn"
 missing_panics_doc = "warn"
+
+# Development profile tuned for fast incremental rebuilds and bounded target/
+# storage while preserving RustIron panic file:line backtraces, debug
+# assertions, and overflow checks. Dependencies and build scripts omit DWARF
+# debug info so workspace binaries and test targets stay lean on disk.
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+incremental = true
+debug-assertions = true
+overflow-checks = true
+lto = false
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 0
+
+[profile.dev.build-override]
+debug = false
+opt-level = 0
 
 # W673 (rust-skills perf-release-profile, opt-lto-release, opt-codegen-units):
 # whole-program optimisation for the shipped binaries. overflow-checks keeps

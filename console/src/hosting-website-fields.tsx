@@ -50,7 +50,7 @@ function PortField({
 function AppPresetStrip({ patch }: { patch: (p: Partial<WebsiteFormState>) => void }) {
   return (
     <div className="form-row" style={{ gridColumn: "1 / -1" }}>
-      <span className="cap">Quick-fill preset (matches packaging/rustiron-app-pack.py)</span>
+      <span className="cap">Quick-fill app preset</span>
       <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 4 }}>
         {APP_PRESETS.map((preset) => (
           <button

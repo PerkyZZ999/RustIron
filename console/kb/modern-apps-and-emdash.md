@@ -33,7 +33,7 @@ rustiron plan create app-provision \
 
 ## 2. Deploy immutable releases with automatic rollback {#deploy-and-rollback}
 
-App builds run off-host so no compiler or npm install ever runs privileged on the server. Package your built artifact into a verified tarball (or use packaging/emdash-recipe.py for EmDash 1.6.0), then deploy with app-deploy.
+Build the app off-host. Package the build into a verified tarball. For EmDash 1.6.0, use `rustiron-host emdash-recipe`. Deploy with `app-deploy`.
 
 - Before running any schema migration, RustIron snapshots the EmDash SQLite database into a root-only 0700 directory.
 - If the migration exits non-zero or the loopback /health probe fails, RustIron automatically restores the previous release symlink and pre-migration SQLite snapshot.

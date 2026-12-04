@@ -1,5 +1,6 @@
 //! W462 (journal v23, D-059): one signed certificate issuance per managed
 //! site at a time. Real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId};
 use rustiron_journal::{
     Admitted, CertificateIntent, CertificateState, FixtureJournal, JournalError, ProvisionIntent,
@@ -11,7 +12,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

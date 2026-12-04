@@ -13,6 +13,7 @@ ListenStream=/run/rustiron-mail/%i/smtp
 SocketUser=root
 SocketGroup=%i
 SocketMode=0660
+RemoveOnStop=yes
 DirectoryMode=0750
 SELinuxContext=system_u:system_r:rustiron_mail_relay_t:s0
 

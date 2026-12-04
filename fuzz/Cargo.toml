@@ -16,9 +16,9 @@ resolver = "3"
 
 [dependencies]
 libfuzzer-sys = "=0.4.13"
-rustiron-contracts = { path = "../crates/contracts", version = "=0.4.0" }
-rustiron-executor = { path = "../crates/executor", version = "=0.4.0" }
-rustiron-journal = { path = "../crates/journal", version = "=0.4.0" }
+rustiron-contracts = { path = "../crates/contracts", version = "=0.5.0" }
+rustiron-executor = { path = "../crates/executor", version = "=0.5.0" }
+rustiron-journal = { path = "../crates/journal", version = "=0.5.0" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = { version = "=0.11.1", default-features = false }
@@ -43,6 +43,23 @@ missing_docs = "warn"
 
 [lints.clippy]
 all = "warn"
+
+# Keep target/fuzz-host lean during fuzz-clippy and seed-oracle checks;
+# instrumented libFuzzer campaigns use Cargo's release profile separately.
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+lto = false
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 0
+
+[profile.dev.build-override]
+debug = false
+opt-level = 0
 
 [[bin]]
 name = "grant"

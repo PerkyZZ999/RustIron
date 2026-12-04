@@ -127,10 +127,7 @@ pub(crate) fn store(directory: &Path, owner: u32, built: &Built) -> Result<(), E
     let failed = |_| ExecutorError::StepFailed;
     let dir = files::open_trusted_directory(directory, owner)?;
     let name = format!("{}.jsonl", built.sha256);
-    let mut random = [0_u8; 8];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let suffix = crate::generation::random_hex_n::<8>()?;
     let temporary = format!(".{}.{suffix}.tmp", built.sha256);
     let fd = fs::openat(
         &dir,

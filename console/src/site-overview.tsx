@@ -14,7 +14,7 @@ import { type ReactNode } from "react";
 import { useData } from "./data";
 import { LiveSiteCoordinatorPanel } from "./live-coordinator";
 import { type Site, type SiteJournal, sites } from "./fixture";
-import { CopyId, Crumbs, EvidenceStrip, Glyph, Page, Sparkline } from "./ui";
+import { CopyId, Crumbs, EvidenceStrip, Glyph, Page, Sparkline, FactPanel } from "./ui";
 import { Missing, RecoveryStateLabel, observedText } from "./page-parts";
 import { OperationLink } from "./site-list";
 
@@ -40,6 +40,7 @@ function SiteTabs({ site, current }: { site: Site; current: string }) {
 
 /** The detailed fixture covers shop.lab.test, the site every mockup uses. */
 export const detailedSiteId = "site_8KD2QW";
+const detailedSite = sites.find((site) => site.id === detailedSiteId);
 
 const httpState = {
   ok: { label: "Serving", icon: CircleCheck },
@@ -93,7 +94,9 @@ function SiteHead({ site }: { site: Site }) {
   return (
     <div className="page-head">
       <div>
-        <h1 translate="no">{site.domain}</h1>
+        <h1 translate="no" data-morph={`/sites/${site.id}`}>
+          {site.domain}
+        </h1>
         <div style={{ marginTop: 6 }}>
           <AnswerLine tone={siteAnswer(site).tone}>{siteAnswer(site).text}</AnswerLine>
         </div>
@@ -236,62 +239,50 @@ function ShopOverviewPanels() {
   return (
     <>
       <div className="grid g3 detail-cards">
-        <section className="panel">
-          <div className="panel-head">
-            <h2>HTTP observation</h2>
-            <span className="meta">16:41 UTC</span>
-          </div>
-          <dl className="kv tnum">
-            <dt>Request</dt>
-            <dd>
-              <code>GET https://shop.lab.test/</code>
-            </dd>
-            <dt>Status</dt>
-            <dd>200 OK</dd>
-            <dt>Time to first byte</dt>
-            <dd>
-              <span className="state warn">1.9 s</span>{" "}
-              <span className="cap">(7-day median 210 ms)</span>
-            </dd>
-            <dt>TLS certificate</dt>
-            <dd>Valid until 18 Jan 2027</dd>
-            <dt>Generation served</dt>
-            <dd>
-              <span className="state unknown">
-                <Glyph icon={CircleDashed} />
-                Unknown (41 or 42)
-              </span>
-            </dd>
-          </dl>
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Runtime and identity</h2>
-            <span className="meta">16:05 UTC</span>
-          </div>
-          <dl className="kv">
-            <dt>PHP process identity</dt>
-            <dd>
-              <code>u_shop:g_shop</code>{" "}
-              <span className="state ok">
-                <Glyph icon={CircleCheck} />
-                Verified
-              </span>
-            </dd>
-            <dt>PHP workers</dt>
-            <dd className="tnum">3 of 6 max</dd>
-            <dt>Database</dt>
-            <dd>
-              <code>db_shop</code> · 412 MiB
-            </dd>
-            <dt>Document root</dt>
-            <dd>
-              <code>/srv/sites/site_8KD2QW/public</code>
-            </dd>
-            <dt>Files</dt>
-            <dd className="tnum">2.3 GiB · 41,208 inodes</dd>
-          </dl>
-        </section>
+        <FactPanel title="HTTP observation" meta="16:41 UTC" kv="tnum">
+          <dt>Request</dt>
+          <dd>
+            <code>GET https://shop.lab.test/</code>
+          </dd>
+          <dt>Status</dt>
+          <dd>200 OK</dd>
+          <dt>Time to first byte</dt>
+          <dd>
+            <span className="state warn">1.9 s</span>{" "}
+            <span className="cap">(7-day median 210 ms)</span>
+          </dd>
+          <dt>TLS certificate</dt>
+          <dd>Valid until 18 Jan 2027</dd>
+          <dt>Generation served</dt>
+          <dd>
+            <span className="state unknown">
+              <Glyph icon={CircleDashed} />
+              Unknown (41 or 42)
+            </span>
+          </dd>
+        </FactPanel>
+        <FactPanel title="Runtime and identity" meta="16:05 UTC">
+          <dt>PHP process identity</dt>
+          <dd>
+            <code>u_shop:g_shop</code>{" "}
+            <span className="state ok">
+              <Glyph icon={CircleCheck} />
+              Verified
+            </span>
+          </dd>
+          <dt>PHP workers</dt>
+          <dd className="tnum">3 of 6 max</dd>
+          <dt>Database</dt>
+          <dd>
+            <code>db_shop</code> · 412 MiB
+          </dd>
+          <dt>Document root</dt>
+          <dd>
+            <code>/srv/sites/site_8KD2QW/public</code>
+          </dd>
+          <dt>Files</dt>
+          <dd className="tnum">2.3 GiB · 41,208 inodes</dd>
+        </FactPanel>
         <section className="panel">
           <div className="panel-head">
             <h2>Resource use</h2>
@@ -352,7 +343,7 @@ function ShopOverviewPanels() {
             </li>
           </ul>
         </section>
-        <RecoveryReadiness site={sites.find((site) => site.id === detailedSiteId) as Site} />
+        {detailedSite ? <RecoveryReadiness site={detailedSite} /> : null}
       </div>
     </>
   );
@@ -370,19 +361,14 @@ export function SiteOverview({ siteId }: { siteId: string }) {
         ) : (
           <>
             <div className="grid g3">
-              <section className="panel">
-                <div className="panel-head">
-                  <h2>HTTP observation</h2>
-                </div>
-                <dl className="kv tnum">
-                  <dt>Status</dt>
-                  <dd>{current.http}</dd>
-                  <dt>Runtime</dt>
-                  <dd>{current.runtime}</dd>
-                  <dt>Ownership</dt>
-                  <dd>{ownershipLabel(current.ownership)}</dd>
-                </dl>
-              </section>
+              <FactPanel title="HTTP observation" kv="tnum">
+                <dt>Status</dt>
+                <dd>{current.http}</dd>
+                <dt>Runtime</dt>
+                <dd>{current.runtime}</dd>
+                <dt>Ownership</dt>
+                <dd>{ownershipLabel(current.ownership)}</dd>
+              </FactPanel>
               <section className="panel">
                 <div className="panel-head">
                   <h2>Last operation</h2>

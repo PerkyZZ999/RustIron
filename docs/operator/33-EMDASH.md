@@ -5,16 +5,16 @@ Use this procedure to host a pinned EmDash CMS site on AlmaLinux 10 under Rustir
 ## Prerequisites
 
 - Host Node.js 22 LTS from AlmaLinux 10 AppStream (`nodejs >= 22.23.4` with SQLite FTS5).
-- Off-host build workspace with the pinned EmDash 1.6.0 Node.js Starter (`emdash@1.6.0`, MIT `LICENSE`, lockfile) packaged with [`packaging/emdash-recipe.py`](../../packaging/emdash-recipe.py).
+- Off-host build workspace with the pinned EmDash 1.6.0 Node.js Starter (`emdash@1.6.0`, MIT `LICENSE`, lockfile) and the [staged Rust host tool](../../packaging/README.md#emdash-release-recipe).
 - Enrolled P03 backup destination and per-site store credentials for `rs_<site_id>` (needed before captures, migrating upgrades, restores, or schema 1 deletion).
 
 ## Create and serve an EmDash site
 
 1. Build and package the prebuilt candidate off-host:
-   - Pin `"emdash": "1.6.0"` exact in `package.json`, remove any scaffolded `.env` secret file (`emdash-recipe.py` refuses `.env` / `.env.*` except `.env.example`), and configure `astro.config.mjs` so SQLite (`file:${dataDir}/emdash.sqlite`), local media (`${dataDir}/uploads`), and Astro sessions (`driver: "fs-lite"`, `base: "${dataDir}/sessions"`) all point inside `/srv/sites/rs_<site_id>/data` (since `releases/` is mounted read-only under `ProtectSystem=strict`).
+   - Pin `"emdash": "1.6.0"` exact in `package.json`. Remove scaffolded `.env` files. The packager accepts `.env.example`. Configure `astro.config.mjs` so SQLite (`file:${dataDir}/emdash.sqlite`), local media (`${dataDir}/uploads`), and Astro sessions (`driver: "fs-lite"`, `base: "${dataDir}/sessions"`) point inside `/srv/sites/rs_<site_id>/data`. Systemd mounts `releases/` read-only under `ProtectSystem=strict`.
    - Run `npm run build` off-host, stage production dependencies with `npm ci --omit=dev --ignore-scripts`, remove `node_modules/.bin` symlinks (and optional `*.map` / `*.d.*ts` files), include the pinned MIT `LICENSE`, and package:
    ```sh
-   python3 packaging/emdash-recipe.py package-release \
+   target/product-staging/release/rustiron-host emdash-recipe package-release \
        --src ./emdash-prod --out ./release-1.6.0 \
        --release-id emdash-1.6.0-r1 --entrypoint dist/server/entry.mjs \
        --require-upstream-license
@@ -30,19 +30,19 @@ Use this procedure to host a pinned EmDash CMS site on AlmaLinux 10 under Rustir
 1. Export the WordPress site's WXR XML and copy its captured `wp-content/uploads/` tree from a local lab copy (never fetch media directly from a live production site).
 2. Plan the migration offline:
    ```sh
-   python3 packaging/wordpress-to-emdash.py plan \
+   target/product-staging/release/rustiron-host wordpress-to-emdash plan \
        --wxr export.xml --media-dir uploads/ \
        --source-origin https://old.example --target-origin https://new.example \
        --out ./migration-bundle --capture-op op_cap_source
    ```
-   The tool refuses if any WXR attachment is missing from `uploads/`. Review `migration-manifest.json` counts (`posts`, `pages`, `published`, `drafts`, `attachments`, `rewritten_links`, `redirects`).
+   Use a UTF-8 WXR export and a new or empty output directory. The planner refuses missing attachments. Review the counts and digests in `migration-manifest.json`.
 3. Import `content.json`, `redirects.json`, and captured media through EmDash's authenticated import endpoint.
 4. Verify parity against the serving EmDash site:
    ```sh
-   python3 packaging/wordpress-to-emdash.py verify \
+   target/product-staging/release/rustiron-host wordpress-to-emdash verify \
        --bundle ./migration-bundle --base-url http://127.0.0.1:8090 --host new.example
    ```
-   Confirm 100% published content parity, draft non-leakage (drafts do not answer HTTP 200), media SHA-256 parity, zero unrewritten source-origin links, and exact 301 redirects. Keep the source WordPress site untouched until operator sign-off.
+   Review the results for published titles, unpublished responses, media digests, source links, and exact 301 redirects. For a local SQLite copy, add `--sqlite DB.sqlite` to compare the planned slugs and statuses. Keep the source WordPress site available until operator sign-off.
 
 ## Back up and restore EmDash data (SQLite + uploads)
 
@@ -53,7 +53,7 @@ Use this procedure to host a pinned EmDash CMS site on AlmaLinux 10 under Rustir
 
 1. Run pinned `upgrade-emdash@0.1.0` off-host on a candidate build copy, review the resolved lockfile and migration entrypoint, and package the candidate:
    ```sh
-   python3 packaging/emdash-recipe.py prepare-upgrade \
+   target/product-staging/release/rustiron-host emdash-recipe prepare-upgrade \
        --baseline-meta ./release-1.6.0/release-meta.json \
        --src ./emdash-upgraded --out ./release-1.6.1 \
        --release-id emdash-1.6.1-r1 --entrypoint dist/server/entry.mjs \

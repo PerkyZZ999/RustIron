@@ -567,10 +567,7 @@ fn import(target: &ProbeTarget<'_>) -> (bool, Option<database::Watch>) {
 fn prepare_import(target: &ProbeTarget<'_>) -> Result<u64, ExecutorError> {
     let probe = target.probe;
     let site = site_root(target);
-    let mut random = [0_u8; 24];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    let password: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let password = crate::generation::random_hex_n::<24>()?;
     provision::mariadb_admin(&format!(
         "CREATE DATABASE `{probe}`; CREATE USER '{probe}'@'localhost' IDENTIFIED BY '{password}'; GRANT ALL PRIVILEGES ON `{probe}`.* TO '{probe}'@'localhost';\n"
     ))?;
@@ -779,10 +776,7 @@ fn run_unit_output(
 /// `rustiron-probe-<probe>-<step>-<8 hex>`: every probe unit matches the
 /// pattern that [`cleanup`](fn@cleanup) stops and lists.
 pub(crate) fn unit_name(target: &ProbeTarget<'_>, step: &str) -> Result<String, ExecutorError> {
-    let mut random = [0_u8; 4];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let suffix = crate::generation::random_hex_n::<4>()?;
     Ok(format!("rustiron-probe-{}-{step}-{suffix}", target.probe))
 }
 

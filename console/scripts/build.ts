@@ -5,6 +5,30 @@ if (existsSync("./dist")) {
   rmSync("./dist", { recursive: true, force: true });
 }
 
+// W979 (item 155): `lucide-animated` ships all of its icons in one file and leaves its
+// top-level `forwardRef` calls unannotated, so the bundler kept every icon (525 KB) for
+// the four the Overview uses. Marking them pure and dropping the `displayName`
+// assignments lets it drop the rest. Fail the build if the file format changes.
+const pureLucideAnimated: Bun.BunPlugin = {
+  name: "pure-lucide-animated",
+  setup(build) {
+    build.onLoad({ filter: /lucide-animated\/dist\/index\.js$/ }, async ({ path }) => {
+      const source = await Bun.file(path).text();
+      let calls = 0;
+      const contents = source
+        .replace(/= (forwardRef\d*)\(/g, (_, name: string) => {
+          calls += 1;
+          return `= /* @__PURE__ */ ${name}(`;
+        })
+        .replace(/^\w+\.displayName = "[^"]*";$/gm, "");
+      if (calls < 100 || /\.displayName =/.test(contents)) {
+        throw new Error(`lucide-animated changed shape (${calls} forwardRef calls)`);
+      }
+      return { loader: "js", contents };
+    });
+  },
+};
+
 const result = await Bun.build({
   entrypoints: ["./index.html"],
   outdir: "./dist",
@@ -14,7 +38,7 @@ const result = await Bun.build({
   splitting: true,
   // W683: without this the bundle ships React's development build (jsxDEV, warnings).
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
-  plugins: [tailwind],
+  plugins: [tailwind, pureLucideAnimated],
 });
 
 if (!result.success) {

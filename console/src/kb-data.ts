@@ -1,7 +1,7 @@
 // W649: Integrated RustIron Documentation & Knowledge Base data model.
 // All commands match real repository CLIs (rustiron, rustiron-plan, rustiron-control,
-// packaging/rustiron-install-wizard.py, packaging/rustiron-updater.py,
-// packaging/firewall-zone.py, packaging/wordpress-to-emdash.py, scripts/release/bundle_release.py).
+// rustiron-host install-wizard, rustiron-host updater, rustiron-host firewall-zone,
+// rustiron-host wordpress-to-emdash, rustiron-host release-bundle).
 
 import { type KbSlug, kbArticleTitles } from "./kb-index";
 import { parseGlossary, parseKbMarkdown } from "./kb-markdown";

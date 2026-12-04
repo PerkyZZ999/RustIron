@@ -23,18 +23,26 @@ Rustiron runs no update on its own ([D-087](../decisions/D-087-prepared-wordpres
 2. On the operator PC, compare it with WordPress.org. Each line names a component with `state` `update` (and its `to` version), `current`, or `unknown` (WordPress.org does not serve it, for example a premium plugin). A newer core branch is shown as `newer_branch` and is never prepared: a branch change is your decision.
 
    ```sh
-   python3 -I packaging/wordpress-update-watch.py inventory.json
+   target/product-staging/release/rustiron-host wordpress-update-watch inventory.json
    ```
 
-3. To prepare them, add `--fetch OUTDIR`. The tool downloads each newer release with its checksums and writes `OUTDIR/core` and `OUTDIR/extensions`, each with `recipe.tar`, `recipe_digest`, and `components.txt` (the plan's components in order). Continue with [Run the update](#run-the-update) for each folder.
+   Build the host tool first, as shown in [Prepare the recipe](#prepare-the-recipe-operator-pc).
+
+3. To prepare them, add `--fetch OUTDIR`. The watcher downloads each newer release with its checksums over HTTPS and builds the recipes as `wordpress-recipe` does. It writes `OUTDIR/core` and `OUTDIR/extensions`, each with `recipe.tar`, `recipe_digest`, and `components.txt` (the plan's components in order). Continue with [Run the update](#run-the-update) for each folder.
 
 ## Prepare the recipe (operator PC)
+
+Build the offline recipe command from the repository root.
+
+```sh
+cargo build --release --locked -p rustiron-host --target-dir target/product-staging
+```
 
 1. Download each release archive from `downloads.wordpress.org`, for example `https://downloads.wordpress.org/plugin/akismet.5.7.2.zip` or `https://downloads.wordpress.org/theme/twentytwentyfour.1.6.zip`. For a plugin, also download its checksum list, `https://downloads.wordpress.org/plugin-checksums/akismet/5.7.2.json`.
 2. Build the recipe. The tool needs no network and refuses anything it cannot check:
 
    ```sh
-   python3 -I packaging/wordpress-update-recipe.py OUTDIR \
+   target/product-staging/release/rustiron-host wordpress-recipe OUTDIR \
        --plugin akismet 5.7.2 akismet.5.7.2.zip akismet.5.7.2.json \
        --theme twentytwentyfour 1.6 twentytwentyfour.1.6.zip
    ```
@@ -44,7 +52,7 @@ Rustiron runs no update on its own ([D-087](../decisions/D-087-prepared-wordpres
 3. For WordPress core, download `https://wordpress.org/wordpress-<version>.zip`, its SHA-1 `https://wordpress.org/wordpress-<version>.zip.sha1`, and its checksum list `https://api.wordpress.org/core/checksums/1.0/?version=<version>&locale=en_US`. A core update names core only:
 
    ```sh
-   python3 -I packaging/wordpress-update-recipe.py OUTDIR \
+   target/product-staging/release/rustiron-host wordpress-recipe OUTDIR \
        --core 7.1.4 wordpress-7.1.4.zip wordpress-7.1.4.zip.sha1 core-7.1.4.json
    ```
 

@@ -5,13 +5,13 @@
 //! `rustiron_plan_apply_approved`, which validates canonical plan/grant bounds
 //! and forwards byte-exact externally signed grants to the local coordinator.
 
-use crate::{mcp_logs, plan_draft, plan_summary};
+use crate::{mcp_logs, plan_draft, plan_summary, read_exchange::exchange_read};
 use rustiron_contracts::{
     ApiError, ErrorCode, Id, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, PageLimit, ReadCommand,
     ReadData, Request, Response,
     apply::{ApplyOutcome, ApplyRequest, decode_apply_response, encode_apply_request},
     approval::envelope_for_plan,
-    decode_response, encode_request, encode_response, escape_human,
+    encode_response, escape_human,
     local::{self, DEADLINE},
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -40,8 +40,8 @@ use plan_tools::{
 use read_tools::BUSY_HINT as BUSY_HINT_FOR_TESTS;
 pub(crate) use read_tools::{RunFailure, run_bounded};
 use read_tools::{
-    coordinator_tool, coordinator_tool_with, evidence_view, exchange_read, summary_backup_view,
-    summary_host_view, summary_tool, tool_diagnoses, tool_plan_inspect, with_busy_hint,
+    coordinator_tool, coordinator_tool_with, evidence_view, summary_backup_view, summary_host_view,
+    summary_tool, tool_diagnoses, tool_plan_inspect, with_busy_hint,
 };
 
 /// P19 risk tiers enforced by `rustiron-mcp`. Destructive tier is always refused.
@@ -492,129 +492,152 @@ fn handle_tool_call(
         Ok(call) => call,
         Err(_) => return jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_TOOL_CALL"),
     };
+    let arguments = call.arguments;
     match call.name.as_str() {
-        "rustiron_doctor" => match parse_args::<EmptyArgs>(call.arguments) {
-            Ok(_) => coordinator_tool(id, socket, ReadCommand::Doctor),
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_site_list" => match parse_args::<SiteListArgs>(call.arguments) {
-            Ok(args) => {
-                let Ok(limit) = PageLimit::try_from(args.limit) else {
-                    return jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_LIMIT");
-                };
-                let cursor = match args.cursor {
-                    None => None,
-                    Some(raw) => match Id::try_from(raw) {
-                        Ok(cursor) => Some(cursor),
-                        Err(_) => return jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_CURSOR"),
-                    },
-                };
-                coordinator_tool(id, socket, ReadCommand::SiteList { limit, cursor })
-            }
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_site_inspect" => match parse_args::<SiteIdArgs>(call.arguments) {
-            Ok(args) => match Id::try_from(args.site_id) {
+        "rustiron_doctor" => with_args(id, arguments, |id, _: EmptyArgs| {
+            coordinator_tool(id, socket, ReadCommand::Doctor)
+        }),
+        "rustiron_site_list" => {
+            with_args(
+                id,
+                arguments,
+                |id, args: SiteListArgs| match site_list_command(args) {
+                    Ok(command) => coordinator_tool(id, socket, command),
+                    Err(code) => jsonrpc_error(id, ERR_INVALID_PARAMS, code),
+                },
+            )
+        }
+        "rustiron_site_inspect" => with_args(id, arguments, |id, args: SiteIdArgs| {
+            match Id::try_from(args.site_id) {
                 Ok(site_id) => coordinator_tool(id, socket, ReadCommand::SiteInspect { site_id }),
                 Err(_) => jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_SITE_ID"),
-            },
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_operation_status" => match parse_args::<OperationIdArgs>(call.arguments) {
-            Ok(args) => match Id::try_from(args.operation_id) {
-                Ok(operation_id) => with_busy_hint(coordinator_tool(
-                    id,
-                    socket,
-                    ReadCommand::OperationStatus { operation_id },
-                )),
-                Err(_) => jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_OPERATION_ID"),
-            },
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_evidence_export" => match parse_args::<OperationIdArgs>(call.arguments) {
-            Ok(args) => match Id::try_from(args.operation_id) {
-                Ok(operation_id) => coordinator_tool_with(
-                    id,
-                    socket,
-                    ReadCommand::EvidenceExport { operation_id },
-                    evidence_view,
-                ),
-                Err(_) => jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_OPERATION_ID"),
-            },
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_host_summary" => match parse_args::<EmptyArgs>(call.arguments) {
-            Ok(_) => summary_tool(id, socket, summary_host_view),
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_certificate_status" => match parse_args::<EmptyArgs>(call.arguments) {
-            Ok(_) => summary_tool(
+            }
+        }),
+        "rustiron_operation_status" => {
+            with_args(
+                id,
+                arguments,
+                |id, args: OperationIdArgs| match Id::try_from(args.operation_id) {
+                    Ok(operation_id) => with_busy_hint(coordinator_tool(
+                        id,
+                        socket,
+                        ReadCommand::OperationStatus { operation_id },
+                    )),
+                    Err(_) => jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_OPERATION_ID"),
+                },
+            )
+        }
+        "rustiron_evidence_export" => {
+            with_args(
+                id,
+                arguments,
+                |id, args: OperationIdArgs| match Id::try_from(args.operation_id) {
+                    Ok(operation_id) => coordinator_tool_with(
+                        id,
+                        socket,
+                        ReadCommand::EvidenceExport { operation_id },
+                        evidence_view,
+                    ),
+                    Err(_) => jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_OPERATION_ID"),
+                },
+            )
+        }
+        "rustiron_host_summary" => with_args(id, arguments, |id, _: EmptyArgs| {
+            summary_tool(id, socket, summary_host_view)
+        }),
+        "rustiron_certificate_status" => with_args(id, arguments, |id, _: EmptyArgs| {
+            summary_tool(
                 id,
                 socket,
                 |summary| json!({ "observed_at": summary["observed_at"], "certificates": summary["certificates"] }),
-            ),
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_backup_status" => match parse_args::<OptionalSiteArgs>(call.arguments) {
-            Ok(args) => match args.site_id.map(Id::try_from).transpose() {
-                Ok(site_id) => summary_tool(id, socket, |summary| {
-                    summary_backup_view(summary, site_id.as_ref())
-                }),
-                Err(_) => jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_SITE_ID"),
-            },
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_diagnoses" => match parse_args::<EmptyArgs>(call.arguments) {
-            Ok(_) => tool_diagnoses(id, &policy.diagnose_program),
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_service_logs" => match parse_args::<ServiceLogsArgs>(call.arguments) {
-            Ok(args) => {
-                match mcp_logs::service_logs(&policy.logs_program, &args.service, args.lines) {
+            )
+        }),
+        "rustiron_backup_status" => {
+            with_args(id, arguments, |id, args: OptionalSiteArgs| {
+                match args.site_id.map(Id::try_from).transpose() {
+                    Ok(site_id) => summary_tool(id, socket, |summary| {
+                        summary_backup_view(summary, site_id.as_ref())
+                    }),
+                    Err(_) => jsonrpc_error(id, ERR_INVALID_PARAMS, "INVALID_SITE_ID"),
+                }
+            })
+        }
+        "rustiron_diagnoses" => with_args(id, arguments, |id, _: EmptyArgs| {
+            tool_diagnoses(id, &policy.diagnose_program)
+        }),
+        "rustiron_service_logs" => {
+            with_args(
+                id,
+                arguments,
+                |id, args: ServiceLogsArgs| match mcp_logs::service_logs(
+                    &policy.logs_program,
+                    &args.service,
+                    args.lines,
+                ) {
                     Ok(result) => tool_result(id, result, false),
                     Err((code, message)) => tool_error(id, code, message),
-                }
-            }
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_plan_draft" => match parse_args::<PlanDraftArgs>(call.arguments) {
-            Ok(args) => tool_plan_draft(id, socket, &args.verb, &args.flags),
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_plan_propose" if socket.is_some() => {
-            match parse_args::<PlanProposeArgs>(call.arguments) {
-                Ok(args) => tool_plan_propose(id, socket, policy, &args),
-                Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-            }
+                },
+            )
         }
-        "rustiron_plan_draft_help" => match parse_args::<PlanDraftHelpArgs>(call.arguments) {
-            Ok(args) => match plan_draft::help(args.verb.as_deref()) {
-                Ok(text) => tool_result(
-                    id,
-                    json!({ "help": text, "verbs": plan_draft::verbs() }),
-                    false,
-                ),
-                Err(refused) => tool_error(id, refused.code, &refused.message),
-            },
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_plan_inspect" => match parse_args::<PlanJsonArgs>(call.arguments) {
-            Ok(args) => tool_plan_inspect(id, &args.plan_json),
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
-        "rustiron_plan_envelope" => match parse_args::<PlanJsonArgs>(call.arguments) {
-            Ok(args) => tool_plan_envelope(id, &args.plan_json),
-            Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-        },
+        "rustiron_plan_draft" => with_args(id, arguments, |id, args: PlanDraftArgs| {
+            tool_plan_draft(id, socket, &args.verb, &args.flags)
+        }),
+        "rustiron_plan_propose" if socket.is_some() => {
+            with_args(id, arguments, |id, args: PlanProposeArgs| {
+                tool_plan_propose(id, socket, policy, &args)
+            })
+        }
+        "rustiron_plan_draft_help" => {
+            with_args(
+                id,
+                arguments,
+                |id, args: PlanDraftHelpArgs| match plan_draft::help(args.verb.as_deref()) {
+                    Ok(text) => tool_result(
+                        id,
+                        json!({ "help": text, "verbs": plan_draft::verbs() }),
+                        false,
+                    ),
+                    Err(refused) => tool_error(id, refused.code, &refused.message),
+                },
+            )
+        }
+        "rustiron_plan_inspect" => with_args(id, arguments, |id, args: PlanJsonArgs| {
+            tool_plan_inspect(id, &args.plan_json)
+        }),
+        "rustiron_plan_envelope" => with_args(id, arguments, |id, args: PlanJsonArgs| {
+            tool_plan_envelope(id, &args.plan_json)
+        }),
         "rustiron_plan_apply_approved" if policy.tier != WriteTier::Read => {
-            match parse_args::<ApprovedApplyArgs>(call.arguments) {
-                Ok(args) => tool_plan_apply_approved(id, socket, policy, args),
-                Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
-            }
+            with_args(id, arguments, |id, args: ApprovedApplyArgs| {
+                tool_plan_apply_approved(id, socket, policy, args)
+            })
         }
         // Explicitly refuse any unknown or mutating tool name.
         _ => jsonrpc_error(id, ERR_INVALID_PARAMS, "UNKNOWN_OR_DISALLOWED_TOOL"),
     }
+}
+
+/// Parse the tool arguments as `T` and run the tool, or answer with the
+/// argument error.
+fn with_args<T: for<'de> Deserialize<'de>>(
+    id: Value,
+    arguments: Option<Value>,
+    run: impl FnOnce(Value, T) -> Value,
+) -> Value {
+    match parse_args::<T>(arguments) {
+        Ok(args) => run(id, args),
+        Err(msg) => jsonrpc_error(id, ERR_INVALID_PARAMS, msg),
+    }
+}
+
+fn site_list_command(args: SiteListArgs) -> Result<ReadCommand, &'static str> {
+    let limit = PageLimit::try_from(args.limit).map_err(|_| "INVALID_LIMIT")?;
+    let cursor = args
+        .cursor
+        .map(Id::try_from)
+        .transpose()
+        .map_err(|_| "INVALID_CURSOR")?;
+    Ok(ReadCommand::SiteList { limit, cursor })
 }
 
 /// W644 (R14): recursively escapes ASCII control characters and Unicode Bidi overrides

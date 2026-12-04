@@ -1,6 +1,6 @@
 // Item 94 (W825): the guided submit flow says only what the server's replies prove.
 import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 
 import { describeVerb } from "./plan-verbs";
@@ -194,4 +194,26 @@ it("walks add, check, and submit, and sends the exact files with the approval's 
     plan_json: '{"verb":"backup_capture"}',
     grant_json: '{"plan_digest":"sha256:aa"}',
   });
+});
+
+it("empties a slot when its replacement file cannot be read", async () => {
+  serve({});
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/plans/submit"] }),
+  });
+  render(<RouterProvider router={router} />);
+  await addFiles();
+  const input = (await screen.findByLabelText(/Replace plan\.json$/)) as HTMLInputElement;
+  const read = File.prototype.text;
+  File.prototype.text = () => Promise.reject(new Error("NotReadableError"));
+  try {
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [new File(["x"], "plan.json")] } });
+    });
+  } finally {
+    File.prototype.text = read;
+  }
+  expect(screen.queryByText(/Added: plan\.json /)).toBeNull();
+  expect(screen.getByText(/Added: grant\.json /)).toBeTruthy();
 });

@@ -1,4 +1,5 @@
 //! Restore probe journal behavior on real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId, SnapshotId};
 use rustiron_journal::{
     Admitted, FixtureJournal, JournalError, ProbeIntent, ProbeState, ProvisionIntent, ProvisionStep,
@@ -9,7 +10,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

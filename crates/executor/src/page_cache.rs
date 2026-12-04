@@ -47,12 +47,11 @@ use std::path::Path;
 
 use rustiron_contracts::approval::{Hostname, PageCacheRecipe, Sha256Digest};
 use rustix::fs::{self, AtFlags};
-use sha2::{Digest, Sha256};
 
 use crate::{ExecutorError, files, provision, provision::SiteLayout};
 
 /// Recipe-store file: the deterministic ustar archive that
-/// `packaging/page-cache-recipe.py` writes from the reviewed plugin zip.
+/// `rustiron-host page-cache-recipe` writes from the reviewed plugin zip.
 pub(crate) const RECIPE_TAR: &str = "litespeed-cache-7.9.3.tar";
 /// Recipe-store file: the WordPress.org per-file checksum list, unchanged.
 pub(crate) const RECIPE_CHECKSUMS: &str = "litespeed-cache-7.9.3.checksums.json";
@@ -223,16 +222,11 @@ pub(crate) fn recipe_manifest(recipe: PageCacheRecipe) -> String {
 pub(crate) fn recipe_digest(recipe: PageCacheRecipe) -> Sha256Digest {
     let pin = match recipe {
         PageCacheRecipe::LitespeedCache793V1 => TAR_SHA256.to_owned(),
-        PageCacheRecipe::LitespeedCache793CacheOnV1 => hex(recipe_manifest(recipe).as_bytes()),
+        PageCacheRecipe::LitespeedCache793CacheOnV1 => {
+            crate::manifest::format::digest_hex(recipe_manifest(recipe).as_bytes())
+        }
     };
     Sha256Digest::try_from(pin).unwrap_or_else(|_| unreachable!())
-}
-
-fn hex(data: &[u8]) -> String {
-    Sha256::digest(data)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 fn failed(what: &'static str) -> ExecutorError {
@@ -357,7 +351,7 @@ pub(crate) fn verify_listed(
         let parent = directory.as_ref().unwrap_or(plugin);
         let bytes = files::read_child(parent, name, uid, files::Exposure::Readable, MAX_FILE_BYTES)
             .map_err(|_| failed("plugin file"))?;
-        if &hex(&bytes) != want {
+        if &crate::manifest::format::digest_hex(&bytes) != want {
             return Err(failed("plugin file digest"));
         }
     }

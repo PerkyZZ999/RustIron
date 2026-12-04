@@ -174,13 +174,14 @@ function SitesList({
           setFilter("all");
         }}
         top={
-          <PageCheck
-            enabled={bulk}
-            selection={selection}
-            wholeList={paged.pageCount === 1}
-            pageIds={paged.rows.map((site) => site.id)}
-            noun="websites"
-          />
+          bulk ? (
+            <PageCheck
+              selection={selection}
+              pageCount={paged.pageCount}
+              pageIds={paged.rows.map((site) => site.id)}
+              noun="websites"
+            />
+          ) : null
         }
         bottom={
           <BulkBar
@@ -266,6 +267,7 @@ function SiteRow({
           to="/sites/$siteId"
           params={{ siteId: site.id }}
           translate="no"
+          data-morph={`/sites/${site.id}`}
         >
           {site.domain}
         </Link>

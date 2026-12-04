@@ -225,10 +225,7 @@ impl SystemdFreeze {
         if !valid {
             return Err(ExecutorError::InvalidRequest);
         }
-        let mut random = [0_u8; 4];
-        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-            .map_err(|_| ExecutorError::Unavailable)?;
-        let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let suffix = crate::generation::random_hex_n::<4>()?;
         Ok(Self {
             account: account.to_owned(),
             timer: format!("rustiron-unfreeze-{account}-{suffix}"),
@@ -671,10 +668,7 @@ fn run_unit_for(
     command: &[&str],
 ) -> Result<String, ExecutorError> {
     let account = layout.account.as_str();
-    let mut random = [0_u8; 8];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let suffix = crate::generation::random_hex_n::<8>()?;
     let unit = format!("rustiron-capture-{account}-{}-{suffix}", phase.name());
     let args = launch_arguments_for(layout, level, destination, phase, &unit, command)?;
     ensure_output_dir()?;

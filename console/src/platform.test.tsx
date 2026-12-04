@@ -35,6 +35,15 @@ test("apps page shows P27/P30 workloads and opens the slide-over inspector only 
   expect(await screen.findByRole("heading", { level: 1, name: "emdash.lab.test" })).toBeTruthy();
   fireEvent.click(screen.getByRole("link", { name: "Configuration & secrets" }));
   expect((await screen.findAllByText(/0400 value hidden/)).length).toBeGreaterThan(0);
+  const recipe = screen.getByText(/rustiron-host emdash-recipe package-release/).textContent ?? "";
+  const draftCommand = recipe.split("\n").find((line) => line.startsWith("rustiron plan create"));
+  expect(recipe).toContain("package-release --src ./app --out ./out --release-id '<release_id>'");
+  expect(draftCommand).toContain("--site-id 'emdash1' --release-id '<release_id>'");
+  expect(draftCommand).toContain("--artifact-sha256 <sha256> --manifest-sha256 <sha256>");
+  expect(draftCommand).toContain(
+    "--file-count <count> --total-bytes <bytes> --health-path '/health'",
+  );
+  expect(draftCommand).toContain("--valid-from <unix> --expires-at <unix> > ./plan.json");
   // W684: the tab is in the URL, so a reload or shared link opens the same tab.
   expect(router.state.location.search).toEqual({ tab: "config" });
   await act(() =>
@@ -485,7 +494,7 @@ test("W632 interactive Backup/Restore, Schedule Creator, and CyberPanel/EmDash M
   expect(await screen.findByRole("heading", { level: 2, name: "Start a migration" })).toBeTruthy();
   expect(screen.getByText(/rustiron-plan migrate/)).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: /WordPress → EmDash CMS/ }));
-  expect(screen.getByText(/wordpress-to-emdash\.py plan/)).toBeTruthy();
+  expect(screen.getByText(/rustiron-host wordpress-to-emdash plan/)).toBeTruthy();
 });
 
 test("W632 Server Operations: Firewall rule builder, Cron jobs, Logs viewer & redaction", async () => {

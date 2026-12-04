@@ -1,7 +1,6 @@
 //! Self-attested recovery receipts. A receipt is not independent proof.
 
 use rustiron_journal::{Capture, CaptureState, Probe, ProbeState};
-use sha2::{Digest, Sha256};
 
 use crate::ExecutorError;
 
@@ -398,10 +397,9 @@ fn seal_receipt(body: serde_json::Value) -> Result<serde_json::Value, ExecutorEr
     let text = body.to_string();
     let canonical = rustiron_contracts::CanonicalObject::decode(text.as_bytes())
         .map_err(|_| ExecutorError::Unavailable)?;
-    let digest = Sha256::digest(canonical.as_bytes());
     Ok(serde_json::json!({
         "body": body,
-        "body_sha256": digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+        "body_sha256": crate::manifest::format::digest_hex(canonical.as_bytes()),
     }))
 }
 

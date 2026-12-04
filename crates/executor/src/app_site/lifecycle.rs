@@ -248,10 +248,7 @@ pub(crate) struct AppFreeze {
 
 impl AppFreeze {
     pub(crate) fn new(account: &str, has_worker: bool) -> Result<Self, ExecutorError> {
-        let mut random = [0_u8; 4];
-        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-            .map_err(|_| ExecutorError::Unavailable)?;
-        let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let suffix = crate::generation::random_hex_n::<4>()?;
         Ok(Self {
             account: account.to_owned(),
             has_worker,

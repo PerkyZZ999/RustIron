@@ -20,7 +20,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useData } from "./data";
 import type { MailAliasRow, MailboxRow, MailStatePayload } from "./mail-backend";
-import { ConfirmDeleteButton, copyText, Crumbs, EmptyState, Glyph, Page, TableScroll } from "./ui";
+import { ConfirmDeleteButton, copyText, Crumbs, EmptyState, Glyph, Page, DataTable } from "./ui";
 import { downloadTextFile } from "./hosting-website-model";
 import { ButtonTabs } from "./page-parts";
 
@@ -414,37 +414,25 @@ function AliasesTab({
         />
       ) : (
         <section className="panel flush" aria-label="Email aliases">
-          <TableScroll label="Email aliases">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Source</th>
-                  <th>Destination</th>
-                  <th>Status</th>
-                  <th>Remove</th>
-                </tr>
-              </thead>
-              <tbody>
-                {aliases.map((a) => (
-                  <tr key={a.id}>
-                    <td className="mono">{a.source}</td>
-                    <td className="mono">{a.destination}</td>
-                    <td>
-                      <span className={a.enabled ? "pill ok" : "pill warn"}>
-                        {a.enabled ? "Active" : "Paused"}
-                      </span>
-                    </td>
-                    <td>
-                      <ConfirmDeleteButton
-                        label={`Delete alias ${a.source}`}
-                        onConfirm={() => void handleDelete(a.id)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
+          <DataTable label="Email aliases" columns={["Source", "Destination", "Status", "Remove"]}>
+            {aliases.map((a) => (
+              <tr key={a.id}>
+                <td className="mono">{a.source}</td>
+                <td className="mono">{a.destination}</td>
+                <td>
+                  <span className={a.enabled ? "pill ok" : "pill warn"}>
+                    {a.enabled ? "Active" : "Paused"}
+                  </span>
+                </td>
+                <td>
+                  <ConfirmDeleteButton
+                    label={`Delete alias ${a.source}`}
+                    onConfirm={() => void handleDelete(a.id)}
+                  />
+                </td>
+              </tr>
+            ))}
+          </DataTable>
         </section>
       )}
     </div>
@@ -504,26 +492,15 @@ function MailDnsTab({ domains }: { domains: string[] }) {
           onChange={(e) => setSelected(e.target.value)}
         />
       </div>
-      <TableScroll label="Mail DNS records">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Type</th>
-              <th>Name</th>
-              <th>Recommended value</th>
-            </tr>
-          </thead>
-          <tbody>
-            {records.map((r) => (
-              <tr key={`${r.type}-${r.name}`}>
-                <td className="mono">{r.type}</td>
-                <td className="mono">{r.name}</td>
-                <td className="mono">{r.value}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+      <DataTable label="Mail DNS records" columns={["Type", "Name", "Recommended value"]}>
+        {records.map((r) => (
+          <tr key={`${r.type}-${r.name}`}>
+            <td className="mono">{r.type}</td>
+            <td className="mono">{r.name}</td>
+            <td className="mono">{r.value}</td>
+          </tr>
+        ))}
+      </DataTable>
     </section>
   );
 }
@@ -539,45 +516,36 @@ function OutboundRelayTab() {
         </div>
         <span className="meta">Confined per-site Postfix sockets with sender-spoof rejection</span>
       </div>
-      <TableScroll label="Per-site outbound mail relay sockets">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Website</th>
-              <th>Relay socket</th>
-              <th>Isolation</th>
-              <th>Mail DNS</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sites.map((site) => (
-              <tr key={site.id}>
-                <td>
-                  <Link className="mono" to="/sites/$siteId" params={{ siteId: site.id }}>
-                    {site.domain}
-                  </Link>
-                </td>
-                <td className="mono">/run/rustiron-mail/rs_{site.id}/smtp</td>
-                <td>
-                  <span className="pill">
-                    <Glyph icon={Lock} />
-                    Not observed in summary
-                  </span>
-                </td>
-                <td>
-                  <Link
-                    className="btn quiet sm"
-                    to="/domains/$hostname/dns"
-                    params={{ hostname: site.domain }}
-                  >
-                    MX / SPF / DMARC
-                  </Link>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+      <DataTable
+        label="Per-site outbound mail relay sockets"
+        columns={["Website", "Relay socket", "Isolation", "Mail DNS"]}
+      >
+        {sites.map((site) => (
+          <tr key={site.id}>
+            <td>
+              <Link className="mono" to="/sites/$siteId" params={{ siteId: site.id }}>
+                {site.domain}
+              </Link>
+            </td>
+            <td className="mono">/run/rustiron-mail/rs_{site.id}/smtp</td>
+            <td>
+              <span className="pill">
+                <Glyph icon={Lock} />
+                Not observed in summary
+              </span>
+            </td>
+            <td>
+              <Link
+                className="btn quiet sm"
+                to="/domains/$hostname/dns"
+                params={{ hostname: site.domain }}
+              >
+                MX / SPF / DMARC
+              </Link>
+            </td>
+          </tr>
+        ))}
+      </DataTable>
     </section>
   );
 }
@@ -629,56 +597,45 @@ function MailboxesTabContent({
         />
       ) : (
         <section className="panel flush" aria-label="Mailboxes list">
-          <TableScroll label="Mailboxes list">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Email address</th>
-                  <th>Quota</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mailboxes.map((m) => (
-                  <tr key={m.id}>
-                    <td className="mono">{m.email}</td>
-                    <td className="tnum">{m.quotaMb} MiB</td>
-                    <td>
-                      <span className={m.enabled ? "pill ok" : "pill warn"}>
-                        {m.enabled ? "Cataloged (pending sync)" : "Suspended"}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="row" style={{ gap: 4 }}>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          aria-label={`Edit ${m.email}`}
-                          onClick={() => onEdit(m)}
-                        >
-                          <Glyph icon={Pencil} />
-                        </button>
-                        <button
-                          type="button"
-                          className={confirmDeleteId === m.id ? "btn danger sm" : "icon-btn"}
-                          aria-label={
-                            confirmDeleteId === m.id
-                              ? `Confirm delete ${m.email}`
-                              : `Delete ${m.email}`
-                          }
-                          onClick={() => void onDelete(m)}
-                        >
-                          <Glyph icon={Trash2} />
-                          {confirmDeleteId === m.id ? "Confirm" : null}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
+          <DataTable
+            label="Mailboxes list"
+            columns={["Email address", "Quota", "Status", "Actions"]}
+          >
+            {mailboxes.map((m) => (
+              <tr key={m.id}>
+                <td className="mono">{m.email}</td>
+                <td className="tnum">{m.quotaMb} MiB</td>
+                <td>
+                  <span className={m.enabled ? "pill ok" : "pill warn"}>
+                    {m.enabled ? "Cataloged (pending sync)" : "Suspended"}
+                  </span>
+                </td>
+                <td>
+                  <div className="row" style={{ gap: 4 }}>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Edit ${m.email}`}
+                      onClick={() => onEdit(m)}
+                    >
+                      <Glyph icon={Pencil} />
+                    </button>
+                    <button
+                      type="button"
+                      className={confirmDeleteId === m.id ? "btn danger sm" : "icon-btn"}
+                      aria-label={
+                        confirmDeleteId === m.id ? `Confirm delete ${m.email}` : `Delete ${m.email}`
+                      }
+                      onClick={() => void onDelete(m)}
+                    >
+                      <Glyph icon={Trash2} />
+                      {confirmDeleteId === m.id ? "Confirm" : null}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </DataTable>
         </section>
       )}
     </div>

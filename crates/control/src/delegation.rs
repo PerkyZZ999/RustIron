@@ -48,17 +48,52 @@ pub(crate) fn verify(doc: &Value) -> Value {
     };
 
     let mut failures = Vec::new();
-    let mut role_by_account: BTreeMap<String, String> = BTreeMap::new();
-    let mut quota_by_account: BTreeMap<String, u64> = BTreeMap::new();
-    let mut parent_by_account: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let directory = check_accounts(accounts, &mut failures);
+    check_reseller_quotas(&directory, &mut failures);
+    let (site_count, total_site_disk_mib) = check_sites(sites, &directory, &mut failures);
+    if total_site_disk_mib > host_disk_budget_mib {
+        failures.push(format!(
+            "QUOTA_OVERALLOCATION: total site disk quotas ({total_site_disk_mib} MiB) exceed host_disk_budget_mib ({host_disk_budget_mib} MiB)."
+        ));
+    }
+    let access_results = check_access_probes(doc, &directory, sites, &mut failures);
+    check_transfers(doc, &mut failures);
 
+    let passed = failures.is_empty();
+    json!({
+        "schema": SCHEMA,
+        "passed": passed,
+        "separate_tenancy_enforced": true,
+        "built_in_billing_engine": false,
+        "root_shell_delegation_allowed": false,
+        "host_disk_budget_mib": host_disk_budget_mib,
+        "total_site_disk_mib": total_site_disk_mib,
+        "account_count": directory.roles.len(),
+        "site_count": site_count,
+        "access_results": access_results,
+        "failure_count": failures.len(),
+        "failures": failures,
+    })
+}
+
+/// Accounts accepted by [`check_accounts`], keyed by account ID.
+#[derive(Default)]
+struct Directory {
+    roles: BTreeMap<String, String>,
+    quotas: BTreeMap<String, u64>,
+    parents: BTreeMap<String, Option<String>>,
+}
+
+/// Validate each account and record the accepted ones.
+fn check_accounts(accounts: &[Value], failures: &mut Vec<String>) -> Directory {
+    let mut directory = Directory::default();
     for acc in accounts {
         let id = acc["account_id"].as_str().unwrap_or("");
         let role = acc["role"].as_str().unwrap_or("");
         let quota = acc["disk_quota_mib"].as_u64().unwrap_or(0);
         let parent = acc["parent_reseller_id"].as_str().map(str::to_owned);
 
-        if id.is_empty() || role_by_account.contains_key(id) {
+        if id.is_empty() || directory.roles.contains_key(id) {
             failures.push(format!(
                 "INVALID_ACCOUNT_ID: account_id `{}` missing or duplicated.",
                 escape_human(id)
@@ -95,17 +130,20 @@ pub(crate) fn verify(doc: &Value) -> Value {
                 }
             }
         }
-        role_by_account.insert(id.to_owned(), role.to_owned());
-        quota_by_account.insert(id.to_owned(), quota);
-        parent_by_account.insert(id.to_owned(), parent);
+        directory.roles.insert(id.to_owned(), role.to_owned());
+        directory.quotas.insert(id.to_owned(), quota);
+        directory.parents.insert(id.to_owned(), parent);
     }
+    directory
+}
 
-    // Check reseller sub-account quota totals do not exceed reseller package quota.
+/// Check that reseller sub-account quotas fit the reseller package quota.
+fn check_reseller_quotas(directory: &Directory, failures: &mut Vec<String>) {
     let mut reseller_allocated: BTreeMap<String, u64> = BTreeMap::new();
-    for (acc_id, parent) in &parent_by_account {
+    for (acc_id, parent) in &directory.parents {
         if let Some(parent_id) = parent {
-            if role_by_account.get(parent_id).map(String::as_str) == Some("reseller") {
-                let q = quota_by_account.get(acc_id).copied().unwrap_or(0);
+            if directory.roles.get(parent_id).map(String::as_str) == Some("reseller") {
+                let q = directory.quotas.get(acc_id).copied().unwrap_or(0);
                 *reseller_allocated.entry(parent_id.clone()).or_default() += q;
             } else {
                 failures.push(format!(
@@ -117,7 +155,7 @@ pub(crate) fn verify(doc: &Value) -> Value {
         }
     }
     for (reseller_id, used) in &reseller_allocated {
-        let cap = quota_by_account.get(reseller_id).copied().unwrap_or(0);
+        let cap = directory.quotas.get(reseller_id).copied().unwrap_or(0);
         if *used > cap {
             failures.push(format!(
                 "QUOTA_OVERALLOCATION: reseller `{}` sub-accounts allocate {used} MiB exceeding package quota {cap} MiB.",
@@ -125,8 +163,11 @@ pub(crate) fn verify(doc: &Value) -> Value {
             ));
         }
     }
+}
 
-    // Check sites: unique site ownership, unique Unix UID, site quota within owner quota, and total within host budget.
+/// Check unique site ownership, unique Unix UIDs, and site quotas within the
+/// owner quota. Returns the accepted site count and their total disk quota.
+fn check_sites(sites: &[Value], directory: &Directory, failures: &mut Vec<String>) -> (usize, u64) {
     let mut seen_sites = BTreeSet::new();
     let mut seen_uids = BTreeSet::new();
     let mut owner_site_quota: BTreeMap<String, u64> = BTreeMap::new();
@@ -145,7 +186,7 @@ pub(crate) fn verify(doc: &Value) -> Value {
             ));
             continue;
         }
-        if !role_by_account.contains_key(owner) {
+        if !directory.roles.contains_key(owner) {
             failures.push(format!(
                 "UNKNOWN_SITE_OWNER: site `{}` references unknown owner `{}`.",
                 escape_human(site_id),
@@ -164,7 +205,7 @@ pub(crate) fn verify(doc: &Value) -> Value {
     }
 
     for (owner, used) in &owner_site_quota {
-        let cap = quota_by_account.get(owner).copied().unwrap_or(0);
+        let cap = directory.quotas.get(owner).copied().unwrap_or(0);
         if cap > 0 && *used > cap {
             failures.push(format!(
                 "QUOTA_OVERALLOCATION: account `{}` sites sum to {used} MiB exceeding account quota {cap} MiB.",
@@ -172,13 +213,16 @@ pub(crate) fn verify(doc: &Value) -> Value {
             ));
         }
     }
-    if total_site_disk_mib > host_disk_budget_mib {
-        failures.push(format!(
-            "QUOTA_OVERALLOCATION: total site disk quotas ({total_site_disk_mib} MiB) exceed host_disk_budget_mib ({host_disk_budget_mib} MiB)."
-        ));
-    }
+    (seen_sites.len(), total_site_disk_mib)
+}
 
-    // Check cross-account access probes (adversarial denial checks)
+/// Run the adversarial cross-account access probes and report each result.
+fn check_access_probes(
+    doc: &Value,
+    directory: &Directory,
+    sites: &[Value],
+    failures: &mut Vec<String>,
+) -> Vec<Value> {
     let mut access_results = Vec::new();
     if let Some(checks) = doc["access_checks"].as_array() {
         for chk in checks {
@@ -189,8 +233,8 @@ pub(crate) fn verify(doc: &Value) -> Value {
                 actor,
                 target_site,
                 action,
-                &role_by_account,
-                &parent_by_account,
+                &directory.roles,
+                &directory.parents,
                 sites,
             );
             let expect_deny = chk["expect_denied"].as_bool() == Some(true);
@@ -210,8 +254,11 @@ pub(crate) fn verify(doc: &Value) -> Value {
             }));
         }
     }
+    access_results
+}
 
-    // Check ownership transfers require explicit dual approval (current owner + admin/target)
+/// Ownership transfers need the current owner's approval and an admin grant.
+fn check_transfers(doc: &Value, failures: &mut Vec<String>) {
     if let Some(transfers) = doc["ownership_transfers"].as_array() {
         for tr in transfers {
             let site_id = tr["site_id"].as_str().unwrap_or("");
@@ -225,22 +272,6 @@ pub(crate) fn verify(doc: &Value) -> Value {
             }
         }
     }
-
-    let passed = failures.is_empty();
-    json!({
-        "schema": SCHEMA,
-        "passed": passed,
-        "separate_tenancy_enforced": true,
-        "built_in_billing_engine": false,
-        "root_shell_delegation_allowed": false,
-        "host_disk_budget_mib": host_disk_budget_mib,
-        "total_site_disk_mib": total_site_disk_mib,
-        "account_count": role_by_account.len(),
-        "site_count": seen_sites.len(),
-        "access_results": access_results,
-        "failure_count": failures.len(),
-        "failures": failures,
-    })
 }
 
 fn check_access(

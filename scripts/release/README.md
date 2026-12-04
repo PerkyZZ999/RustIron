@@ -290,14 +290,16 @@ These checks do not authenticate a compromised compiler or prove another machine
 
 See [W145](../../docs/validation/S10-W145/README.md).
 
-The SBOM input-consistency check is:
+Build the host tool and run the SBOM commands from the source checkout:
 
 ```sh
-python3 scripts/release/sbom.py generate OUT.json
-python3 scripts/release/sbom.py check OUT.json
-python3 scripts/release/sbom.py selftest
-python3 -m unittest discover -s scripts/tests -p test_sbom.py -v
+cargo build --locked -p rustiron-host
+target/debug/rustiron-host sbom generate OUT.json
+target/debug/rustiron-host sbom check OUT.json
+target/debug/rustiron-host sbom validate OUT.json
 ```
+
+Use `--repo PATH` when running the host tool from a different directory.
 
 `check` requires unique Cargo name/version identities, canonical Cargo references, and exact archive checksums from `Cargo.lock`.
 The check requires one matching lockfile provenance property and exactly one native component matching SQLite's pin.
@@ -308,8 +310,8 @@ Malformed JSON is refused without reflecting its content.
 Checking uses the local lock and pin.
 
 Only generation needs offline `cargo metadata`.
-Generation remains byte-compatible with W142.
-Evidence: [W144](../../docs/validation/S10-W144/README.md).
+Generation retains the deterministic format introduced in W142.
+The current Rust and Python generators produce identical bytes from the same lock and native pin. [W939](../../docs/validation/S10-W939/README.md)
 
 This is a consistency check for Rustiron's generated profile.
 It is not full CycloneDX schema validation, a binary linkage inventory, an SBOM signature or verification of Cargo component license expressions.
@@ -323,9 +325,12 @@ An independent builder and owner governance remain open.
 
 ## Offline SBOM schema validation
 
-`sbom_schema.py` checks the full official CycloneDX 1.6 JSON Schema, including its SPDX/JSF references and all four declared format kinds.
-It complements `sbom.py check`: schema validity alone does not prove Cargo/SQLite consistency.
-The existing generator and historical SBOM bytes are unchanged.
+`rustiron-host sbom validate` checks the full official CycloneDX 1.6 JSON Schema, including its SPDX and JSF references and all four declared formats.
+It checks the three schema hashes, loads them into an in-memory registry, and refuses other references.
+Validation accepts documents up to 4 MiB and refuses duplicate JSON object members.
+Run `sbom check` as well to verify Cargo and SQLite provenance.
+
+The Python schema comparison and its unit tests use the isolated environment below. [W939](../../docs/validation/S10-W939/README.md)
 
 First prepare an isolated environment with Python 3.11+ and an installed `uv`.
 Create the environment only if the path is absent.
@@ -373,16 +378,53 @@ Evidence, mutation checks and the network-isolated run: [W147](../../docs/valida
 
 ## Unified signed release bundles
 
-`scripts/release/bundle_release.py` packages a staged `stage-product.sh` management root (with signed `SHA256SUMS.sig`), an optional `console/` source archive (excluding `node_modules`, `dist`, `.env*`, and SQLite/secret files), an optional CycloneDX SBOM, and a canonical `release.json` manifest into a deterministic `rustiron-<version>-almalinux10-x86_64.tar.gz` bundle, signs bundles or `releases.json` channel indexes off-host in `rustiron-release-v1`, and verifies both signature layers and archive safety (`W647`).
-Hosts consume signed bundles or indexes through `packaging/rustiron-updater.py` ([product update runbook](../../docs/operator/16-PRODUCT-UPDATE.md#unified-release-bundles-and-one-command-updater-w647)).
+The `rustiron-host release-bundle` commands run on the maintainer's workstation.
+Use the staged management root with mode 0700 and keep the release key outside it.
+The packer checks the management manifest and includes its detached signature.
+An optional Console tree contributes source files. The packer excludes dependencies, build outputs, and runtime data.
+The optional CycloneDX SBOM and Console archive each have a digest in `release.json`.
+
+```sh
+HOST_TOOL=target/product-staging/release/rustiron-host
+BUNDLE=dist-release/rustiron-X.Y.Z-almalinux10-x86_64.tar.gz
+"$HOST_TOOL" release-bundle sign MANAGEMENT_ROOT/SHA256SUMS --key OFFHOST_RELEASE_KEY
+"$HOST_TOOL" release-bundle pack --version X.Y.Z --git-commit COMMIT \
+  --management-root MANAGEMENT_ROOT --console-dir console --out-dir dist-release
+"$HOST_TOOL" release-bundle sign "$BUNDLE" --key OFFHOST_RELEASE_KEY
+"$HOST_TOOL" release-bundle verify "$BUNDLE" \
+  --release-signers ALLOWED_SIGNERS --release-signer-id RELEASE_SIGNER_ID
+"$HOST_TOOL" release-bundle index --index dist-release/releases.json --bundle "$BUNDLE" \
+  --bundle-url https://releases.example.invalid/rustiron-X.Y.Z-almalinux10-x86_64.tar.gz
+"$HOST_TOOL" release-bundle sign dist-release/releases.json --key OFFHOST_RELEASE_KEY
+```
+
+Use `--built-at YYYY-MM-DDTHH:MM:SSZ` with the same inputs to reproduce a bundle.
+The verifier checks the outer and inner OpenSSH signatures in `rustiron-release-v1`.
+The index command reads a local bundle and updates the channel map. Verify the bundle before adding it to an index for signing.
+The Python tool remains available during the release tooling migration. [W936](../../docs/validation/S10-W936/README.md)
+
+Bundles from `0.5.0` onward, including its prereleases, require `management/usr/libexec/rustiron/rustiron-host` with mode 0755. Earlier bundles may omit the executable. Use the installed `rustiron-host updater` from `/usr/libexec/rustiron` or the trusted staged executable for a host that lacks it. [Product update runbook](../../docs/operator/16-PRODUCT-UPDATE.md#unified-release-bundles-and-one-command-updater-w647)
 This tooling does not publish packages or establish a supported production release.
+
+## Release checks in CI
+
+The Rust CI job runs the release tooling tests through the workspace suite. It then fetches the locked dependencies and uses `rustiron-host sbom` to generate, check, and validate the SBOM from the checkout. The Python suite retains its packaging and compatibility tests. [Local verification commands](../../CONTRIBUTING.md#verification-before-submitting-a-pull-request)
 
 ## Clean public repository export
 
-`scripts/release/export_public_repo.py` produces a self-contained public repository snapshot ready for GitHub publication (`W652`), stripping internal engineering docs (`docs/validation/`, `docs/feasibility/`, `docs/reviews/`, `docs/planning/`, `docs/decisions/`, `docs/STATE.md`, `HANDOFF.md`, `AGENTS.md`, `CLAUDE.md`, `lab/`, and owner-specific runbooks) and running a fail-closed hygiene audit asserting zero leaked secrets, personal IPs/domains/emails, or broken curated Markdown links.
-The script never runs `git push` or contacts any remote host.
+`rustiron-host export-public` builds a preview from the internal checkout and the existing public README template.
+The exporter reads a private policy for source selection and audit rules. Both exporters exclude this policy from public files.
 
 ```sh
-python3 scripts/release/export_public_repo.py --out /tmp/rustiron-public --clean --init-git
-python3 -m unittest scripts/tests/test_public_export.py -v
+cargo build --locked -p rustiron-host
+target/debug/rustiron-host export-public --out /tmp/rustiron-public-preview --init-git
+target/debug/rustiron-host export-public --audit-only /tmp/rustiron-public-preview
 ```
+
+Run these commands from the internal checkout or pass its path with `--repo`.
+Use `--clean` to replace a previous scratch snapshot after the new snapshot passes the audit.
+The command refuses replacement of a Git repository with history or remotes.
+The audit checks the excluded paths, known private patterns, and links in the curated documents.
+The content scan covers text files up to 2 MiB.
+Audit the synchronized clone before committing or pushing an approved export.
+The Python exporter remains available during the release tooling migration. [W937](../../docs/validation/S10-W937/README.md)

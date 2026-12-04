@@ -26,7 +26,7 @@ import { Input } from "@/components/ui/input";
 import { OTPField, OTPFieldInput, OTPFieldSeparator } from "@/components/ui/otp-field";
 import type { ConsoleAccountUser, ConsoleAuthStatus, ConsoleRole } from "./auth-backend";
 import { useAuth } from "./auth-context";
-import { ConfirmDeleteButton, Crumbs, Glyph, Page, TableScroll } from "./ui";
+import { ConfirmDeleteButton, Crumbs, Glyph, Page, DataTable } from "./ui";
 
 const roleDescriptions: Record<ConsoleRole, string> = {
   admin: "Full panel access, user management, and signed plan submission",
@@ -684,54 +684,44 @@ function AccountsTable({
         </div>
         <span className="meta">Managed by Better Auth · SQLite</span>
       </div>
-      <TableScroll label="Console user accounts">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Role</th>
-              <th>Sessions</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td>
-                  <strong>{u.name}</strong>
-                  {u.id === currentUserId ? (
-                    <span className="pill ok" style={{ marginLeft: 8 }}>
-                      You
-                    </span>
-                  ) : null}
-                </td>
-                <td className="mono">{u.email}</td>
-                <td>
-                  <select
-                    aria-label={`Role for ${u.email}`}
-                    className="input"
-                    value={u.role}
-                    onChange={(e) => void onRoleChange(u.id, e.target.value as ConsoleRole)}
-                  >
-                    <option value="admin">Admin</option>
-                    <option value="operator">Operator</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
-                </td>
-                <td className="tnum">{u.activeSessions}</td>
-                <td>
-                  <ConfirmDeleteButton
-                    label={`Delete ${u.email}`}
-                    disabled={u.id === currentUserId}
-                    onConfirm={() => void onDelete(u.id)}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+      <DataTable
+        label="Console user accounts"
+        columns={["Name", "Email", "Role", "Sessions", "Actions"]}
+      >
+        {users.map((u) => (
+          <tr key={u.id}>
+            <td>
+              <strong>{u.name}</strong>
+              {u.id === currentUserId ? (
+                <span className="pill ok" style={{ marginLeft: 8 }}>
+                  You
+                </span>
+              ) : null}
+            </td>
+            <td className="mono">{u.email}</td>
+            <td>
+              <select
+                aria-label={`Role for ${u.email}`}
+                className="input"
+                value={u.role}
+                onChange={(e) => void onRoleChange(u.id, e.target.value as ConsoleRole)}
+              >
+                <option value="admin">Admin</option>
+                <option value="operator">Operator</option>
+                <option value="viewer">Viewer</option>
+              </select>
+            </td>
+            <td className="tnum">{u.activeSessions}</td>
+            <td>
+              <ConfirmDeleteButton
+                label={`Delete ${u.email}`}
+                disabled={u.id === currentUserId}
+                onConfirm={() => void onDelete(u.id)}
+              />
+            </td>
+          </tr>
+        ))}
+      </DataTable>
     </section>
   );
 }

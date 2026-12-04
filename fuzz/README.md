@@ -78,6 +78,7 @@ rust-tc fuzz
 The checker requires the exact `cargo-fuzz` version in `config.json`, uses the local installed binary first and keeps generated artifacts under ignored `target/`.
 Existing global toolchains/defaults remain unchanged.
 `fuzz-check` runs format/Clippy, the separate dependency gate, deterministic seed-oracle smoke, an instrumented build and seed-only libFuzzer replay.
+The seed-only check executes each binary from that instrumented build with the same libFuzzer limits and ASan runtime option. [cargo-fuzz 0.13.2 source](https://github.com/rust-fuzz/cargo-fuzz/blob/0.13.2/src/project.rs)
 
 `fuzz` adds 60 seconds per target with one engine process at a time.
 The fixed seed is 20261103.

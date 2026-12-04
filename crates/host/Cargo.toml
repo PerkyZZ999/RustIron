@@ -1,0 +1,30 @@
+[package]
+name = "rustiron-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+clap.workspace = true
+flate2 = "=1.1.11"
+http = "=1.5.0"
+jsonschema = { version = "=0.64.1", default-features = false }
+md-5 = { version = "=0.11.0", default-features = false }
+percent-encoding = "=2.3.2"
+regex = { version = "=1.13.2", default-features = false, features = ["perf", "std", "unicode-case", "unicode-perl"] }
+roxmltree = "=0.21.2"
+rustix.workspace = true
+rusqlite = { workspace = true, features = ["backup"] }
+rustiron-contracts.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1 = { version = "=0.11.0", default-features = false }
+sha2.workspace = true
+tar = { version = "=0.4.46", default-features = false }
+toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+
+[lints]
+workspace = true

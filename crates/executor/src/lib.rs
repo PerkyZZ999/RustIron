@@ -74,6 +74,7 @@ pub mod serve;
 mod signature;
 mod signer;
 mod site_delete;
+mod site_fetch;
 mod site_restore;
 mod site_retire;
 mod site_update;

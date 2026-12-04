@@ -17,7 +17,7 @@ Rather than guessing or faking a green badge, RustIron reports those two policy 
 
 ```sh title="Verify SSH policy and rustiron firewalld zone directly on the server" where="Server (root)"
 sudo sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin)'
-sudo python3 packaging/firewall-zone.py --check
+sudo target/product-staging/release/rustiron-host firewall-zone --check
 ```
 
 ## SELinux confinement, server logs & alert check-ins {#selinux-and-logs}

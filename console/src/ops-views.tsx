@@ -16,7 +16,7 @@ import {
 import { isRealHost, useData } from "./data";
 import { SiteActionsConsole } from "./databases-and-site-ops";
 import { FirewallRuleBuilderPanel } from "./server-ops-pages";
-import { CopyId, Crumbs, Glyph, Page, TableScroll, FactCard } from "./ui";
+import { CopyId, Crumbs, Glyph, Page, DataTable, FactCard } from "./ui";
 
 function findServiceActive(
   services: { unit: string | null; active: string | null }[] | undefined,
@@ -289,52 +289,43 @@ export function HostFirewallPage() {
             {unverifiedLive ? "Verify live host rules as root" : "Managed server firewall policy"}
           </span>
         </div>
-        <TableScroll label="Managed firewall service rules">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Service / Port</th>
-                <th>Protocol</th>
-                <th>Policy</th>
-                <th>Description</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="mono">ssh (22)</td>
-                <td>TCP</td>
-                <td>
-                  <span className="pill ok">Allowed</span>
-                </td>
-                <td>SSH administration and secure console tunnel</td>
-              </tr>
-              <tr>
-                <td className="mono">http (80) / https (443)</td>
-                <td>TCP</td>
-                <td>
-                  <span className="pill ok">Allowed</span>
-                </td>
-                <td>Web traffic for hosted websites and modern apps</td>
-              </tr>
-              <tr>
-                <td className="mono">dns (53)</td>
-                <td>UDP / TCP</td>
-                <td>
-                  <span className="pill">When DNS enabled</span>
-                </td>
-                <td>Authoritative PowerDNS server and zone transfers</td>
-              </tr>
-              <tr>
-                <td className="mono">mariadb (3306) · webadmin (7080)</td>
-                <td>TCP</td>
-                <td>
-                  <span className="pill err">Blocked</span>
-                </td>
-                <td>Restricted to local loopback connections only</td>
-              </tr>
-            </tbody>
-          </table>
-        </TableScroll>
+        <DataTable
+          label="Managed firewall service rules"
+          columns={["Service / Port", "Protocol", "Policy", "Description"]}
+        >
+          <tr>
+            <td className="mono">ssh (22)</td>
+            <td>TCP</td>
+            <td>
+              <span className="pill ok">Allowed</span>
+            </td>
+            <td>SSH administration and secure console tunnel</td>
+          </tr>
+          <tr>
+            <td className="mono">http (80) / https (443)</td>
+            <td>TCP</td>
+            <td>
+              <span className="pill ok">Allowed</span>
+            </td>
+            <td>Web traffic for hosted websites and modern apps</td>
+          </tr>
+          <tr>
+            <td className="mono">dns (53)</td>
+            <td>UDP / TCP</td>
+            <td>
+              <span className="pill">When DNS enabled</span>
+            </td>
+            <td>Authoritative PowerDNS server and zone transfers</td>
+          </tr>
+          <tr>
+            <td className="mono">mariadb (3306) · webadmin (7080)</td>
+            <td>TCP</td>
+            <td>
+              <span className="pill err">Blocked</span>
+            </td>
+            <td>Restricted to local loopback connections only</td>
+          </tr>
+        </DataTable>
       </section>
       <FirewallRuleBuilderPanel />
     </Page>
@@ -483,30 +474,21 @@ export function SiteMaintenancePage({ siteId }: { siteId: string }) {
           </div>
           <span className="meta">Requires operator approval before execution</span>
         </div>
-        <TableScroll label="Approved site maintenance catalogue">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Action</th>
-                <th>What it does</th>
-                <th>Safety requirements</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {maintenanceActions.map((item) => (
-                <tr key={item.verb}>
-                  <td className="mono">{item.verb}</td>
-                  <td>{item.scope}</td>
-                  <td className="muted">{item.custody}</td>
-                  <td>
-                    <span className="pill ok">{item.status}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
+        <DataTable
+          label="Approved site maintenance catalogue"
+          columns={["Action", "What it does", "Safety requirements", "Status"]}
+        >
+          {maintenanceActions.map((item) => (
+            <tr key={item.verb}>
+              <td className="mono">{item.verb}</td>
+              <td>{item.scope}</td>
+              <td className="muted">{item.custody}</td>
+              <td>
+                <span className="pill ok">{item.status}</span>
+              </td>
+            </tr>
+          ))}
+        </DataTable>
       </section>
     </Page>
   );

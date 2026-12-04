@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronDown, ChevronRight, Copy, Globe, Layers, Lock } from 
 import { useState } from "react";
 
 import { BackupScheduleWizard } from "./backup-migration-wizards";
+import { buildWordPressToEmdashPlanCmd } from "./cli-commands";
 import { isRealHost, useData } from "./data";
 import { DnsRecordEditorPanel, SslActionPanel } from "./hosting-dns";
 import type { Site } from "./fixture";
@@ -17,7 +18,17 @@ import {
   liveDomains,
 } from "./platform-data";
 import { InspectorPanel } from "./inspector";
-import { copyText, Crumbs, EmptyState, Glyph, Page, TableScroll, FactCard } from "./ui";
+import {
+  copyText,
+  Crumbs,
+  EmptyState,
+  Glyph,
+  Page,
+  DataTable,
+  TableScroll,
+  FactCard,
+  FactPanel,
+} from "./ui";
 
 const recoveryTabItems = [
   { to: "/recovery", label: "Overview" },
@@ -201,57 +212,42 @@ export function RecoveryStorePage() {
       <RecoveryTabs current="/recovery/store" />
 
       <div className="grid g2">
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Destination</h2>
-          </div>
-          <dl className="kv">
-            <dt>Endpoint & bucket</dt>
-            <dd className="mono">{destination}</dd>
-            <dt>Transport</dt>
-            <dd>HTTPS, certificate pinned at enrollment</dd>
-            <dt>Enrollment authority</dt>
-            <dd>
-              Root procedure on the host (
-              <Link to="/help/$slug" params={{ slug: "backups-and-recovery" }}>
-                Backups &amp; recovery guide
-              </Link>
-              )
-            </dd>
-          </dl>
-        </section>
+        <FactPanel title="Destination">
+          <dt>Endpoint & bucket</dt>
+          <dd className="mono">{destination}</dd>
+          <dt>Transport</dt>
+          <dd>HTTPS, certificate pinned at enrollment</dd>
+          <dt>Enrollment authority</dt>
+          <dd>
+            Root procedure on the host (
+            <Link to="/help/$slug" params={{ slug: "backups-and-recovery" }}>
+              Backups &amp; recovery guide
+            </Link>
+            )
+          </dd>
+        </FactPanel>
 
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Retention lock</h2>
-          </div>
-          <dl className="kv">
-            <dt>Object lock</dt>
-            <dd>
-              <span className="pill ok">COMPLIANCE mode</span>
-            </dd>
-            <dt>Enrolled retention</dt>
-            <dd>{retentionDays ? `${retentionDays} days` : "Not reported in observation"}</dd>
-            <dt>Retention authority</dt>
-            <dd>Separate operator workstation principal</dd>
-            <dt>Worker deletes / prune</dt>
-            <dd>Refused by store policy; server cannot erase backup history</dd>
-          </dl>
-        </section>
+        <FactPanel title="Retention lock">
+          <dt>Object lock</dt>
+          <dd>
+            <span className="pill ok">COMPLIANCE mode</span>
+          </dd>
+          <dt>Enrolled retention</dt>
+          <dd>{retentionDays ? `${retentionDays} days` : "Not reported in observation"}</dd>
+          <dt>Retention authority</dt>
+          <dd>Separate operator workstation principal</dd>
+          <dt>Worker deletes / prune</dt>
+          <dd>Refused by store policy; server cannot erase backup history</dd>
+        </FactPanel>
 
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Observed usage</h2>
-          </div>
-          <dl className="kv">
-            <dt>Recorded captures</dt>
-            <dd>{captureCount} capture record(s) in observation</dd>
-            <dt>Site namespaces</dt>
-            <dd>{data.sites.length} registered workload(s)</dd>
-            <dt>Consistency model</dt>
-            <dd>WordPress &amp; WAL-safe SQLite consistency checks</dd>
-          </dl>
-        </section>
+        <FactPanel title="Observed usage">
+          <dt>Recorded captures</dt>
+          <dd>{captureCount} capture record(s) in observation</dd>
+          <dt>Site namespaces</dt>
+          <dd>{data.sites.length} registered workload(s)</dd>
+          <dt>Consistency model</dt>
+          <dd>WordPress &amp; WAL-safe SQLite consistency checks</dd>
+        </FactPanel>
 
         <section className="panel">
           <div className="panel-head">
@@ -372,7 +368,9 @@ export function DomainDetailPage({ hostname }: { hostname: string }) {
       <div className="page-head">
         <div>
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-            <h1 className="mono">{domain.hostname}</h1>
+            <h1 className="mono" data-morph={`/domains/${domain.hostname}`}>
+              {domain.hostname}
+            </h1>
             <span
               className={
                 domain.certificate === "valid"
@@ -446,25 +444,16 @@ export function DomainDetailPage({ hostname }: { hostname: string }) {
         </section>
 
         <aside style={{ display: "grid", gap: 16, alignContent: "start" }}>
-          <section className="panel">
-            <div className="panel-head">
-              <h2>TLS probe</h2>
-            </div>
-            <dl className="kv">
-              <dt>Served chain</dt>
-              <dd>{domain.certificate === "valid" ? "Matches issued leaf" : "See last result"}</dd>
-              <dt>Protocol</dt>
-              <dd>TLS 1.3 (OLS SNI listener)</dd>
-              <dt>Workload</dt>
-              <dd>
-                {domain.siteHref ? (
-                  <Link to={domain.siteHref}>{domain.serves}</Link>
-                ) : (
-                  domain.serves
-                )}
-              </dd>
-            </dl>
-          </section>
+          <FactPanel title="TLS probe">
+            <dt>Served chain</dt>
+            <dd>{domain.certificate === "valid" ? "Matches issued leaf" : "See last result"}</dd>
+            <dt>Protocol</dt>
+            <dd>TLS 1.3 (OLS SNI listener)</dd>
+            <dt>Workload</dt>
+            <dd>
+              {domain.siteHref ? <Link to={domain.siteHref}>{domain.serves}</Link> : domain.serves}
+            </dd>
+          </FactPanel>
 
           <section className="panel">
             <div className="panel-head">
@@ -602,40 +591,29 @@ function LiveDnsOperations({
         <h2>Recorded DNS journal operations</h2>
         <span className="meta">Live host journal · inspect RRsets via pdnsutil</span>
       </div>
-      <TableScroll label="Recorded DNS journal operations">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Operation</th>
-              <th>Kind</th>
-              <th>State</th>
-              <th>Zone / subject</th>
-            </tr>
-          </thead>
-          <tbody>
-            {liveDnsOps.map((op) => (
-              <tr key={op.operation_id}>
-                <td>
-                  <Link
-                    className="mono"
-                    to="/operations/$operationId"
-                    params={{ operationId: op.operation_id }}
-                  >
-                    {op.operation_id}
-                  </Link>
-                </td>
-                <td className="mono">{op.kind}</td>
-                <td>
-                  <span className={op.state === "succeeded" ? "pill ok" : "pill warn"}>
-                    {op.state}
-                  </span>
-                </td>
-                <td className="mono">{op.site_id}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+      <DataTable
+        label="Recorded DNS journal operations"
+        columns={["Operation", "Kind", "State", "Zone / subject"]}
+      >
+        {liveDnsOps.map((op) => (
+          <tr key={op.operation_id}>
+            <td>
+              <Link
+                className="mono"
+                to="/operations/$operationId"
+                params={{ operationId: op.operation_id }}
+              >
+                {op.operation_id}
+              </Link>
+            </td>
+            <td className="mono">{op.kind}</td>
+            <td>
+              <span className={op.state === "succeeded" ? "pill ok" : "pill warn"}>{op.state}</span>
+            </td>
+            <td className="mono">{op.site_id}</td>
+          </tr>
+        ))}
+      </DataTable>
     </section>
   );
 }
@@ -824,8 +802,13 @@ export function EmDashMigrationDetailPage({ migrationId }: { migrationId: string
           <EmptyState
             icon={Layers}
             title="Offline WXR parity report stays on the operator workstation"
-            description="Run packaging/wordpress-to-emdash.py on your workstation to generate and verify a WordPress-to-EmDash migration bundle."
-            command="python3 packaging/wordpress-to-emdash.py plan --wxr ./export.xml --media ./uploads --out ./emdash-migration"
+            description="Generate and verify the migration bundle on your workstation with the Rustiron host tool."
+            command={buildWordPressToEmdashPlanCmd({
+              wxrPath: "./export.xml",
+              mediaDir: "./uploads",
+              sourceOrigin: "https://old.example.test",
+              targetOrigin: "https://new.example.test",
+            })}
             action={
               <Link
                 className="btn quiet sm"
@@ -948,33 +931,24 @@ function FixtureMigrationChecks() {
   return (
     <section className="panel flush" aria-label="Side-by-side verification checks">
       <div className="panel-head" style={{ padding: "14px 16px 10px" }}>
-        <h2>Side-by-side verification (packaging/wordpress-to-emdash.py)</h2>
+        <h2>Side-by-side verification</h2>
         <span className="meta">Read-only migration parity evidence</span>
       </div>
-      <TableScroll label="WordPress to EmDash verification checks">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Check</th>
-              <th>Source (WordPress)</th>
-              <th>Target (EmDash 1.6.0)</th>
-              <th>Verification</th>
-            </tr>
-          </thead>
-          <tbody>
-            {emdashMigrationChecks.map(([check, src, dst, result, kind]) => (
-              <tr key={check}>
-                <td>{check}</td>
-                <td className="mono">{src}</td>
-                <td className="mono">{dst}</td>
-                <td>
-                  <span className={kind === "ok" ? "pill ok" : "owner-badge host"}>{result}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+      <DataTable
+        label="WordPress to EmDash verification checks"
+        columns={["Check", "Source (WordPress)", "Target (EmDash 1.6.0)", "Verification"]}
+      >
+        {emdashMigrationChecks.map(([check, src, dst, result, kind]) => (
+          <tr key={check}>
+            <td>{check}</td>
+            <td className="mono">{src}</td>
+            <td className="mono">{dst}</td>
+            <td>
+              <span className={kind === "ok" ? "pill ok" : "owner-badge host"}>{result}</span>
+            </td>
+          </tr>
+        ))}
+      </DataTable>
     </section>
   );
 }

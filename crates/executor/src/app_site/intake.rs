@@ -250,11 +250,7 @@ pub(super) fn sha256_file(path: &Path, max_bytes: u64) -> Result<(String, u64), 
         }
         hasher.update(&buf[..n]);
     }
-    let digest: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let digest: String = crate::manifest::format::lower_hex(&hasher.finalize());
     Ok((digest, total))
 }
 
@@ -331,7 +327,7 @@ pub(super) fn verify_intake(
     if bundle_sha != release.artifact_sha256.as_str() {
         return Err(ExecutorError::PreconditionChanged);
     }
-    let (manifest_sha, _) = sha256_file(&manifest_path, MAX_MANIFEST_BYTES)?;
+    let (manifest_sha, _) = sha256_file(&manifest_path, MAX_APP_RELEASE_MANIFEST_BYTES)?;
     if manifest_sha != release.manifest_sha256.as_str() {
         return Err(ExecutorError::PreconditionChanged);
     }
@@ -359,7 +355,7 @@ pub(super) fn verify_intake(
 /// `PrivateNetwork=yes` is enforced; when `true` (MariaDB/PostgreSQL 18
 /// migrations), `IPAddressDeny=any` + `IPAddressAllow=127.0.0.1/32` permits
 /// loopback DB connectivity only while blocking all external networks.
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "the systemd-run properties are listed explicitly so each confinement choice is visible at the call site"
 )]

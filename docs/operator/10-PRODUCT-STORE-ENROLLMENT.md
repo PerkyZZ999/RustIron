@@ -5,7 +5,7 @@ Do it after [product enrollment](09-PRODUCT-ENROLLMENT.md) and the first site pr
 After this procedure, the host accepts signed product captures for the enrolled sites ([D-029](../decisions/D-029-product-write-gate.md)).
 
 [W371](../validation/S10-W371/README.md) records the first run on a fresh AlmaLinux 10.2 product host with the HTTPS lab store.
-That run wrote the schema 2 policy by hand. [W374](../validation/S10-W374/README.md) adds the schema 2 output to `packaging/enrollment-policy.py`.
+That run wrote the schema 2 policy by hand. [W374](../validation/S10-W374/README.md) adds the schema 2 output to the enrollment tool, now `rustiron-host enrollment-policy`.
 
 ## Scope and authority
 
@@ -42,7 +42,7 @@ Product restore probes stop after their repository check (W320). This procedure 
 | Operator (operator PC) | Writes the projection and computes its digest |
 | Operator (root on the host) | Installs the projection, the CA, the credentials, and the policy. Labels the port and enables the store units |
 | `rustiron plan destination-digest` | Validates a projection file and prints `destination_id` and `destination_policy_digest`. It reads one local file and opens no network connection |
-| `packaging/enrollment-policy.py` | Writes `policy.json` schema 2 from explicit values. It reads no private key and no projection |
+| `rustiron-host enrollment-policy` | Writes a schema 2 `policy.json` from explicit values, including the destination ID and projection digest |
 | Signer (operator PC) | Signs each capture grant for the enrolled destination ID and digest |
 
 ## Store prerequisites
@@ -142,7 +142,7 @@ The lab commands use [`w344_tls_store.sh`](../../lab/s10/w344_tls_store.sh). For
     Use the same values as the installed schema 1 policy ([09 step 3](09-PRODUCT-ENROLLMENT.md#procedure)), and add the pin of step 7:
 
     ```sh
-    python3 packaging/enrollment-policy.py policy --out DIR/policy.json \
+    target/product-staging/release/rustiron-host enrollment-policy policy --out DIR/policy.json \
         --host-id HOST --host-epoch EPOCH --profile-digest HEX \
         --requester rustiron_coordinator --requester-uid "$(id -u rustiron-coordinator)" \
         --issuer ISSUER --signer-policy-epoch SIGNER_EPOCH \
@@ -185,7 +185,7 @@ The lab commands use [`w344_tls_store.sh`](../../lab/s10/w344_tls_store.sh). For
 | Backend authority with the actual principals (lab: `python3 lab/s10/w344_authority.py <account> <other account>`) | Each check passes. The capture principal gets 403 for each write and delete of `config` and `keys/*` |
 | `restic cat config --no-lock` with the fetch principal, on the PC | The ID is the `repository_id` of the projection |
 | First signed capture through the coordinator | `succeeded`. `capture-status` shows the snapshot ID and `retention_days` |
-| `rustiron-executor receipt-export OP`, then `python3 scripts/check_receipt.py` on the PC | `PASS: consistent self-attested receipt` |
+| `rustiron-executor receipt-export OP`, then `rustiron-host check-receipt RECEIPT.json --public-key HOST-receipt.pub` on the PC | `PASS: consistent self-attested, signed receipt` and the recorded key fingerprint |
 | Store object versions of the new snapshot (store administration tool) | Each new object has COMPLIANCE retention until its write time plus `retention_days` |
 | `ausearch --input-logs -m AVC,USER_AVC,SELINUX_ERR -ts boot` | No denial in the capture, store relay, admin helper, or job credential domains |
 

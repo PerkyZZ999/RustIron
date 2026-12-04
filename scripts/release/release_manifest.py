@@ -15,6 +15,7 @@ import tempfile
 
 
 METADATA = {"SHA256SUMS", "SHA256SUMS.sig"}
+HOST_TOOL = "usr/libexec/rustiron/rustiron-host"
 
 
 class InvalidPackage(Exception):

@@ -1,6 +1,7 @@
 //! B05 (W251): after an unknown apply outcome the CLI waits, bounded, for the
 //! operation's recorded state through the coordinator's status read.
 
+use crate::mock_server::{Server, stopped};
 use rustiron_contracts::{
     ErrorCode, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, ReadCommand, ReadData, Response,
     apply::decode_apply_request,
@@ -78,10 +79,10 @@ impl Fixture {
     /// so the outcome is unknown); each later one answers a status read with
     /// the next state (`None` = unknown operation error). Returns the number
     /// of status reads served once the client stops connecting.
-    fn server(&self, states: Vec<Option<OutcomeState>>) -> thread::JoinHandle<usize> {
+    fn server(&self, states: Vec<Option<OutcomeState>>) -> Server<usize> {
         let listener = rustiron_control::bind(&self.socket).unwrap();
         listener.set_nonblocking(true).unwrap();
-        thread::spawn(move || {
+        Server::spawn(move |stop| {
             let mut served = 0;
             let mut idle = Instant::now();
             let mut first = true;
@@ -103,7 +104,7 @@ impl Fixture {
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        if idle.elapsed() > Duration::from_secs(8) {
+                        if stopped(&stop) || idle.elapsed() > Duration::from_secs(8) {
                             return served;
                         }
                         thread::sleep(Duration::from_millis(5))

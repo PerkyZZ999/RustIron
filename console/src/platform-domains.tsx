@@ -130,6 +130,7 @@ function DomainRow({
           to="/domains/$hostname"
           params={{ hostname: dom.hostname }}
           translate="no"
+          data-morph={`/domains/${dom.hostname}`}
         >
           {dom.hostname}
         </Link>
@@ -177,34 +178,35 @@ function DomainsList({
   const bulk = domains.filter(renewable).length > 1;
   return (
     <div className="flex flex-col gap-4">
-      <ListToolbar
-        hidden={!big}
-        filters={
-          <FilterChips
-            label="Show"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: "all", label: "All", count: domains.length },
-              { value: "attention", label: "Needs a look", count: needsLook },
-              { value: "fine", label: "Fine", count: domains.length - needsLook },
+      {!big ? null : (
+        <ListToolbar
+          filters={
+            <FilterChips
+              label="Show"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "all", label: "All", count: domains.length },
+                { value: "attention", label: "Needs a look", count: needsLook },
+                { value: "fine", label: "Fine", count: domains.length - needsLook },
+              ]}
+            />
+          }
+        >
+          <ListControls
+            count={domains.length}
+            searchLabel="Find a domain"
+            query={query}
+            onQuery={setQuery}
+            sort={sort}
+            onSort={setSort}
+            sorts={[
+              { value: "attention", label: "Needs a look first" },
+              { value: "name", label: "Name A–Z" },
             ]}
           />
-        }
-      >
-        <ListControls
-          count={domains.length}
-          searchLabel="Find a domain"
-          query={query}
-          onQuery={setQuery}
-          sort={sort}
-          onSort={setSort}
-          sorts={[
-            { value: "attention", label: "Needs a look first" },
-            { value: "name", label: "Name A–Z" },
-          ]}
-        />
-      </ListToolbar>
+        </ListToolbar>
+      )}
       <ListArea
         label="Domains"
         noun="domains"
@@ -215,13 +217,14 @@ function DomainsList({
           setFilter("all");
         }}
         top={
-          <PageCheck
-            enabled={bulk}
-            selection={selection}
-            wholeList={paged.pageCount === 1}
-            pageIds={paged.rows.filter(renewable).map((d) => d.hostname)}
-            noun="domains"
-          />
+          bulk ? (
+            <PageCheck
+              selection={selection}
+              pageCount={paged.pageCount}
+              pageIds={paged.rows.filter(renewable).map((d) => d.hostname)}
+              noun="domains"
+            />
+          ) : null
         }
         bottom={
           <BulkBar

@@ -44,4 +44,4 @@ Each finding names:
 
 A listed unit that is not loaded on this host (for example the lab executor on a product host) is skipped. A site's PHP pool is socket-activated: an idle pool's service is `inactive`, which is `ok`; only `failed` is a finding.
 
-As an unprivileged account, the command cannot read `sshd -T` or ask firewalld, so those two checks report `unknown` with the operator command to run. That is the intended result: Rustiron does not widen its access to read them. Drift from the Rustiron firewall zone is checked as root with `packaging/firewall-zone.py --check` ([page 28](../operator/28-FIREWALL-ZONE.md), [W568](../validation/S10-W568/README.md)).
+As an unprivileged account, the command reports `unknown` when its permissions prevent the `sshd -T` or firewalld checks. Run the staged `rustiron-host firewall-zone --check` as root to check firewall drift. [Firewall procedure](../operator/28-FIREWALL-ZONE.md) · [W568](../validation/S10-W568/README.md)

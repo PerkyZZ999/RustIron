@@ -149,7 +149,7 @@ A capture whose retention drifted can therefore leave `running`. The settled row
 A replay of a settled capture replies `failed` with `unclaimed_snapshot_id` ([D-032](../decisions/D-032-power-cut-serving-and-reply-states.md)). Each `failed` capture replies `failed`, not `untouched`, and exits 5.
 The receipt of a settled capture has `state` `failed`, `snapshot_id` null, and an `unclaimed_snapshot` object with `claimed` false.
 Its `artifacts_complete` field is `unknown`. No restore, retention, or manifest claim follows from the unclaimed snapshot.
-`check_receipt.py` refuses an `unclaimed_snapshot` beside a success claim or a snapshot ID.
+`rustiron-host check-receipt` refuses an `unclaimed_snapshot` beside a success claim or a snapshot ID.
 
 The settlement uses the authority of the other admin recovery commands: root, the executor stopped, and the journal writer lock.
 The settlement is not a signed verb, because it records no effect and claims nothing.

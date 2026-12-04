@@ -71,7 +71,7 @@ A dry run on the PC compares a CyberPanel zone export with the live answers befo
 [W560](../validation/S10-W560/README.md) proves slice 1 on a lab copy, with each step run by hand:
 
 - PowerDNS 5.1.5 installs from [`rustiron-powerdns-auth-51.repo`](../../packaging/repos/rustiron-powerdns-auth-51.repo), and only the three named packages come from it. The key is pinned by SHA-256 and fingerprint `9FAA A557 7E8F CF62 093D 036C 1B0C 6205 FD38 0FBB`.
-- `enrollment-policy.py dns` adds the section to an enrolled host's policy, and `rustiron-executor dns-config` prints the file, installed `root:pdns` 0640.
+- `rustiron-host enrollment-policy dns` adds the section to a policy copy. `rustiron-executor dns-config` prints the PowerDNS configuration for installation as `root:pdns` with mode 0640.
 - The SQLite database comes from the packaged `schema.sqlite3.sql`. `pdns` runs as `pdns_t`, answers authoritatively, and refuses recursion.
 - A lab secondary transferred with TSIG after NOTIFY; an unsigned transfer and one from an unlisted address were refused.
 - 5.1 `pdnsutil` commands are `zone create`, `rrset replace ZONE NAME TYPE TTL CONTENT...` (full names), `zone increase-serial`, `tsigkey generate|activate`, and `metadata get|set`. A new zone needs `pdns_control rediscover`, and each changed name needs `pdns_control purge NAME$`.

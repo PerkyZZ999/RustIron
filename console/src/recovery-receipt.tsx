@@ -15,7 +15,7 @@ import { Fragment, type ReactNode } from "react";
 import { useData } from "./data";
 import { liveReceipt, type LiveReceipt } from "./live";
 import { type Mark } from "./fixture";
-import { Crumbs, Glyph, Page } from "./ui";
+import { Crumbs, Glyph, Page, FactPanel, NotObserved } from "./ui";
 import { Missing } from "./page-parts";
 
 type ReceiptField = {
@@ -354,25 +354,13 @@ function LiveReceiptPage({ record }: { record: LiveReceipt }) {
               </Link>
             </p>
           </section>
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Not in this observation</h2>
-            </div>
-            <ul className="list">
-              <li>
-                <Glyph icon={CircleMinus} />
-                Sandbox identity, cleanup result and phase timings
-              </li>
-              <li>
-                <Glyph icon={CircleMinus} />
-                Attester key
-              </li>
-              <li>
-                <Glyph icon={CircleMinus} />
-                Signed receipt bytes
-              </li>
-            </ul>
-          </section>
+          <NotObserved
+            items={[
+              "Sandbox identity, cleanup result and phase timings",
+              "Attester key",
+              "Signed receipt bytes",
+            ]}
+          />
         </aside>
       </div>
     </Page>
@@ -434,46 +422,36 @@ function FixtureReceiptPage() {
           ))}
         </section>
         <aside className="stack">
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Restore environment</h2>
-            </div>
-            <dl className="kv">
-              <dt>Sandbox</dt>
-              <dd>sbx-probe-v1 · new, no egress</dd>
-              <dt>Physical host</dt>
-              <dd>lab-02 (separate VM)</dd>
-              <dt>Cleanup</dt>
-              <dd>
-                <span className="state ok">
-                  <Glyph icon={CircleCheck} />
-                  Verified 11:31
-                </span>
-              </dd>
-              <dt>Attester</dt>
-              <dd>
-                executor on lab-02 · key <code>SHA256:Lx2…9ae</code>
-                <p className="cap">Self-attested. This is not independent evidence.</p>
-              </dd>
-            </dl>
-          </section>
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Timing</h2>
-            </div>
-            <dl className="kv tnum">
-              <dt>Snapshot age at test</dt>
-              <dd>9 h 20 m</dd>
-              <dt>RPO target</dt>
-              <dd>24 h target; daily capture, not yet measured</dd>
-              <dt>Fetch</dt>
-              <dd>2 m 10 s</dd>
-              <dt>Decrypt</dt>
-              <dd>Failed after 14 s</dd>
-              <dt>Restore</dt>
-              <dd className="muted">Not run</dd>
-            </dl>
-          </section>
+          <FactPanel title="Restore environment">
+            <dt>Sandbox</dt>
+            <dd>sbx-probe-v1 · new, no egress</dd>
+            <dt>Physical host</dt>
+            <dd>lab-02 (separate VM)</dd>
+            <dt>Cleanup</dt>
+            <dd>
+              <span className="state ok">
+                <Glyph icon={CircleCheck} />
+                Verified 11:31
+              </span>
+            </dd>
+            <dt>Attester</dt>
+            <dd>
+              executor on lab-02 · key <code>SHA256:Lx2…9ae</code>
+              <p className="cap">Self-attested. This is not independent evidence.</p>
+            </dd>
+          </FactPanel>
+          <FactPanel title="Timing" kv="tnum">
+            <dt>Snapshot age at test</dt>
+            <dd>9 h 20 m</dd>
+            <dt>RPO target</dt>
+            <dd>24 h target; daily capture, not yet measured</dd>
+            <dt>Fetch</dt>
+            <dd>2 m 10 s</dd>
+            <dt>Decrypt</dt>
+            <dd>Failed after 14 s</dd>
+            <dt>Restore</dt>
+            <dd className="muted">Not run</dd>
+          </FactPanel>
           <section className="panel">
             <div className="panel-head">
               <h2>Safe next step</h2>

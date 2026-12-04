@@ -4,7 +4,7 @@ Version: 0.3.
 Updated: 2026-11-03, America/Toronto.
 The owner identifies this brief as the product source of truth.
 The [decision register](decisions/DECISIONS.md#d-018--product-goal-documentation-and-agent-autonomy) records the authorized scope revision.
-The [roadmap](planning/ROADMAP.md) is the only delivery plan and task queue.
+The [release plans](planning/README.md) define delivery tasks by version.
 
 Rustiron is an open-source hosting panel built with Rust and TypeScript.
 Rustiron replaces required CyberPanel hosting workflows and improves operational safety, recovery, usability, and agent automation.
@@ -310,7 +310,7 @@ Console writes and remote sessions need their own authentication, authorization,
 ## 11. MVP, phases, and evidence gates
 
 The Core proof, production pilot, usable panel, and full replacement are separate milestones.
-The [roadmap](planning/ROADMAP.md) contains their tasks and acceptance contracts.
+The [roadmap archive](planning/ROADMAP.md#item-details) preserves their acceptance contracts.
 Historical G0–G6 labels remain traceability identifiers, not competing plans.
 
 ### 11.1 Prototype scope guardrail
@@ -382,15 +382,15 @@ No unresolved Critical/High security defect enters production.
 
 ## 16. Review questions for the next architecture session
 
-Architecture work answers the next concrete blocker in the roadmap.
+Architecture work answers the next concrete blocker in the version plan.
 Resolve the smallest ownership, isolation, recovery, integration, or authority question that prevents a milestone exit.
 Existing review questions and original rationale remain in the preserved source.
-Do not restart product discovery or create another roadmap.
+Continue from the accepted product scope and the current version plan.
 
 ## Source and provenance notes
 
 The owner-supplied brief and independent reviews established the original fact set.
-The [roadmap](planning/ROADMAP.md) retains all slice, feature-card, and parity identifiers.
+The [roadmap archive](planning/ROADMAP.md) retains all slice, feature-card, and parity identifiers.
 Git preserves the original brief and retired planning detail at `49e0c7b`.
 
 Historical research claims retain their dated scope.

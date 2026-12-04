@@ -284,7 +284,7 @@ export function liveMigrations(observation: Observation): MigrationRecord[] {
         { name: `Runtime ${app.runtimeProfile}`, source: "observed" },
         { name: `Active release ${app.currentRelease}`, source: "observed" },
       ],
-      note: "Observed EmDash 1.6.0 workload on this host. Run packaging/wordpress-to-emdash.py offline for new WXR migrations.",
+      note: "Observed EmDash 1.6.0 workload on this host. Run rustiron-host wordpress-to-emdash offline for new WXR plans.",
     }));
   return [...emdashRows, ...opRows];
 }

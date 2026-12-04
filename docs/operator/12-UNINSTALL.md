@@ -1,7 +1,7 @@
 # Uninstall the product
 
 This page tells the operator how to remove a Rustiron product installation from an AlmaLinux 10 host.
-The tool is [packaging/uninstall-product.py](../../packaging/uninstall-product.py). It removes only what [packaging/install-product.py](../../packaging/install-product.py) installed.
+Use `rustiron-host uninstall-product`. It uses the record from [host installation](../../packaging/README.md#host-installation). [W927](../validation/S10-W927/README.md) records the native rehearsal.
 [W385](../validation/S10-W385/README.md) records the rehearsal on a product host.
 [W387](../validation/S10-W387/README.md) records a full uninstallation that keeps an ejected site serving ([D-037](../decisions/D-037-independent-eject.md)).
 
@@ -23,7 +23,14 @@ It refuses before the first change when one of these facts is true:
 - The Rustiron include serves a site that stops serving with the parent choice, and the operator did not acknowledge it.
 
 The command prints every refusal reason with `REFUSED` and exits with status 1.
-On a host without the record, `install-product.py` did not install the product. The uninstaller refuses that host.
+The uninstaller requires a valid install record.
+
+Use the staged Rust preflight to inspect the recorded payload, units, journal, SELinux policy, archive destination, and OLS serving disposition. The JSON report includes the selected parent digest, standalone vhost digests, and any certificate leaf fingerprints. `uninstall-product` adds the ordered actions. Use `--json` for a machine-readable dry run. The command takes the updater's host lock before applying and checks the journal again after management stops. [W923](../validation/S10-W923/README.md) · [W924](../validation/S10-W924/README.md) · [W926](../validation/S10-W926/README.md)
+
+```sh
+target/product-staging/release/rustiron-host uninstall-preflight --ols-parent keep --json
+target/product-staging/release/rustiron-host uninstall-product --ols-parent keep --leave-managed-sites
+```
 
 ## Choose the OLS parent
 
@@ -143,7 +150,7 @@ The command prints nothing and exits with status 0 when every file matches.
 
 WARNING: `--destroy-evidence` deletes the evidence instead. Without the job credentials, no one can open the backup repositories of the sites. Without the journal, no later re-adoption can prove ownership. The flag never changes site data.
 
-NOTE: After the uninstallation, no one can sign a receipt for this installation. Check its receipts with the archived public key or with your off-host record of it: `python3 scripts/check_receipt.py RECEIPT.json --public-key ed25519.pub` ([W392](../validation/S10-W392/README.md)). A new installation makes a new key. Keep each public key with its installation dates.
+NOTE: After the uninstallation, no one can sign a receipt for this installation. To verify its receipts, run `rustiron-host check-receipt RECEIPT.json --public-key ed25519.pub` with the archived public key or your off-host record. A new installation makes a new key. Keep each public key with its installation dates. [W392](../validation/S10-W392/README.md)
 
 NOTE: The archive keeps the numeric owner of the coordinator files. A later installation can give the same number to the new coordinator account. `METADATA` keeps the owner of the archive time.
 
@@ -159,24 +166,24 @@ NOTE: The archive keeps the numeric owner of the coordinator files. A later inst
 
 1. Settle each unresolved operation with the [after power loss](11-AFTER-POWER-LOSS.md) page. The uninstaller refuses an unresolved operation.
 2. Eject each site that must keep serving without Rustiron. Use the `site_eject` verb with a signed request. Or, with `keep`, plan to pass `--leave-managed-sites`.
-3. Get the source tree of the installed build. Run the uninstaller from that tree, as root.
-4. If the `rustiron` firewall zone is the default, put `public` back with `python3 packaging/firewall-zone.py --restore --apply` ([page 28](28-FIREWALL-ZONE.md)). The uninstaller does not change the firewall.
+3. Get the source tree of the installed build and [build the staged host binary](../../packaging/README.md#rustiron-product-staging). Run the uninstaller as root.
+4. If the `rustiron` firewall zone is the default, put `public` back with `target/product-staging/release/rustiron-host firewall-zone --restore --apply` ([page 28](28-FIREWALL-ZONE.md)). The uninstaller does not change the firewall.
 
 ## Uninstall
 
 1. Print the plan:
 
    ```sh
-   python3 packaging/uninstall-product.py --ols-parent keep
+   target/product-staging/release/rustiron-host uninstall-product --ols-parent keep --leave-managed-sites
    ```
 
    The command changes nothing. The first line is `DRY RUN`. Each line after it names one fact or one action.
-2. Read each line. `SERVES` names a site that keeps serving. `STANDALONE` names an ejected site that the standalone parent serves. `UNSERVED` names a site that stops serving. `TENANT` names a site folder that stays. `KEEP` names an item of the serving set. `ABSENT` names a recorded file that is missing. `STOP and DISABLE` names the units that stop: the management timers (scheduled capture, WordPress jobs, alert check-in) before the services, so no enabled timer outlives its service ([W511](../validation/S10-W511/README.md)).
+2. Read each line. `SERVES` names a site that keeps serving. `STANDALONE` names an ejected site that the standalone parent serves. `UNSERVED` names a site that stops serving. `ABSENT` names a recorded file that is missing. `STOP and DISABLE` lists management timers before services, so no enabled timer outlives its service. [W511](../validation/S10-W511/README.md)
 3. If the plan has `REFUSED` lines, correct each cause, then do step 1 again.
 4. Apply the plan:
 
    ```sh
-   python3 packaging/uninstall-product.py --ols-parent keep --apply
+   target/product-staging/release/rustiron-host uninstall-product --ols-parent keep --leave-managed-sites --apply
    ```
 
    The command prints each action before it runs it. The last line is `PASS management removed; the serving set stays`.
@@ -197,15 +204,17 @@ With ejected sites, the last line is `PASS uninstalled; lshttpd.service serves <
 | `--accept-unresolved` | Archive the journal with its unresolved operations. The operations stay unresolved in the archive |
 | `--destroy-evidence` | Delete the evidence instead of the archive move |
 | `--apply` | Act. Without it, the command prints the plan only |
+| `--json` | Print the dry run as JSON |
 
 ## After a failed run
 
-The uninstaller stops at the first failed action. It rolls nothing back. The lines before `FAILED` name the actions that ran.
+The uninstaller stops at the first failed action. It rolls nothing back. The lines before `FAILED` show the actions it attempted. A failed action may have made changes.
 
-- Correct the cause, then run the same command again. The next run reports files that are gone as `ABSENT`.
+- If the install record is still in place, correct the cause and inspect a fresh dry run before applying again. It reports files that are gone as `ABSENT`.
 - If the package parent or the standalone parent is in place already, the next run reports `RESTORED` and resets its SELinux label.
 - A standalone vhost copy of a failed run is accepted when it has the same bytes. Another folder with the account name in `/usr/local/lsws/conf/vhosts` is refused.
-- The failed run can leave an archive folder without `MANIFEST`. Keep that folder. The next run makes a new folder.
+- The failed run can leave an archive folder without `MANIFEST`. Keep that folder. A later apply makes a new folder.
+- If `package` already archived the install record, use the incomplete archive and action output to inspect what ran. Recover or finish the remaining host steps from that evidence before considering the removal complete.
 
 ## Install again on the same host
 
@@ -213,7 +222,7 @@ The installer accepts `/srv/sites` only as an empty mount point (W361). After an
 
 1. Move the old site file system away from `/srv/sites`, or keep it unmounted on its disk.
 2. Mount a new empty XFS file system with `usrquota` at `/srv/sites` ([sites file system](09-PRODUCT-ENROLLMENT.md#sites-file-system)).
-3. Install with `install-product.py` as before.
+3. Follow [host installation](../../packaging/README.md#host-installation).
 4. Enroll the host with a new host epoch ([product enrollment](09-PRODUCT-ENROLLMENT.md)).
 5. Provision sites with new site IDs, because the old site accounts, databases, and file context rules hold the old IDs.
 

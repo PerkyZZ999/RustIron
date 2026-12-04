@@ -2,6 +2,7 @@
 //! rechecks the served site and its capture in one transaction; its steps
 //! and rollback are recorded before and after each effect. Real SQLite; no
 //! host effects.
+use crate::support;
 use rustiron_contracts::approval::{
     ComponentSlug, ComponentVersion, Hostname, SiteId, UpdateComponent, UpdateKind,
 };
@@ -16,11 +17,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
 use support::*;
 
 const SNAPSHOT: &str = "89f5ad054604acf1033adc33725d0a96c5b609225525bda3bff495d4cc61f3ad";

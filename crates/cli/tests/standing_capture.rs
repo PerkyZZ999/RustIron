@@ -3,6 +3,7 @@
 //! coordinator. The CLI grants nothing; the executor checks are tested in
 //! the executor's product-profile suite.
 
+use crate::mock_server::{Server, stopped};
 use rustiron_contracts::{
     ApiError, ErrorCode, Id, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, ReadCommand, ReadData,
     Response,
@@ -156,10 +157,10 @@ fn coordinator(
     socket: &std::path::Path,
     journal: Arc<Mutex<Journal>>,
     plan: Vec<u8>,
-) -> thread::JoinHandle<()> {
+) -> Server<()> {
     let listener = rustiron_control::bind(socket).unwrap();
     listener.set_nonblocking(true).unwrap();
-    thread::spawn(move || {
+    Server::spawn(move |stop| {
         let mut idle = Instant::now();
         loop {
             match listener.accept() {
@@ -228,7 +229,7 @@ fn coordinator(
                     write(&mut stream, &encode_response(&response).unwrap());
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if idle.elapsed() > Duration::from_secs(3) {
+                    if stopped(&stop) || idle.elapsed() > Duration::from_secs(3) {
                         return;
                     }
                     thread::sleep(Duration::from_millis(5));

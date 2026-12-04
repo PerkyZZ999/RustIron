@@ -88,10 +88,7 @@ pub fn write_wp_config(layout: &SiteLayout) -> Result<String, ExecutorError> {
     let directory = files::open_traversable_directory(&html, uid)?;
     let mut salts = String::new();
     for name in SALT_NAMES {
-        let mut random = [0_u8; 32];
-        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-            .map_err(|_| ExecutorError::Unavailable)?;
-        let value: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let value = crate::generation::random_hex_n::<32>()?;
         salts.push_str(&format!("define('{name}', '{value}');\n"));
     }
     let text = WP_CONFIG_TEMPLATE.replace("@SALTS@\n", &salts);
@@ -430,8 +427,5 @@ pub(crate) fn handover_text(host: &Hostname, secret: &str) -> String {
 
 /// 24 random bytes as 48 lowercase hex digits; [`crate::redaction`] keys on this shape.
 pub(crate) fn random_secret() -> Result<String, ExecutorError> {
-    let mut random = [0_u8; 24];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
+    crate::generation::random_hex_n::<24>()
 }

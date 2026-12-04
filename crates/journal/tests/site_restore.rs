@@ -3,6 +3,7 @@
 //! transaction; its attempts and steps are recorded before and after each
 //! effect, and an open restore holds back the site's other verbs. Real
 //! SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{
     ComponentSlug, ComponentVersion, Hostname, RestoreScope, SiteId, SnapshotId, UpdateComponent,
     UpdateKind,
@@ -19,11 +20,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
 use support::*;
 
 const OLD_SNAPSHOT: &str = "89f5ad054604acf1033adc33725d0a96c5b609225525bda3bff495d4cc61f3ad";

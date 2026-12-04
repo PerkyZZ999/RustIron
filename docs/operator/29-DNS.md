@@ -39,7 +39,7 @@ dnf install pdns pdns-backend-sqlite pdns-tools
 
 ```sh
 install -d -m 0700 /root/dns-enroll
-python3 packaging/enrollment-policy.py dns --policy /etc/rustiron/policy.json \
+target/product-staging/release/rustiron-host enrollment-policy dns --policy /etc/rustiron/policy.json \
     --out /root/dns-enroll/policy.json --dns-listen 203.0.113.10 \
     --dns-name-servers ns1.example.com,ns2.example.com --dns-hostmaster hostmaster.example.com \
     --dns-secondaries 198.51.100.53 --dns-tsig-key rustiron-axfr --dns-soa 10800,3600,604800,3600
@@ -81,14 +81,14 @@ The command prints the key's secret once:
 
 Rustiron never reads or logs the secret.
 
-Apply the firewall zone again so that it allows DNS ([page 28](28-FIREWALL-ZONE.md)): `python3 packaging/firewall-zone.py --apply`. The zone allows `dns` because the `dns` section is now enrolled.
+Apply the firewall zone again so that it allows DNS ([page 28](28-FIREWALL-ZONE.md)): `target/product-staging/release/rustiron-host firewall-zone --apply`. The zone allows `dns` because the `dns` section is now enrolled.
 
 ## Import a zone
 
 The two DNS builders produce the existing schema 1 `lab_only` plans. They read local input and write canonical plan bytes to stdout.
 
 1. Write the zone as a canonical zone file: one record per line, `<owner.> <ttl> IN <TYPE> <rdata>`, sorted bytewise, unique, ending in a newline, with one SOA and the apex NS set. The grammar is in the [DNS design](../technical/DNS.md#as-implemented-w551).
-   - From a PowerDNS listing (for example, CyberPanel's): `pdnsutil zone list example.com | python3 packaging/dns-zone-sets.py canonical > zone.txt`.
+   - From a PowerDNS listing (for example, CyberPanel's): `pdnsutil zone list example.com | rustiron-host dns-zone-sets canonical > zone.txt`, with the host tool from the installed build (`/usr/libexec/rustiron/rustiron-host`) or a [staged build](24-WORDPRESS-UPDATE.md#prepare-the-recipe-operator-pc).
    - The tool handles root-origin names and legacy TXT formatting in PowerDNS 5.0 listings. Compare the canonical export with authoritative source answers before signing. [W581](../validation/S10-W581/README.md) shows the comparison.
    - The import replaces the SOA's names and timers and the apex NS set with the enrolled values. The file's serial is kept and then raised.
 2. Copy it to the host as root, without any group or other access, at `/var/lib/rustiron/dns-intake/<zone>/zone.txt` (folder 0700, file 0600).
@@ -124,8 +124,8 @@ An import left `intent` by a stopped executor is settled with `rustiron-executor
 1. Read the current sets of the owned zone on the host (read only):
 
    ```sh
-   runuser -u pdns -- pdnsutil zone list example.com | python3 packaging/dns-zone-sets.py sets example.com
-   runuser -u pdns -- pdnsutil zone list example.com | python3 packaging/dns-zone-sets.py set example.com www.example.com. A
+   runuser -u pdns -- pdnsutil zone list example.com | /usr/libexec/rustiron/rustiron-host dns-zone-sets sets example.com
+   runuser -u pdns -- pdnsutil zone list example.com | /usr/libexec/rustiron/rustiron-host dns-zone-sets set example.com www.example.com. A
    ```
 
    Each set has its SHA-256; a set that does not exist is `absent`. Mail sets (MX, the apex TXT, `_domainkey`, `_dmarc`) are marked `[MAIL]`.

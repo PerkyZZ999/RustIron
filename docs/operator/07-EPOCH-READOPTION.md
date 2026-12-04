@@ -42,7 +42,7 @@ WARNING: Do not delete or move the admission mark. If the mark is absent, `initi
 1. Stop the executor. Save the ownership record of each site and the OLS status: `/usr/libexec/rustiron/rustiron-executor export SITE > export-SITE.json` in the root shell, and `systemd-run --wait --pipe --quiet /usr/libexec/rustiron/rustiron-executor ols-status --admin-helper | cat > ols-status.json`. Record the SHA-256 of each file. Each re-adoption plan names one of these digests. After the rotation, `export` refuses the site.
 2. Stop the management services: `systemctl stop rustiron-coordinator.service rustiron-executor.service`. Keep `rustiron-admin-helper.service` and `lshttpd.service` running. The sites keep serving.
 3. Record the digests: `sha256sum /var/lib/rustiron/executor/* /var/lib/rustiron/admission/admission-mark`.
-4. Write `policy.json` again with `packaging/enrollment-policy.py`. Change only `--host-epoch`. Measure the other values again, as in [09-PRODUCT-ENROLLMENT](09-PRODUCT-ENROLLMENT.md#values-to-measure-and-choose).
+4. Write `policy.json` again with `rustiron-host enrollment-policy policy`. Change only `--host-epoch`. Measure the other values again, as in [09-PRODUCT-ENROLLMENT](09-PRODUCT-ENROLLMENT.md#values-to-measure-and-choose).
 5. Compare the new file with the installed one. After you put the old epoch back into the new file, `cmp` must report no difference.
 6. Install the file: `install -o root -g root -m 0600 DIR/policy.json /etc/rustiron/policy.json`, then `restorecon -R /etc/rustiron`.
 7. Make a root-only archive folder, for example `install -d -m 0700 ARCHIVE/executor ARCHIVE/admission`.

@@ -24,11 +24,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
+use crate::support;
 use support::*;
 
 const DAY: u64 = 24 * 3600;

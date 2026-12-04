@@ -97,7 +97,7 @@ pub(crate) fn walk(input: impl Read, out: &mut impl Write, limits: Limits) -> Re
             let mut hasher = Sha256::new();
             archive.content(|chunk| hasher.update(chunk))?;
             let digest: [u8; 32] = hasher.finalize().into();
-            entry.sha256 = Some(digest.iter().map(|b| format!("{b:02x}")).collect());
+            entry.sha256 = Some(super::format::lower_hex(&digest));
         } else {
             archive.content(|_| {})?;
         }

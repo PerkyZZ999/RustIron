@@ -138,6 +138,13 @@ describe("Self-hosted Postfix/Dovecot Email backend & UI (W631)", () => {
         makeMailReq(`/api/mail/mailboxes/${createdBody.mailbox.id}`, "PATCH", { enabled: "no" }),
       );
       expect(mistyped.status).toBe(400);
+      const empty = await mail.mutateMailbox(
+        makeMailReq(`/api/mail/mailboxes/${createdBody.mailbox.id}`, "PATCH", {}),
+      );
+      expect([empty.status, ((await empty.json()) as { error: string }).error]).toEqual([
+        400,
+        "INVALID_REQUEST",
+      ]);
 
       // Edit quota + password + suspend.
       const patched = await mail.mutateMailbox(

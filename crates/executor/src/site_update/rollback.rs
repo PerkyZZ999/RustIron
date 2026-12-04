@@ -1,6 +1,7 @@
 //! W882 (item 121): an update's rollback: the code, the database restore, and the fetched dumps.
 
 use super::*;
+use crate::site_fetch;
 
 /// Moves each component's `name(...)` folder, when present, from `html`
 /// into the site's `tmp` by descriptor, then removes them as the site in
@@ -114,30 +115,6 @@ pub(crate) fn rollback(context: &UpdateContext<'_>) -> Result<(), ExecutorError>
     )
 }
 
-/// The fetched tree and the import folder in the site's `tmp`.
-pub(super) const FETCH_FOLDERS: [&str; 2] = [crate::layout::CLONE_RESTORE_DIR, "import"];
-
-/// Removes `FETCH_FOLDERS` from the site's `tmp` as the site.
-pub(crate) fn clear_fetch(layout: &SiteLayout, level: &str) -> Result<(), ExecutorError> {
-    let tmp = layout.root.join("tmp");
-    let mut args = provision::unpack_properties(&layout.account, level, provision::path_str(&tmp)?);
-    args.extend(["--", "/usr/bin/rm", "-rf", "--one-file-system", "--"].map(String::from));
-    for folder in FETCH_FOLDERS {
-        args.push(provision::path_str(&tmp.join(folder))?.to_owned());
-    }
-    let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-    provision::run("/usr/bin/systemd-run", &borrowed)
-}
-
-/// A store job's unit name: `rustiron-<kind>-<account>-<step>-<random>`.
-pub(crate) fn store_unit(kind: &str, account: &str, step: &str) -> Result<String, ExecutorError> {
-    let mut random = [0_u8; 4];
-    rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-        .map_err(|_| ExecutorError::Unavailable)?;
-    let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(format!("rustiron-{kind}-{account}-{step}-{suffix}"))
-}
-
 /// W517 (D-084): the update's capture comes back into the site's own
 /// database. The enrolled destination must still be the one the capture
 /// wrote to. As for a clone (D-078), the store worker restores the
@@ -166,7 +143,7 @@ pub(super) fn restore_database(context: &UpdateContext<'_>) -> Result<(), Execut
     {
         return Err(failed("capture destination"));
     }
-    clear_fetch(&layout, &level)?;
+    site_fetch::clear_fetch(&layout, &level)?;
     let restored = (|| {
         let (size, count) = crate::store_network::site_restore_size(
             context.anchor,
@@ -174,7 +151,7 @@ pub(super) fn restore_database(context: &UpdateContext<'_>) -> Result<(), Execut
             site,
             &level,
             snapshot,
-            store_unit("update", &layout.account, "size")?,
+            site_fetch::unit_name("update", &layout, "size")?,
         )?;
         if !crate::restore::within_ceilings(size, count) {
             return Err(failed("restore size"));
@@ -185,83 +162,14 @@ pub(super) fn restore_database(context: &UpdateContext<'_>) -> Result<(), Execut
             site,
             &level,
             snapshot,
-            store_unit("update", &layout.account, "fetch")?,
+            site_fetch::unit_name("update", &layout, "fetch")?,
         )?;
-        import_fetched_dump(&layout, &level)
+        site_fetch::import_fetched_dump(&layout, &level, site_fetch::FetchedDump::WordPress)
     })();
-    let cleared = clear_fetch(&layout, &level);
+    let cleared = site_fetch::clear_fetch(&layout, &level);
     eprintln!(
         "{}",
         serde_json::json!({"scope": "site_update", "database_restored": restored.is_ok(), "fetch_cleared": cleared.is_ok()})
     );
     restored
-}
-
-/// The fetched dump of the site's own root moves to `tmp/import` as the
-/// site, must be a single-link regular file of the site, and is imported.
-pub(crate) fn import_fetched_dump(layout: &SiteLayout, level: &str) -> Result<(), ExecutorError> {
-    let fetched_dump = layout
-        .root
-        .join("tmp")
-        .join(crate::layout::CLONE_RESTORE_DIR)
-        .join(provision::path_str(&layout.root)?.trim_start_matches('/'))
-        .join("tmp")
-        .join(crate::layout::CAPTURE_DUMP_FILE);
-    import_dump_file(layout, level, &fetched_dump)
-}
-
-/// Moves `fetched_dump` (inside the site's `tmp/`) to `tmp/import/` as the site
-/// account, checks it, and imports it as the site's own database user
-/// (`site-import`). W663-E3: app MariaDB restores use this too, never the
-/// MariaDB root socket, because a capture's dump is site-writable before upload.
-pub(crate) fn import_dump_file(
-    layout: &SiteLayout,
-    level: &str,
-    fetched_dump: &Path,
-) -> Result<(), ExecutorError> {
-    let uid = crate::import::site_uid(layout)?;
-    let tmp = layout.root.join("tmp");
-    let import = tmp.join("import");
-    for command in [
-        vec![
-            "/usr/bin/mkdir".to_owned(),
-            "--mode=0700".to_owned(),
-            "--".to_owned(),
-            provision::path_str(&import)?.to_owned(),
-        ],
-        vec![
-            "/usr/bin/mv".to_owned(),
-            "--no-clobber".to_owned(),
-            "--no-target-directory".to_owned(),
-            "--".to_owned(),
-            provision::path_str(fetched_dump)?.to_owned(),
-            provision::path_str(&import.join(crate::layout::CAPTURE_DUMP_FILE))?.to_owned(),
-        ],
-    ] {
-        let mut args =
-            provision::unpack_properties(&layout.account, level, provision::path_str(&tmp)?);
-        args.push("--".to_owned());
-        args.extend(command);
-        let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-        provision::run("/usr/bin/systemd-run", &borrowed)?;
-    }
-    let folder = files::open_child_directory(
-        &files::open_traversable_directory(&tmp, uid)?,
-        "import",
-        uid,
-    )?;
-    let stat = fs::statat(
-        &folder,
-        crate::layout::CAPTURE_DUMP_FILE,
-        fs::AtFlags::SYMLINK_NOFOLLOW,
-    )
-    .map_err(|_| failed("fetched dump"))?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
-        || stat.st_nlink != 1
-        || stat.st_uid != uid
-        || stat.st_size <= 0
-    {
-        return Err(failed("fetched dump"));
-    }
-    crate::import::import_dump(layout, stat.st_size as u64)
 }

@@ -1,11 +1,20 @@
 // W890 (item 129): split from recovery-pages.tsx. A snapshot artifact.
 import { Button } from "@/components/ui/button";
 import { Link } from "@/components/console/link";
-import { Download, CircleCheck, CircleDashed, CircleMinus, TriangleAlert } from "lucide-react";
+import { Download, CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import { useData } from "./data";
 import { liveSnapshot, type LiveSnapshot } from "./live";
 import { sites } from "./fixture";
-import { CopyId, Crumbs, EvidenceStrip, Glyph, Page, TableScroll } from "./ui";
+import {
+  CopyId,
+  Crumbs,
+  EvidenceStrip,
+  Glyph,
+  Page,
+  TableScroll,
+  FactPanel,
+  NotObserved,
+} from "./ui";
 import { Missing } from "./page-parts";
 
 const snapshotArtifacts = [
@@ -103,21 +112,12 @@ function LiveSnapshotPage({ record }: { record: LiveSnapshot }) {
             </p>
           ) : null}
         </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Not in this observation</h2>
-          </div>
-          <ul className="list">
-            <li>
-              <Glyph icon={CircleMinus} />
-              Artifact file list, sizes and digests
-            </li>
-            <li>
-              <Glyph icon={CircleMinus} />
-              Quiescence window and file/database skew
-            </li>
-          </ul>
-        </section>
+        <NotObserved
+          items={[
+            "Artifact file list, sizes and digests",
+            "Quiescence window and file/database skew",
+          ]}
+        />
       </div>
     </Page>
   );
@@ -197,50 +197,40 @@ function FixtureArtifactPage() {
               </table>
             </TableScroll>
           </section>
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Capture consistency</h2>
-            </div>
-            <dl className="kv tnum">
-              <dt>Method</dt>
-              <dd>Site PHP paused · DB single-transaction dump · file copy</dd>
-              <dt>Quiescence window</dt>
-              <dd>41 s (02:00:31–02:01:12)</dd>
-              <dt>File / DB skew</dt>
-              <dd>≤ 41 s, within the window</dd>
-              <dt>Services restored</dt>
-              <dd>Verified 02:01:14</dd>
-              <dt>Limitations</dt>
-              <dd>WordPress cron jobs scheduled inside the window run late</dd>
-            </dl>
-          </section>
+          <FactPanel title="Capture consistency" kv="tnum">
+            <dt>Method</dt>
+            <dd>Site PHP paused · DB single-transaction dump · file copy</dd>
+            <dt>Quiescence window</dt>
+            <dd>41 s (02:00:31–02:01:12)</dd>
+            <dt>File / DB skew</dt>
+            <dd>≤ 41 s, within the window</dd>
+            <dt>Services restored</dt>
+            <dd>Verified 02:01:14</dd>
+            <dt>Limitations</dt>
+            <dd>WordPress cron jobs scheduled inside the window run late</dd>
+          </FactPanel>
         </div>
         <aside className="stack">
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Repository</h2>
-            </div>
-            <dl className="kv">
-              <dt>Destination</dt>
-              <dd>offsite-b2</dd>
-              <dt>Location</dt>
-              <dd>Separate provider and account from lab-01</dd>
-              <dt>Independence</dt>
-              <dd>
-                <span className="state unknown">
-                  <Glyph icon={CircleDashed} />
-                  Unknown for this snapshot
-                </span>
-                <p className="cap">Last confirmed for snap_K2M9</p>
-              </dd>
-              <dt>Encryption</dt>
-              <dd>
-                Repository key · id <code>key_7Fp…</code> (key not shown)
-              </dd>
-              <dt>Tooling</dt>
-              <dd>restic 0.18.0</dd>
-            </dl>
-          </section>
+          <FactPanel title="Repository">
+            <dt>Destination</dt>
+            <dd>offsite-b2</dd>
+            <dt>Location</dt>
+            <dd>Separate provider and account from lab-01</dd>
+            <dt>Independence</dt>
+            <dd>
+              <span className="state unknown">
+                <Glyph icon={CircleDashed} />
+                Unknown for this snapshot
+              </span>
+              <p className="cap">Last confirmed for snap_K2M9</p>
+            </dd>
+            <dt>Encryption</dt>
+            <dd>
+              Repository key · id <code>key_7Fp…</code> (key not shown)
+            </dd>
+            <dt>Tooling</dt>
+            <dd>restic 0.18.0</dd>
+          </FactPanel>
           <section className="panel">
             <div className="panel-head">
               <h2>Receipts using this snapshot</h2>

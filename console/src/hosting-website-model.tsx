@@ -382,7 +382,7 @@ export function buildAppPackSnippet(form: WebsiteFormState): string | null {
       : form.runtime;
   return buildAppPackCmd({
     siteId: s,
-    releaseId: "rel-20261126-01",
+    releaseId: "<release_id>",
     topology: form.topology,
     runtime,
     database: isStatic ? "none" : form.database,
@@ -390,6 +390,7 @@ export function buildAppPackSnippet(form: WebsiteFormState): string | null {
     entrypoint: form.entrypoint,
     frontendRuntime: form.frontendRuntime,
     frontendEntrypoint: form.frontendEntrypoint,
+    healthPath: isStatic ? "/" : form.healthPath,
     blueGreen: form.ingress === "caddy" && form.blueGreen,
   });
 }

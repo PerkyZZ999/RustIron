@@ -2,6 +2,7 @@
 //! evidence its lock reader read back (the bucket default before and after,
 //! and each written object version with its mode and retain-until time), and
 //! a refused capture keeps its refusal code. Real SQLite; no host effects.
+use crate::support;
 use rustiron_contracts::approval::{Hostname, SiteId};
 use rustiron_journal::{
     CaptureConsistency, CaptureIntent, CaptureMethod, CaptureState, CaptureSuccess, FixtureJournal,
@@ -14,11 +15,6 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
-#[expect(
-    dead_code,
-    reason = "shared helpers; this suite needs no fixture operation"
-)]
-mod support;
 use support::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

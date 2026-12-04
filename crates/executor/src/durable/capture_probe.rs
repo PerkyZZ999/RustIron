@@ -296,13 +296,7 @@ impl Executor {
         if !restore::fetch_enrolled(&layout.account) {
             return Err(ExecutorError::Unavailable);
         }
-        let mut random = [0_u8; 3];
-        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-            .map_err(|_| ExecutorError::Unavailable)?;
-        let probe_account: String = random.iter().fold("rp_".to_owned(), |mut name, byte| {
-            name.push_str(&format!("{byte:02x}"));
-            name
-        });
+        let probe_account = format!("rp_{}", crate::generation::random_hex_n::<3>()?);
         let intent = ProbeIntent {
             operation_id: request.operation_id.clone(),
             idempotency_key: request.idempotency_key.clone(),

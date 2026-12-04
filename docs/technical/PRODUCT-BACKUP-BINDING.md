@@ -69,7 +69,7 @@ The executor opens the fixed leaf relative to the trusted directory descriptor.
 To enroll the destination, set `schema_version` to `2` in `policy.json`. Keep the required host and signer fields.
 Add a `product_backup` object with exactly `destination_id` and `destination_policy_digest`.
 Use the ID and digest of the reviewed projection. The v2 policy requires both files and disallows a lab backup enrollment.
-`packaging/enrollment-policy.py` writes this v2 policy from explicit values ([W374](../validation/S10-W374/README.md)). The [product store enrollment](../operator/10-PRODUCT-STORE-ENROLLMENT.md) gives the operator steps.
+`rustiron-host enrollment-policy policy` writes this v2 policy from explicit values. The [product store enrollment](../operator/10-PRODUCT-STORE-ENROLLMENT.md) gives the operator steps. [W374](../validation/S10-W374/README.md) · [W928](../validation/S10-W928/README.md)
 
 The executor validates the projection and compares its ID and computed digest with the pin.
 A missing, unsafe, malformed, or mismatched file refuses policy loading.
