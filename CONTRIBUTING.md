@@ -17,6 +17,7 @@ Keep these security invariants in every contribution:
 ## Local development prerequisites
 
 - Linux x86_64 with the Rust toolchain pinned in `rust-toolchain.toml`
+- [cargo-nextest](https://nexte.st/) for the Rust tests
 - Bun 1.4+ for `console/`
 - Python 3.11+ and OpenSSH (`ssh-keygen`) for packaging and release tests
 - Chromium (`/usr/bin/chromium` or `RUSTIRON_CHROMIUM`) for Playwright + axe WCAG 2.2 AA Console checks
@@ -29,7 +30,8 @@ Run from the repository root with `TMPDIR=/tmp`:
 cargo run --locked -q -p rustiron-build -- sqlite prepare --fetch
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-cargo test --locked --workspace --all-features
+cargo nextest run --locked --workspace --all-features   # one process per test (W1025)
+cargo test --locked --workspace --all-features --doc
 cargo fetch --locked
 cargo build --locked --offline -p rustiron-host
 target/debug/rustiron-host sbom generate target/ci-release-sbom.json
