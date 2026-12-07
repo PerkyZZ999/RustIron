@@ -18,16 +18,18 @@ export function openPrivateDatabase(
     mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
   }
   const db = new Database(dbPath);
+  db.exec(
+    "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON; PRAGMA trusted_schema = OFF; PRAGMA temp_store = MEMORY;",
+  );
   if (dbPath !== ":memory:") {
-    try {
-      chmodSync(dbPath, 0o600);
-    } catch {
-      // File may be created lazily on first write.
+    for (const suffix of ["", "-wal", "-shm"]) {
+      try {
+        chmodSync(`${dbPath}${suffix}`, 0o600);
+      } catch {
+        // Sidecar files may not exist yet before the first write.
+      }
     }
   }
-  db.exec(
-    "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
-  );
   const row = db.query("PRAGMA user_version").get() as { user_version?: number } | null;
   const currentVersion = row?.user_version ?? 0;
   if (currentVersion > maxVersion) {

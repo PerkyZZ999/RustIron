@@ -70,13 +70,15 @@ export function parseSessions(text: string): AgentSession[] {
 
 async function readSessions(): Promise<Response> {
   try {
-    // Fixed arguments only: sudo's own entries of the last 30 days.
+    // Fixed arguments only: sudo's own entries of the last 30 days, newest first so
+    // hitting MAX_JOURNAL_BYTES keeps recent sessions instead of dropping them.
+    // Ignore stderr so journald warnings can never fill an unread stderr pipe.
     const proc = Bun.spawn(
-      ["journalctl", "_COMM=sudo", "--since", "-30d", "-o", "json", "--no-pager", "-q"],
-      { stdout: "pipe", stderr: "pipe", timeout: 4_000 },
+      ["journalctl", "_COMM=sudo", "--since", "-30d", "-r", "-o", "json", "--no-pager", "-q"],
+      { stdout: "pipe", stderr: "ignore", timeout: 4_000 },
     );
     const [{ text, truncated }, exit] = await Promise.all([
-      readBoundedText(proc.stdout, MAX_JOURNAL_BYTES),
+      readBoundedText(proc.stdout, MAX_JOURNAL_BYTES, () => proc.kill()),
       proc.exited,
     ]);
     if (exit !== 0 && !truncated) {

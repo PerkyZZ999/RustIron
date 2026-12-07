@@ -13,6 +13,7 @@ import {
 } from "./cli-commands";
 import { useData } from "./data";
 import { Crumbs, Glyph, Page } from "./ui";
+import { LeaveGuard } from "./leave-guard";
 import { SubmitSignedDisclosure } from "./write-panel";
 import {
   HOSTNAME_RE,
@@ -60,6 +61,8 @@ const INITIAL_WEBSITE_FORM: WebsiteFormState = {
   healthPath: "/api/health",
 };
 
+const INITIAL_WEBSITE_JSON = JSON.stringify(INITIAL_WEBSITE_FORM, null, 2);
+
 export function CreateWebsitePage() {
   const data = useData();
   const [form, setForm] = useState<WebsiteFormState>(INITIAL_WEBSITE_FORM);
@@ -84,6 +87,7 @@ export function CreateWebsitePage() {
 
   return (
     <Page live>
+      <LeaveGuard dirty={draftPayload !== INITIAL_WEBSITE_JSON} />
       <Crumbs
         items={[
           { href: "/", label: "Overview" },
@@ -333,6 +337,7 @@ export function AddDomainPage() {
 
   return (
     <Page live>
+      <LeaveGuard dirty={form !== INITIAL_DOMAIN_FORM} />
       <Crumbs
         items={[
           { href: "/", label: "Overview" },

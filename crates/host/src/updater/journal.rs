@@ -54,44 +54,73 @@ pub(super) fn admission_mark() -> io::Result<Option<Vec<u8>>> {
     optional_bytes(MARK, 4096)
 }
 
+fn harden_sqlite(connection: &Connection) -> io::Result<()> {
+    connection
+        .pragma_update(None, "trusted_schema", "OFF")
+        .map_err(io::Error::other)?;
+    let trusted: i64 = connection
+        .pragma_query_value(None, "trusted_schema", |row| row.get(0))
+        .map_err(io::Error::other)?;
+    if trusted != 0 {
+        return Err(io::Error::other("SQLite refused trusted_schema=OFF"));
+    }
+    connection
+        .pragma_update(None, "temp_store", "MEMORY")
+        .map_err(io::Error::other)
+}
+
 pub(super) fn keep(target: &Target, folder: &str, expected: u64) -> io::Result<()> {
     let relative = format!("{folder}/{BACKUP}");
     target.write_new(&relative, b"", 0o600)?;
-    let name = Path::new("/").join(relative);
-    let source = Connection::open_with_flags(Path::new("/").join(JOURNAL), READ_ONLY)
+    let name = Path::new("/").join(&relative);
+    let result = (|| -> io::Result<()> {
+        let source = Connection::open_with_flags(Path::new("/").join(JOURNAL), READ_ONLY)
+            .map_err(io::Error::other)?;
+        harden_sqlite(&source)?;
+        source
+            .busy_timeout(Duration::from_secs(5))
+            .map_err(io::Error::other)?;
+        let mut destination = Connection::open_with_flags(
+            &name,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
         .map_err(io::Error::other)?;
-    source
-        .busy_timeout(Duration::from_secs(5))
-        .map_err(io::Error::other)?;
-    let mut destination = Connection::open_with_flags(
-        &name,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )
-    .map_err(io::Error::other)?;
-    copy(&source, &mut destination)?;
-    let version = destination
-        .pragma_query_value(None, "user_version", |row| row.get::<_, u64>(0))
-        .map_err(io::Error::other)?;
-    if version != expected {
-        return Err(io::Error::other("journal schema changed before the backup"));
+        harden_sqlite(&destination)?;
+        copy(&source, &mut destination)?;
+        destination
+            .pragma_update_and_check(None, "journal_mode", "DELETE", |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(io::Error::other)?;
+        let version = destination
+            .pragma_query_value(None, "user_version", |row| row.get::<_, u64>(0))
+            .map_err(io::Error::other)?;
+        if version != expected {
+            return Err(io::Error::other("journal schema changed before the backup"));
+        }
+        let check = destination
+            .query_row("PRAGMA integrity_check(1)", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(io::Error::other)?;
+        if check != "ok" {
+            return Err(io::Error::other(
+                "retained journal did not pass SQLite integrity check",
+            ));
+        }
+        destination
+            .close()
+            .map_err(|(_, error)| io::Error::other(error))?;
+        let (file, _) = regular_file(&name)?;
+        rustix::fs::fchmod(&file, Mode::RUSR)?;
+        file.sync_all()?;
+        rustix::fs::fsync(target.folder(Path::new(folder))?)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&name);
+        result?;
     }
-    let check = destination
-        .query_row("PRAGMA integrity_check(1)", [], |row| {
-            row.get::<_, String>(0)
-        })
-        .map_err(io::Error::other)?;
-    if check != "ok" {
-        return Err(io::Error::other(
-            "retained journal did not pass SQLite integrity check",
-        ));
-    }
-    destination
-        .close()
-        .map_err(|(_, error)| io::Error::other(error))?;
-    let (file, _) = regular_file(&name)?;
-    rustix::fs::fchmod(&file, Mode::RUSR)?;
-    file.sync_all()?;
-    rustix::fs::fsync(target.folder(Path::new(folder))?)?;
     println!("KEPT /{folder}/{BACKUP}");
     Ok(())
 }

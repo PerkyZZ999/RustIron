@@ -68,9 +68,13 @@ pub(super) fn check(feed: &mut impl Feed, observation: Option<&Value>) -> io::Re
             .ok_or_else(|| {
                 io::Error::other("AlmaLinux security erratum is missing its packages")
             })?;
+        let matched = affected(packages, &installed);
+        if matched.is_empty() {
+            continue;
+        }
         let (severity, sla_hours) = severity(&entry["severity"]);
         let outline = summary(&entry["title"], &entry["description"]);
-        for (name, fixed) in affected(packages, &installed) {
+        for (name, fixed) in matched {
             findings.push(Finding {
                 source: "almalinux_errata",
                 component: name.to_owned(),
@@ -103,7 +107,7 @@ fn affected<'a>(
     let mut matched = BTreeSet::new();
     for package in packages {
         let name = string(&package["name"]);
-        if !WATCHED.contains(&name)
+        if WATCHED.binary_search(&name).is_err()
             || !matches!(
                 package["arch"].as_str(),
                 None | Some("x86_64" | "x86_64_v2" | "noarch")

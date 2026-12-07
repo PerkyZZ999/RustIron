@@ -5,7 +5,7 @@ Provide the pinned Rust toolchain, cached Cargo dependencies, SQLite build input
 From the source root, run:
 
 ```sh
-python3 scripts/prepare_sqlite.py --fetch
+cargo run --locked -q -p rustiron-build -- sqlite prepare --fetch
 sh packaging/stage-product.sh EXISTING_OUTPUT_PARENT
 ```
 
@@ -182,7 +182,7 @@ The [uninstall page](../docs/operator/12-UNINSTALL.md) gives the procedure.
 Build the host tool in the source tree on your build machine.
 
 ```sh
-python3 scripts/prepare_sqlite.py --fetch
+cargo run --locked -q -p rustiron-build -- sqlite prepare --fetch
 cargo build --release --locked -p rustiron-host --target-dir target/product-staging
 target/product-staging/release/rustiron-host app-pack presets
 ```

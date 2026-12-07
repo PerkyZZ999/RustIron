@@ -1,6 +1,6 @@
 // W858 (item 83): the Domains list and its bulk HTTPS renewal.
 import { Link } from "@/components/console/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AnswerLine, QuietDetails, SimpleHeader } from "@/components/console/simple";
 import { isRealHost, useData } from "./data";
 import { type DomainRecord, fixtureDomains, liveDomains } from "./platform-data";
@@ -145,8 +145,8 @@ function DomainRow({
       <button
         type="button"
         className="btn quiet sm relative z-10"
-        aria-pressed={open}
-        aria-label={`Inspect ${dom.hostname}`}
+        aria-expanded={open}
+        aria-label={`${open ? "Close" : "Inspect"} ${dom.hostname}`}
         onClick={onInspect}
       >
         {open ? "Close" : "Inspect"}
@@ -167,11 +167,18 @@ function DomainsList({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<DomainFilter>("all");
   const [sort, setSort] = useState<"attention" | "name">("attention");
-  const needsLook = domains.filter((d) => domainVerdict(d).rank < 2).length;
-  const visible = domains
-    .filter((d) => matches(query, d.hostname, d.serves))
-    .filter((d) => domainFilterMatch(d, filter))
-    .sort(domainSorters[sort]);
+  const needsLook = useMemo(
+    () => domains.filter((d) => domainVerdict(d).rank < 2).length,
+    [domains],
+  );
+  const visible = useMemo(
+    () =>
+      domains
+        .filter((d) => matches(query, d.hostname, d.serves))
+        .filter((d) => domainFilterMatch(d, filter))
+        .sort(domainSorters[sort]),
+    [domains, query, filter, sort],
+  );
   const paged = usePaged(visible, `${query}|${filter}|${sort}|${domains.length}`);
   const big = domains.length > SMALL_LIST;
   const selection = useSelection();

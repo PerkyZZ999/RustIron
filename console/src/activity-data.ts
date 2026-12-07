@@ -90,6 +90,7 @@ const signInWords: Record<SignInEvent["kind"], [ok: string, failed: string]> = {
   user_added: ["User added", "User not added"],
   role_changed: ["Role changed", "Role not changed"],
   user_removed: ["User removed", "User not removed"],
+  password_changed: ["Password changed", "Password not changed: wrong current password"],
 };
 
 /** The sentence for one sign-in row: a user change names its subject, a sign-in its result. */

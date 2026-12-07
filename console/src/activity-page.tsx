@@ -3,7 +3,14 @@
 // Admin/Operator-only routes; drafts from the coordinator inbox. A Viewer
 // sees the changes and a note, never emails or addresses.
 import { Link } from "@/components/console/link";
-import { FilterChips, ListSearch, ListToolbar, matches } from "@/components/console/list";
+import {
+  FilterChips,
+  ListPager,
+  ListSearch,
+  ListToolbar,
+  matches,
+  usePaged,
+} from "@/components/console/list";
 import { AnswerLine, QuietDetails, SimpleHeader } from "@/components/console/simple";
 import { Button } from "@/components/ui/button";
 import { Bot, Download, KeyRound, LogIn, ShieldAlert, Wrench } from "lucide-react";
@@ -91,7 +98,9 @@ export function ActivityPage() {
   const shown = events
     .filter((e) => filter === "all" || e.kind === filter)
     .filter((e) => matches(query, e.what, e.who, e.detail));
-  const groups = byDay(shown, now);
+  // Item 181: a busy server has thousands of events; show them a page at a time.
+  const paged = usePaged(shown, `${query}|${filter}|${events.length}`);
+  const groups = byDay(paged.rows, now);
   const count = (kind: ActivityKind) => events.filter((e) => e.kind === kind).length;
   const failedToday = events.filter(
     (e) =>
@@ -152,27 +161,31 @@ export function ActivityPage() {
       >
         <ListSearch label="Find a person, agent, or website" value={query} onChange={setQuery} />
       </ListToolbar>
-      {groups.map((group) => (
-        <section
-          key={group.key}
-          aria-labelledby={`day-${group.key}`}
-          className="stack"
-          style={{ gap: 8 }}
-        >
-          <h2 id={`day-${group.key}`} className="cap" style={{ textTransform: "uppercase" }}>
-            {group.label}
-          </h2>
-          <ul
-            aria-label={`Activity: ${group.label}`}
-            data-glide
-            className="divide-y divide-border overflow-hidden rounded-panel border border-border bg-surface"
+      {/* One block, so a new page scrolls to the first day, not the last. */}
+      <div className="flex flex-col gap-(--md)">
+        {groups.map((group) => (
+          <section
+            key={group.key}
+            aria-labelledby={`day-${group.key}`}
+            className="stack"
+            style={{ gap: 8 }}
           >
-            {group.events.map((event) => (
-              <ActivityRow key={event.id} event={event} />
-            ))}
-          </ul>
-        </section>
-      ))}
+            <h2 id={`day-${group.key}`} className="cap" style={{ textTransform: "uppercase" }}>
+              {group.label}
+            </h2>
+            <ul
+              aria-label={`Activity: ${group.label}`}
+              data-glide
+              className="divide-y divide-border overflow-hidden rounded-panel border border-border bg-surface"
+            >
+              {group.events.map((event) => (
+                <ActivityRow key={event.id} event={event} />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      <ListPager paged={paged} noun="events" />
       {shown.length === 0 ? (
         <p className="rounded-panel border border-dashed border-border px-5 py-8 text-center text-sm text-muted-foreground">
           Nothing matches. Try another word, or show all activity.

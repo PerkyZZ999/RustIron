@@ -363,12 +363,26 @@ fn check_lock() -> ExitCode {
             .ok()?
             .next()?;
         let timeout = std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + timeout;
         let mut stream = std::net::TcpStream::connect_timeout(&address, timeout).ok()?;
-        stream.set_read_timeout(Some(timeout)).ok()?;
         stream.set_write_timeout(Some(timeout)).ok()?;
         stream.write_all(request.as_bytes()).ok()?;
+        const LIMIT: usize = 64 * 1024;
         let mut response = Vec::new();
-        stream.take(64 * 1024).read_to_end(&mut response).ok()?;
+        let mut chunk = [0_u8; 4096];
+        while response.len() < LIMIT {
+            let left = deadline
+                .checked_duration_since(std::time::Instant::now())
+                .filter(|d| !d.is_zero())?;
+            stream.set_read_timeout(Some(left)).ok()?;
+            let want = (LIMIT - response.len()).min(chunk.len());
+            match stream.read(&mut chunk[..want]) {
+                Ok(0) => break,
+                Ok(n) => response.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            }
+        }
         let response = String::from_utf8(response).ok()?;
         let (head, body) = response.split_once("\r\n\r\n")?;
         let status_ok = head.starts_with("HTTP/1.1 200 ");

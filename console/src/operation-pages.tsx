@@ -203,7 +203,7 @@ function OperationsList({ rows }: { rows: OperationRow[] }) {
 
 export function OperationsPage() {
   const data = useData();
-  const { drafts, now } = useAgentDrafts();
+  const { drafts, status, now } = useAgentDrafts();
   return (
     <Page live>
       <div className="page-head">
@@ -216,7 +216,7 @@ export function OperationsPage() {
           New plan
         </Link>
       </div>
-      <AgentDraftsPanel drafts={drafts} now={now} />
+      <AgentDraftsPanel drafts={drafts} status={status} now={now} />
       <OperationsList rows={data.operations} />
     </Page>
   );

@@ -66,25 +66,15 @@ function SiteSelect({
   );
 }
 
-export function validateDraft(draft: PlanDraft): {
-  workersErr: string | null;
-  quotaErr: string | null;
-} {
-  let workersErr: string | null = null;
-  if (draft.action === "config") {
-    const n = Number(draft.phpWorkers);
-    if (!Number.isInteger(n) || n < 1 || n > 16) {
-      workersErr = "Must be an integer between 1 and 16.";
-    }
-  }
-  let quotaErr: string | null = null;
-  if (draft.action === "provision") {
-    const q = Number(draft.quotaMib);
-    if (!Number.isInteger(q) || q < 256 || q > 65536) {
-      quotaErr = "Must be an integer between 256 and 65536 MiB.";
-    }
-  }
-  return { workersErr, quotaErr };
+export function validateDraft(draft: PlanDraft): { quotaErr: string | null } {
+  if (draft.action !== "provision") return { quotaErr: null };
+  const q = Number(draft.quotaMib);
+  return {
+    quotaErr:
+      !Number.isInteger(q) || q < 256 || q > 65536
+        ? "Must be an integer between 256 and 65536 MiB."
+        : null,
+  };
 }
 
 function FieldError({ id, msg }: { id: string; msg: string | null }) {
@@ -100,44 +90,27 @@ function FieldError({ id, msg }: { id: string; msg: string | null }) {
 function ConfigActionFields({
   draft,
   patch,
-  workersErr,
 }: {
   draft: PlanDraft;
   patch: (p: Partial<PlanDraft>) => void;
-  workersErr: string | null;
 }) {
   return (
-    <>
-      <div className="form-row">
-        <label htmlFor="p-workers">PHP worker limit (1–16)</label>
-        <input
-          id="p-workers"
-          className="input tnum"
-          type="number"
-          min={1}
-          max={16}
-          aria-invalid={workersErr ? "true" : "false"}
-          aria-describedby={workersErr ? "p-workers-err" : undefined}
-          value={draft.phpWorkers}
-          onChange={(e) => patch({ phpWorkers: e.target.value })}
-        />
-        <FieldError id="p-workers-err" msg={workersErr} />
-      </div>
-      <div className="form-row">
-        <label htmlFor="p-cache">Page cache recipe</label>
-        <select
-          id="p-cache"
-          className="input"
-          value={draft.cacheRecipe}
-          onChange={(e) => patch({ cacheRecipe: e.target.value })}
-        >
-          <option value="litespeed_cache_793_cache_on_v1">
-            litespeed_cache_793_cache_on_v1 (cache on)
-          </option>
-          <option value="none">None (opt out)</option>
-        </select>
-      </div>
-    </>
+    <div className="form-row">
+      <label htmlFor="p-cache">Page cache for this site</label>
+      <select
+        id="p-cache"
+        className="input"
+        value={draft.pageCache}
+        onChange={(e) => patch({ pageCache: e.target.value as PlanDraft["pageCache"] })}
+      >
+        <option value="keep">Leave as it is</option>
+        <option value="on">Turn on (LiteSpeed Cache for visitors who are not logged in)</option>
+        <option value="off">Turn off</option>
+      </select>
+      <span className="hint">
+        Turning it on signs every user of the site out. RustIron sets the PHP workers itself.
+      </span>
+    </div>
   );
 }
 
@@ -254,13 +227,11 @@ export function ActionInputs({
   draft,
   siteId,
   patch,
-  workersErr,
   quotaErr,
 }: {
   draft: PlanDraft;
   siteId: string;
   patch: (p: Partial<PlanDraft>) => void;
-  workersErr: string | null;
   quotaErr: string | null;
 }) {
   return (
@@ -277,9 +248,7 @@ export function ActionInputs({
           />
         ) : null}
 
-        {draft.action === "config" ? (
-          <ConfigActionFields draft={draft} patch={patch} workersErr={workersErr} />
-        ) : null}
+        {draft.action === "config" ? <ConfigActionFields draft={draft} patch={patch} /> : null}
 
         {draft.action === "backup" ? (
           <div className="form-row">

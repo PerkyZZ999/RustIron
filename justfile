@@ -5,7 +5,7 @@ fmt:
     cargo fmt --all -- --check
 
 native:
-    python3 scripts/prepare_sqlite.py
+    cargo run --locked -q -p rustiron-build -- sqlite prepare
 
 check: native
     cargo check --locked --workspace --all-targets --all-features

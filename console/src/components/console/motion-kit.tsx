@@ -8,48 +8,18 @@
 import NumberFlow, { type Format } from "@number-flow/react";
 import {
   type ComponentType,
+  type ReactNode,
   type RefAttributes,
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 
+import { type MeterTone, usageTone, useCalmMotion } from "@/components/console/calm-motion";
+import { Link } from "@/components/console/link";
+import type { Tone } from "@/components/console/simple";
 import { Meter, MeterIndicator, MeterTrack } from "@/components/ui/meter";
 import { cn } from "@/lib/utils";
-
-function subscribeMotionPreference(onChange: () => void): () => void {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-motion"],
-  });
-  return () => observer.disconnect();
-}
-
-function subscribeSystemMotion(onChange: () => void): () => void {
-  const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-/**
- * True when either the system or the Console asks for reduced motion. Plain
- * `matchMedia`, so shared page parts do not pull `motion` into the first load.
- */
-export function useCalmMotion(): boolean {
-  const system = useSyncExternalStore(
-    subscribeSystemMotion,
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    () => false,
-  );
-  const preferCalm = useSyncExternalStore(
-    subscribeMotionPreference,
-    () => document.documentElement.dataset.motion === "reduce",
-    () => false,
-  );
-  return system || preferCalm;
-}
 
 /**
  * W897 (item 133): the value to draw. It starts at 0 and moves to `value` on the
@@ -96,8 +66,6 @@ export function AnimatedNumber({
   );
 }
 
-export type MeterTone = "ok" | "warn" | "err" | "info";
-
 const toneClass: Record<MeterTone, string> = {
   ok: "bg-success",
   warn: "bg-warning",
@@ -105,12 +73,12 @@ const toneClass: Record<MeterTone, string> = {
   info: "bg-primary",
 };
 
-/** The tone of a usage meter: calm below 70 %, warning to 90 %, then error. */
-export function usageTone(percent: number): Exclude<MeterTone, "info"> {
-  if (percent >= 90) return "err";
-  if (percent >= 70) return "warn";
-  return "ok";
-}
+const wordToneText: Record<Tone, string> = {
+  ok: "text-success",
+  warn: "text-warning",
+  err: "text-destructive",
+  unknown: "text-muted-foreground",
+};
 
 /**
  * A Coss `Meter` that fills from zero on arrival and glides to new values
@@ -161,7 +129,7 @@ type AnimatedIconComponent = ComponentType<
  * nearest `group/anim` ancestor) and whenever `playKey` changes, for example
  * after a refresh or a state change. Decorative: hidden from assistive tech.
  */
-export function AnimatedIcon({
+function AnimatedIcon({
   icon: Icon,
   size = 18,
   playKey,
@@ -199,5 +167,54 @@ export function AnimatedIcon({
     <span ref={host} aria-hidden="true" className={cn("inline-flex shrink-0", className)}>
       <Icon ref={ref} size={size} animateOnHover={false} />
     </span>
+  );
+}
+
+/**
+ * A health tile: one big value, a word, and a meter or line. The whole tile
+ * links to its details; its icon plays on hover.
+ */
+export function HealthTile({
+  label,
+  icon,
+  value,
+  word,
+  wordTone = "ok",
+  children,
+  to,
+  hash,
+}: {
+  label: string;
+  icon: Parameters<typeof AnimatedIcon>[0]["icon"];
+  value: ReactNode;
+  word: string;
+  wordTone?: Tone;
+  children?: ReactNode;
+  to: string;
+  hash?: string;
+}) {
+  return (
+    <Link
+      to={to}
+      hash={hash}
+      data-anim-group
+      className="group flex w-full flex-col gap-3 rounded-panel border border-border bg-surface p-5 text-start no-underline matte-surface transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-border-strong/70 hover:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+    >
+      <span className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
+        <span className="flex items-center gap-2">
+          <AnimatedIcon
+            icon={icon}
+            size={18}
+            className="text-muted-foreground group-hover:text-foreground"
+          />
+          {label}
+        </span>
+        <span className={cn("text-xs font-medium", wordToneText[wordTone])}>{word}</span>
+      </span>
+      <span className="text-[30px] font-semibold leading-9 tracking-[-0.02em] text-foreground">
+        {value}
+      </span>
+      {children}
+    </Link>
   );
 }

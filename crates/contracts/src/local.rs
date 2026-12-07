@@ -10,7 +10,7 @@ use rustix::{
 };
 use std::{
     fs,
-    io::{self, Read, Write},
+    io::{self, IoSlice, Read, Write},
     net::Shutdown,
     os::unix::{
         fs::{FileTypeExt, MetadataExt},
@@ -132,8 +132,18 @@ pub fn read_frame(
     if length == 0 {
         return Err(ErrorCode::InvalidRequest);
     }
-    let mut payload = vec![0; length];
-    read_exact(stream, &mut payload, deadline)?;
+    // Allocate incrementally so a forged large length header cannot trigger an
+    // immediate multi-megabyte zero-fill allocation before bytes arrive.
+    let mut payload = Vec::with_capacity(length.min(8192));
+    let mut chunk = [0_u8; 8192];
+    while payload.len() < length {
+        let want = (length - payload.len()).min(chunk.len());
+        let count = read_some(stream, &mut chunk[..want], deadline)?;
+        if count == 0 {
+            return Err(ErrorCode::InvalidRequest);
+        }
+        payload.extend_from_slice(&chunk[..count]);
+    }
     let mut extra = [0];
     if read_some(stream, &mut extra, deadline)? != 0 {
         return Err(ErrorCode::InvalidRequest);
@@ -153,8 +163,8 @@ pub fn write_frame(
         return Err(too_large);
     }
     let length = u32::try_from(payload.len()).map_err(|_| too_large)?;
-    write_all(stream, &length.to_be_bytes(), deadline)?;
-    write_all(stream, payload, deadline)?;
+    let prefix = length.to_be_bytes();
+    write_all_vectored(stream, &prefix, payload, deadline)?;
     stream.shutdown(Shutdown::Write).map_err(io_code)
 }
 
@@ -199,20 +209,29 @@ fn read_exact(
     Ok(())
 }
 
-fn write_all(
+fn write_all_vectored(
     stream: &mut UnixStream,
-    mut buffer: &[u8],
+    prefix: &[u8; 4],
+    payload: &[u8],
     deadline: Instant,
 ) -> Result<(), ErrorCode> {
-    while !buffer.is_empty() {
+    let total = prefix.len() + payload.len();
+    let mut written = 0_usize;
+    while written < total {
         stream
             .set_write_timeout(Some(remaining(deadline)?))
             .map_err(io_code)?;
-        match stream.write(buffer) {
+        let result = if written < prefix.len() {
+            let slices = [IoSlice::new(&prefix[written..]), IoSlice::new(payload)];
+            stream.write_vectored(&slices)
+        } else {
+            stream.write(&payload[written - prefix.len()..])
+        };
+        match result {
             Ok(0) => return Err(ErrorCode::DependencyUnavailable),
             Ok(count) => {
                 remaining(deadline)?;
-                buffer = &buffer[count..];
+                written += count;
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(io_code(error)),

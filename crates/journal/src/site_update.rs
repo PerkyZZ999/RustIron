@@ -333,9 +333,7 @@ fn basis_holds(
             |row| row.get(0),
         )
         .map_err(storage::unavailable)?;
-    let ejected = crate::provision::ejected(c)?
-        .iter()
-        .any(|ejected| ejected == &intent.site_id);
+    let ejected = crate::provision::is_ejected(c, &intent.site_id)?;
     let capture = c
         .query_row(
             "SELECT site_id, state, finished_at FROM captures WHERE operation_id=?1",
@@ -369,8 +367,11 @@ fn basis_holds(
         && state == "succeeded"
         && !newer
         && !running
+        && finished >= 0
         && finished <= now
-        && now - finished <= UPDATE_CAPTURE_MAX_AGE_SECONDS as i64)
+        && now
+            .checked_sub(finished)
+            .is_some_and(|age| age <= UPDATE_CAPTURE_MAX_AGE_SECONDS as i64))
 }
 
 /// Every update has 1 to 8 contiguous components and contiguous steps, a
@@ -502,21 +503,22 @@ impl FixtureJournal {
                 ],
             )
             .map_err(storage::unavailable)?;
+        let mut insert_component = transaction
+            .prepare("INSERT INTO update_components VALUES(?1,?2,?3,?4,?5,?6)")
+            .map_err(storage::unavailable)?;
         for (position, component) in intent.components.iter().enumerate() {
-            transaction
-                .execute(
-                    "INSERT INTO update_components VALUES(?1,?2,?3,?4,?5,?6)",
-                    params![
-                        intent.operation_id.as_str(),
-                        position,
-                        component.kind.as_str(),
-                        component.slug.as_str(),
-                        component.from_version.as_str(),
-                        component.to_version.as_str(),
-                    ],
-                )
+            insert_component
+                .execute(params![
+                    intent.operation_id.as_str(),
+                    position,
+                    component.kind.as_str(),
+                    component.slug.as_str(),
+                    component.from_version.as_str(),
+                    component.to_version.as_str(),
+                ])
                 .map_err(storage::unavailable)?;
         }
+        drop(insert_component);
         crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         let recorded =

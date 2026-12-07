@@ -27,6 +27,7 @@ const FILE: OFlags = OFlags::RDONLY
     .union(OFlags::NONBLOCK)
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
+const MAX_DEPTH: usize = 128;
 
 #[derive(Default)]
 pub(crate) struct Snapshot {
@@ -136,7 +137,7 @@ impl Snapshot {
             return Err(io::Error::other("setuid/setgid source directory refused"));
         }
         let before = self.files.len();
-        self.walk(&directory, prefix)?;
+        self.walk(&directory, prefix, 0)?;
         if self.files.len() == before {
             return Err(io::Error::other(format!(
                 "source directory contains no files: {}",
@@ -146,7 +147,12 @@ impl Snapshot {
         Ok(())
     }
 
-    fn walk(&mut self, directory: &OwnedFd, prefix: &str) -> io::Result<()> {
+    fn walk(&mut self, directory: &OwnedFd, prefix: &str, depth: usize) -> io::Result<()> {
+        if depth > MAX_DEPTH {
+            return Err(io::Error::other(
+                "release tree exceeds directory depth limit",
+            ));
+        }
         for entry in Dir::read_from(directory)? {
             let entry = entry?;
             let name = entry.file_name();
@@ -176,7 +182,7 @@ impl Snapshot {
                 FileType::Directory => {
                     let child = fs::openat(directory, name, DIR, Mode::empty())?;
                     verify_same(&stat, &fs::fstat(&child)?)?;
-                    self.walk(&child, &path)?;
+                    self.walk(&child, &path, depth + 1)?;
                 }
                 FileType::RegularFile => {
                     if leaf == ".env" || (leaf.starts_with(".env.") && leaf != ".env.example") {

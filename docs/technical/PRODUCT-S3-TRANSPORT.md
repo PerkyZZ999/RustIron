@@ -71,7 +71,7 @@ An S3 store can listen on a port other than 443. Under [D-027](../decisions/D-02
 - Each port has exactly one egress profile literal, so one effect has one digest.
 - The validator refuses port `0`, a port above 65535, a non-integer port, and a profile that does not match the port.
 - Projections with port `443` keep their exact canonical bytes and digests. The [W307 vector](../validation/S10-W307/projection.json) and the W345 lab projection keep their digests.
-- The [W352 vector](../validation/S10-W352/projection-port.json) enrolls port 9443. `scripts/check_canonical_vectors.py` computes both projection digests outside Rust.
+- The [W352 vector](../validation/S10-W352/projection-port.json) enrolls port 9443. `rustiron-host check-canonical-vectors` computes both projection digests outside Rust.
 - The worker URLs, the restic repository, and the `curl` requests use the enrolled port.
 - The endpoint file, the namespace filter, the listener check, and the relay also use it.
 - Trust does not change. The rules for the pinned CA, path-style addressing, HTTPS only, and no redirects stay the same.

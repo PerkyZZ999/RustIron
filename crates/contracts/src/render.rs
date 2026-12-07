@@ -164,7 +164,7 @@ fn host_summary(summary: &crate::summary::HostSummary) -> String {
 fn receipt_signature_line(receipt: &crate::execution::EvidenceReceipt) -> String {
     match &receipt.signature {
         Some(signature) => format!(
-            "Signature: self-attested, signed by host receipt key {}. Not verified here; run check_receipt.py with the recorded public key.",
+            "Signature: self-attested, signed by host receipt key {}. Not verified here; run rustiron-host check-receipt with the recorded public key.",
             signature.key_fingerprint
         ),
         None => "Signature: none (self-attested, unsigned).".to_owned(),

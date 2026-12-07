@@ -12,6 +12,8 @@
 //! not kept; its link row still names its digest and length. The detached
 //! signature, keys and secrets are never stored here.
 
+use std::collections::HashMap;
+
 use rusqlite::{Transaction, params};
 use rustiron_contracts::{CanonicalObject, Id, Timestamp, approval::Sha256Digest};
 use sha2::{Digest, Sha256};
@@ -54,13 +56,25 @@ pub(crate) struct Checked {
     grant_sha256: String,
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+const HEX_LUT: &[u8; 16] = b"0123456789abcdef";
+
+fn hex_32(bytes: [u8; 32]) -> [u8; 64] {
+    let mut out = [0_u8; 64];
+    for (i, byte) in bytes.into_iter().enumerate() {
+        out[i * 2] = HEX_LUT[(byte >> 4) as usize];
+        out[i * 2 + 1] = HEX_LUT[(byte & 0x0f) as usize];
+    }
+    out
+}
+
+fn hex_32_string(bytes: [u8; 32]) -> String {
+    let buf = hex_32(bytes);
+    String::from_utf8(buf.to_vec()).unwrap_or_default()
 }
 
 /// SHA-256 of `bytes`, lowercase hex.
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    hex(&Sha256::digest(bytes))
+    hex_32_string(Sha256::digest(bytes).into())
 }
 
 /// The bytes are one canonical object, unchanged by canonicalization.
@@ -72,7 +86,7 @@ fn canonical(bytes: &[u8]) -> Option<CanonicalObject> {
 
 /// Whether `plan` hashes to `digest` with the plan domain framing.
 pub(crate) fn plan_matches(plan: &[u8], digest: &str) -> bool {
-    canonical(plan).is_some_and(|object| hex(&object.plan_domain_digest()) == digest)
+    canonical(plan).is_some_and(|object| hex_32(object.plan_domain_digest()) == digest.as_bytes())
 }
 
 impl SignedAdmission {
@@ -224,60 +238,173 @@ pub(crate) const INTENTS: &str = "SELECT operation_id, plan_digest, grant_digest
 /// On open: each link row names one recorded intent with the same grant
 /// digest; each object hashes to its key, is a canonical object and is
 /// named by a link row; each kept plan hashes to its intent's plan digest.
-/// The named-object check builds the digest set once: a per-object scan of
-/// the link rows grew with the square of the admissions (W969).
+/// Verified in three linear passes so each unique object is canonicalized
+/// once and `admission_signatures` and `INTENTS` are scanned once each.
 pub(crate) fn validate(c: &rusqlite::Connection) -> Result<(), JournalError> {
+    struct CheckedObject {
+        byte_len: usize,
+        plan_domain_hex: [u8; 64],
+        used: bool,
+    }
+
     let u = storage::unavailable;
-    let broken: bool = c
-        .query_row(
-            &format!(
-                "SELECT EXISTS(SELECT 1 FROM admission_signatures a WHERE (SELECT count(*) FROM ({INTENTS}) i \
-                 WHERE i.operation_id=a.operation_id AND i.grant_digest=a.grant_sha256)<>1) \
-                 OR EXISTS(SELECT 1 FROM signed_objects o WHERE o.sha256 NOT IN \
-                 (SELECT plan_sha256 FROM admission_signatures UNION SELECT grant_sha256 FROM admission_signatures)) \
-                 OR EXISTS(SELECT 1 FROM admission_signatures a JOIN signed_objects o ON o.sha256=a.plan_sha256 \
-                 WHERE length(CAST(o.canonical AS BLOB))<>a.plan_bytes) \
-                 OR EXISTS(SELECT 1 FROM admission_signatures a JOIN signed_objects o ON o.sha256=a.grant_sha256 \
-                 WHERE length(CAST(o.canonical AS BLOB))<>a.grant_bytes)"
-            ),
-            [],
-            |row| row.get(0),
-        )
-        .map_err(u)?;
-    if broken {
+    // Pass 1: verify every stored canonical object once (plain SHA-256 + RFC 8785).
+    let mut objects_by_sha: HashMap<String, CheckedObject> = HashMap::new();
+    {
+        let mut stmt = c
+            .prepare("SELECT sha256, canonical FROM signed_objects")
+            .map_err(u)?;
+        let mut rows = stmt.query([]).map_err(u)?;
+        while let Some(row) = rows.next().map_err(u)? {
+            let sha256 = row
+                .get_ref(0)
+                .map_err(storage::unavailable)?
+                .as_str()
+                .map_err(storage::unavailable)?;
+            let text = row
+                .get_ref(1)
+                .map_err(storage::unavailable)?
+                .as_str()
+                .map_err(storage::unavailable)?;
+            let raw = text.as_bytes();
+            let plain_hex = hex_32(Sha256::digest(raw).into());
+            if plain_hex != sha256.as_bytes() {
+                return Err(JournalError::Unavailable);
+            }
+            let Some(object) = canonical(raw) else {
+                return Err(JournalError::Unavailable);
+            };
+            objects_by_sha.insert(
+                sha256.to_owned(),
+                CheckedObject {
+                    byte_len: raw.len(),
+                    plan_domain_hex: hex_32(object.plan_domain_digest()),
+                    used: false,
+                },
+            );
+        }
+    }
+    // Pass 2: collect every admission intent once, preserving duplicate counts
+    // on `(operation_id, grant_digest)` so `count(*) == 1` stays exact.
+    enum IntentSlot {
+        One {
+            plan_digest: String,
+            grant_digest: String,
+        },
+        Many(Vec<(String, String)>),
+    }
+    let mut intents: HashMap<String, IntentSlot> = HashMap::new();
+    {
+        let mut stmt = c
+            .prepare(&format!(
+                "SELECT operation_id, plan_digest, grant_digest FROM ({INTENTS})"
+            ))
+            .map_err(u)?;
+        let mut rows = stmt.query([]).map_err(u)?;
+        while let Some(row) = rows.next().map_err(u)? {
+            let op_id: String = row.get(0).map_err(u)?;
+            let plan_digest: String = row.get(1).map_err(u)?;
+            let grant_digest: String = row.get(2).map_err(u)?;
+            match intents.get_mut(&op_id) {
+                None => {
+                    intents.insert(
+                        op_id,
+                        IntentSlot::One {
+                            plan_digest,
+                            grant_digest,
+                        },
+                    );
+                }
+                Some(slot) => match slot {
+                    IntentSlot::One {
+                        plan_digest: prev_p,
+                        grant_digest: prev_g,
+                    } => {
+                        let list = vec![
+                            (std::mem::take(prev_p), std::mem::take(prev_g)),
+                            (plan_digest, grant_digest),
+                        ];
+                        *slot = IntentSlot::Many(list);
+                    }
+                    IntentSlot::Many(list) => list.push((plan_digest, grant_digest)),
+                },
+            }
+        }
+    }
+    // Pass 3: check every `admission_signatures` link row against intents and objects.
+    {
+        let mut stmt = c
+            .prepare(
+                "SELECT operation_id, plan_sha256, plan_bytes, grant_sha256, grant_bytes \
+                 FROM admission_signatures",
+            )
+            .map_err(u)?;
+        let mut rows = stmt.query([]).map_err(u)?;
+        while let Some(row) = rows.next().map_err(u)? {
+            let op_id = row
+                .get_ref(0)
+                .map_err(storage::unavailable)?
+                .as_str()
+                .map_err(storage::unavailable)?;
+            let plan_sha = row
+                .get_ref(1)
+                .map_err(storage::unavailable)?
+                .as_str()
+                .map_err(storage::unavailable)?;
+            let plan_bytes =
+                usize::try_from(row.get::<_, i64>(2).map_err(u)?).map_err(storage::unavailable)?;
+            let grant_sha = row
+                .get_ref(3)
+                .map_err(storage::unavailable)?
+                .as_str()
+                .map_err(storage::unavailable)?;
+            let grant_bytes =
+                usize::try_from(row.get::<_, i64>(4).map_err(u)?).map_err(storage::unavailable)?;
+            let Some(slot) = intents.get(op_id) else {
+                return Err(JournalError::Unavailable);
+            };
+            let matched_plan_digest = match slot {
+                IntentSlot::One {
+                    plan_digest,
+                    grant_digest,
+                } if grant_digest == grant_sha => Some(plan_digest.as_str()),
+                IntentSlot::One { .. } => return Err(JournalError::Unavailable),
+                IntentSlot::Many(list) => {
+                    let mut found = None;
+                    let mut count = 0_usize;
+                    for (pd, gd) in list {
+                        if gd == grant_sha {
+                            count += 1;
+                            found = Some(pd.as_str());
+                        }
+                    }
+                    if count != 1 {
+                        return Err(JournalError::Unavailable);
+                    }
+                    found
+                }
+            };
+            let Some(intent_plan_digest) = matched_plan_digest else {
+                return Err(JournalError::Unavailable);
+            };
+            if let Some(obj) = objects_by_sha.get_mut(plan_sha) {
+                if obj.byte_len != plan_bytes
+                    || obj.plan_domain_hex != intent_plan_digest.as_bytes()
+                {
+                    return Err(JournalError::Unavailable);
+                }
+                obj.used = true;
+            }
+            if let Some(obj) = objects_by_sha.get_mut(grant_sha) {
+                if obj.byte_len != grant_bytes {
+                    return Err(JournalError::Unavailable);
+                }
+                obj.used = true;
+            }
+        }
+    }
+    if objects_by_sha.values().any(|obj| !obj.used) {
         return Err(JournalError::Unavailable);
-    }
-    let mut objects = c
-        .prepare("SELECT sha256, canonical FROM signed_objects")
-        .map_err(u)?;
-    let rows = objects
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(u)?;
-    for row in rows {
-        let (sha256, text) = row.map_err(u)?;
-        if sha256_hex(text.as_bytes()) != sha256 || canonical(text.as_bytes()).is_none() {
-            return Err(JournalError::Unavailable);
-        }
-    }
-    let mut plans = c
-        .prepare(&format!(
-            "SELECT o.canonical, i.plan_digest FROM admission_signatures a \
-             JOIN ({INTENTS}) i ON i.operation_id=a.operation_id \
-             JOIN signed_objects o ON o.sha256=a.plan_sha256"
-        ))
-        .map_err(u)?;
-    let rows = plans
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(u)?;
-    for row in rows {
-        let (plan, digest) = row.map_err(u)?;
-        if !plan_matches(plan.as_bytes(), &digest) {
-            return Err(JournalError::Unavailable);
-        }
     }
     Ok(())
 }

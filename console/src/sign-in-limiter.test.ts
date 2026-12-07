@@ -95,4 +95,23 @@ test("the forwarded address is trusted only from a loopback peer", () => {
     address: "203.0.113.9",
     tunnel: false,
   });
+  expect(clientAddress(via("198.51.100.4"), "127.0.0.1", false)).toEqual({
+    address: "127.0.0.1",
+    tunnel: true,
+  });
+  expect(clientAddress(via("198.51.100.4"), "127.999.0.1")).toEqual({
+    address: "127.999.0.1",
+    tunnel: false,
+  });
+});
+
+test("in-flight credential checks count against the per-address concurrency cap", () => {
+  const limiter = createSignInLimiter();
+  const releases = Array.from({ length: SIGN_IN_LIMITS.perAddress }, () =>
+    limiter.enter("203.0.113.9", false),
+  );
+  expect(limiter.check("203.0.113.9", null, false, T0).kind).toBe("refuse");
+  releases[0]?.();
+  expect(limiter.check("203.0.113.9", null, false, T0).kind).toBe("allow");
+  for (const release of releases) release();
 });

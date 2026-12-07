@@ -17,20 +17,33 @@ pub fn get_response(
     let addr: SocketAddr = address.parse().map_err(|_| ExecutorError::Unavailable)?;
     let mut stream =
         TcpStream::connect_timeout(&addr, PROBE_TIMEOUT).map_err(|_| ExecutorError::StepFailed)?;
+    let deadline = std::time::Instant::now() + PROBE_TIMEOUT;
     stream
-        .set_read_timeout(Some(PROBE_TIMEOUT))
-        .and_then(|()| stream.set_write_timeout(Some(PROBE_TIMEOUT)))
+        .set_write_timeout(Some(PROBE_TIMEOUT))
         .map_err(|_| ExecutorError::StepFailed)?;
-    write!(
-        stream,
-        "GET {path} HTTP/1.0\r\nHost: {hostname}\r\nConnection: close\r\n\r\n"
-    )
-    .map_err(|_| ExecutorError::StepFailed)?;
+    let request = format!("GET {path} HTTP/1.0\r\nHost: {hostname}\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|_| ExecutorError::StepFailed)?;
+    const LIMIT: usize = 1 << 20;
     let mut response = Vec::new();
-    stream
-        .take(1 << 20)
-        .read_to_end(&mut response)
-        .map_err(|_| ExecutorError::StepFailed)?;
+    let mut chunk = [0_u8; 4096];
+    while response.len() < LIMIT {
+        let left = deadline
+            .checked_duration_since(std::time::Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or(ExecutorError::StepFailed)?;
+        stream
+            .set_read_timeout(Some(left))
+            .map_err(|_| ExecutorError::StepFailed)?;
+        let want = (LIMIT - response.len()).min(chunk.len());
+        match stream.read(&mut chunk[..want]) {
+            Ok(0) => break,
+            Ok(n) => response.extend_from_slice(&chunk[..n]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(ExecutorError::StepFailed),
+        }
+    }
     parse_response(&String::from_utf8_lossy(&response))
 }
 

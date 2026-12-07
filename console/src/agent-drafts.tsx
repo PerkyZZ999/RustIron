@@ -2,6 +2,7 @@
 // agents. The coordinator keeps them (W828) and the Console only reads them:
 // it shows the agent's reason as the agent's words and offers the exact plan
 // bytes. A draft gives the agent no power; only the owner's signature does.
+import { useFillKnown } from "./known-facts";
 import { Link } from "@/components/console/link";
 import {
   CheckBeforeSigning,
@@ -82,7 +83,8 @@ function untilText(expiresAt: number, now: number): string {
   return minutes < 60 ? `in ${minutes} min` : `in ${Math.round(minutes / 60)} h`;
 }
 
-type DraftsState = { drafts: AgentDraft[]; status: "ok" | "loading" | "unavailable" };
+/** `failed`: the coordinator is configured but did not list its drafts (W1009). */
+type DraftsState = { drafts: AgentDraft[]; status: "ok" | "loading" | "unavailable" | "failed" };
 /** The drafts and the time (Unix seconds) the page was drawn at. */
 type Drafts = DraftsState & { now: number };
 
@@ -101,9 +103,7 @@ export function useAgentDrafts(): Drafts {
     ).then((reply) => {
       if (!active) return;
       const drafts = reply.ok ? reply.data?.data?.value?.drafts : undefined;
-      setState(
-        Array.isArray(drafts) ? { drafts, status: "ok" } : { drafts: [], status: "unavailable" },
-      );
+      setState(Array.isArray(drafts) ? { drafts, status: "ok" } : { drafts: [], status: "failed" });
     });
     return () => {
       active = false;
@@ -115,7 +115,22 @@ export function useAgentDrafts(): Drafts {
 }
 
 /** The Operations panel; nothing is drawn when no draft is waiting. */
-export function AgentDraftsPanel({ drafts, now }: { drafts: AgentDraft[]; now: number }) {
+export function AgentDraftsPanel({
+  drafts,
+  status,
+  now,
+}: {
+  drafts: AgentDraft[];
+  status: DraftsState["status"];
+  now: number;
+}) {
+  if (status === "failed") {
+    return (
+      <AnswerLine tone="unknown">
+        Drafts from AI agents could not be read from the coordinator.
+      </AnswerLine>
+    );
+  }
   if (drafts.length === 0) return null;
   return (
     <section className="panel" aria-labelledby="drafts-title" style={{ padding: 0 }}>
@@ -164,8 +179,16 @@ function downloadPlan(plan: string) {
   URL.revokeObjectURL(url);
 }
 
+const DRAFT_MISSING: Record<DraftsState["status"], string> = {
+  loading: "Reading the drafts…",
+  failed: "The drafts could not be read from the coordinator.",
+  ok: "This draft is not in the inbox: its plan may have expired.",
+  unavailable: "This draft is not in the inbox: its plan may have expired.",
+};
+
 export function AgentDraftPage({ draftId }: { draftId: string }) {
   const { drafts, status, now } = useAgentDrafts();
+  const fill = useFillKnown();
   const draft = drafts.find((entry) => entry.draft_id === draftId);
   const crumbs = (
     <Crumbs
@@ -178,13 +201,7 @@ export function AgentDraftPage({ draftId }: { draftId: string }) {
         {crumbs}
         <SimpleHeader
           title="Draft not found"
-          answer={
-            <AnswerLine tone="unknown">
-              {status === "loading"
-                ? "Reading the drafts…"
-                : "This draft is not in the inbox: its plan may have expired."}
-            </AnswerLine>
-          }
+          answer={<AnswerLine tone="unknown">{DRAFT_MISSING[status]}</AnswerLine>}
         />
         <Link className="btn sm" to="/operations">
           Back to Operations
@@ -230,7 +247,10 @@ export function AgentDraftPage({ draftId }: { draftId: string }) {
             <Glyph icon={KeyRound} />
             Check it, then sign on your computer
           </h2>
-          <CopyButton text={REVIEW_AND_SIGN_STEPS} label="Copy the check and signing commands" />
+          <CopyButton
+            text={fill(REVIEW_AND_SIGN_STEPS)}
+            label="Copy the check and signing commands"
+          />
         </div>
         <CheckBeforeSigning />
         <div
@@ -245,7 +265,7 @@ export function AgentDraftPage({ draftId }: { draftId: string }) {
             Download plan.json
           </Button>
         </div>
-        <pre className="code signed-bytes">{REVIEW_AND_SIGN_STEPS}</pre>
+        <pre className="code signed-bytes">{fill(REVIEW_AND_SIGN_STEPS)}</pre>
         <div
           className="row"
           style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginTop: 12 }}

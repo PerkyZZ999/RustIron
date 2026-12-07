@@ -173,7 +173,7 @@ fn grant_is_closed_and_every_bound_field_matters() {
 
 // ---- W368: schema v2 adds the page-cache opt-in (D-028 item 2, B08) ----
 
-/// Encoded independently with Python's json/hashlib; see check_canonical_vectors.py.
+/// Encoded independently with Python's json/hashlib; `rustiron-host check-canonical-vectors` rechecks them.
 #[derive(serde::Deserialize)]
 struct Vector {
     name: String,

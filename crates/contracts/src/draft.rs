@@ -70,10 +70,23 @@ pub struct Draft {
     pub plan: String,
 }
 
+#[derive(Deserialize)]
+struct MethodPeek<'a> {
+    #[serde(default, borrow)]
+    method: Option<std::borrow::Cow<'a, str>>,
+}
+
+/// Peeks the top-level `"method"` string of a JSON request frame without
+/// materializing a `serde_json::Value` tree.
+pub fn peek_method(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
+    serde_json::from_slice::<MethodPeek<'_>>(bytes)
+        .ok()
+        .and_then(|peek| peek.method)
+}
+
 /// The method of a draft request, or `None` for any other frame.
 pub fn draft_method(bytes: &[u8]) -> Option<&'static str> {
-    let value: Value = serde_json::from_slice(bytes).ok()?;
-    match value.get("method")?.as_str()? {
+    match peek_method(bytes)?.as_ref() {
         "draft_put" => Some("draft_put"),
         "draft_list" => Some("draft_list"),
         _ => None,

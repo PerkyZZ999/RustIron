@@ -236,13 +236,38 @@ export function buildAppLifecycleCmd(opts: {
   return `rustiron plan create app-lifecycle ${envelopeFlags(opts.hostId)} --site-id ${shellQuote(opts.siteId)} --action ${opts.action} --valid-from <unix> --expires-at <unix> > ./plan.json`;
 }
 
+/** D-044 / runbook 15: the executor's pin for the cache-on recipe, the CLI's default recipe. */
+const CACHE_ON_RECIPE_DIGEST = "3665c57f288174dddba0be23a5b43a554c11a226ec681171f79334e5c1dad767";
+
+export type PageCacheChange = "keep" | "on" | "off";
+
+/** The sites a new generation serves, in the sorted, unique order the contract requires. */
+export function servedSiteIds(ids: string[]): string[] {
+  return [...new Set(ids)].sort();
+}
+
+function pageCacheFlags(cache?: { siteId: string; change: PageCacheChange }): string {
+  if (cache?.change === "on") {
+    return ` --page-cache-on ${shellQuote(cache.siteId)} --page-cache-recipe-digest ${CACHE_ON_RECIPE_DIGEST}`;
+  }
+  if (cache?.change === "off") return ` --page-cache-off ${shellQuote(cache.siteId)}`;
+  return "";
+}
+
+/**
+ * W819 / item 181: a generation serves only the sites it names, so the
+ * command names every site the Console knows to be served, not only the one
+ * being changed.
+ */
 export function buildConfigActivateCmd(opts: {
-  siteId: string;
+  siteIds: string[];
   hostId?: string;
-  note?: string;
+  pageCache?: { siteId: string; change: PageCacheChange };
 }): string {
-  const prefix = opts.note ? `# ${opts.note}\n` : "";
-  return `${prefix}rustiron plan create config-activate ${envelopeFlags(opts.hostId)} --site-id ${shellQuote(opts.siteId)} --expected-generation <gen> --expected-digest <sha256> --observed-at <unix> --valid-from <unix> --expires-at <unix> --compensation-until <unix> > ./plan.json`;
+  const sites = servedSiteIds(opts.siteIds)
+    .map((id) => `--site-id ${shellQuote(id)}`)
+    .join(" ");
+  return `# The new settings serve only the sites named here. Check the list with ols-status before you sign.\nrustiron plan create config-activate ${envelopeFlags(opts.hostId)} ${sites} --expected-generation <gen> --expected-digest <sha256> --observed-at <unix> --valid-from <unix> --expires-at <unix> --compensation-until <unix>${pageCacheFlags(opts.pageCache)} > ./plan.json`;
 }
 
 export function buildSiteEjectCmd(opts: { siteId: string; hostId?: string }): string {
@@ -392,4 +417,48 @@ export function renderDnsOperationsJson(hostname: string, ops: StagedDnsRecordIn
     null,
     2,
   );
+}
+
+/** Facts this server's observation knows; absent ones stay as `<placeholders>`. */
+export type KnownFacts = {
+  hostEpoch?: string | null;
+  issuer?: string | null;
+  signerPolicyEpoch?: string | null;
+  destinationId?: string | null;
+};
+
+const FACT_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+
+function fact(value: string | null | undefined): string | null {
+  return value && value !== "not_observed" && FACT_RE.test(value) ? shellQuote(value) : null;
+}
+
+/**
+ * Item 181: fills what the Console knows into its commands. One `NOW` sets the
+ * plan window (the 3600 s maximum) and the compensation deadline; each plan in
+ * the text gets its own plan ID. Values only the operator holds stay as placeholders.
+ */
+export function fillKnownFacts(text: string, facts: KnownFacts): string {
+  const known: [string, string | null][] = [
+    ["--host-epoch <epoch>", fact(facts.hostEpoch)],
+    ["--issuer <issuer>", fact(facts.issuer)],
+    ["--signer-policy-epoch <epoch>", fact(facts.signerPolicyEpoch)],
+    ["--destination-id <dest_id>", fact(facts.destinationId)],
+  ];
+  let out = text;
+  for (const [flag, value] of known) {
+    if (value) out = out.replaceAll(flag, `${flag.split(" ")[0]} ${value}`);
+  }
+  // A standing capture's window spans its runs; its times stay with the operator.
+  if (!out.includes("--valid-from <unix>") || out.includes("--first-window-start")) return out;
+  let plan = 0;
+  out = out
+    .replace(/--plan-id <plan_id>/g, () => `--plan-id "plan_\${NOW}_${++plan}"`)
+    .replaceAll("--valid-from <unix>", '--valid-from "$NOW"')
+    .replaceAll("--expires-at <unix>", '--expires-at "$((NOW + 3600))"')
+    .replaceAll("--compensation-until <unix>", '--compensation-until "$((NOW + 3600))"');
+  const lines = out.split("\n");
+  const first = lines.findIndex((line) => line.includes("rustiron plan create"));
+  lines.splice(Math.max(first, 0), 0, "NOW=$(date +%s)");
+  return lines.join("\n");
 }

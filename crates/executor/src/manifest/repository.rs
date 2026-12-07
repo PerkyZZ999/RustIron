@@ -904,11 +904,17 @@ fn read_output(
     deadline: Instant,
     limit: usize,
 ) -> Option<(ExitStatus, Vec<u8>)> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
     let mut stdout = child.stdout.take()?;
     fs::fcntl_setfl(&stdout, OFlags::NONBLOCK).ok()?;
     let mut output = Vec::new();
     let mut eof = false;
-    while Instant::now() < deadline {
+    let mut exit_poll_ms = 2_u64;
+    while let Some(left) = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|d| !d.is_zero())
+    {
         if !eof {
             let remaining = limit + 1 - output.len();
             match (&mut stdout)
@@ -916,17 +922,28 @@ fn read_output(
                 .read_to_end(&mut output)
             {
                 Ok(_) => eof = true,
-                Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    let wait = Timespec::try_from(left).ok()?;
+                    let mut fds = [PollFd::new(&stdout, PollFlags::IN)];
+                    match poll(&mut fds, Some(&wait)) {
+                        Ok(0) => return None,
+                        Ok(_) | Err(rustix::io::Errno::INTR) => continue,
+                        Err(_) => return None,
+                    }
+                }
                 Err(_) => return None,
             }
             if output.len() > limit {
                 return None;
             }
         }
-        if eof && let Some(status) = child.try_wait().ok()? {
-            return Some((status, output));
+        if eof {
+            if let Some(status) = child.try_wait().ok()? {
+                return Some((status, output));
+            }
+            std::thread::sleep(Duration::from_millis(exit_poll_ms).min(left));
+            exit_poll_ms = (exit_poll_ms * 2).min(20);
         }
-        std::thread::sleep(Duration::from_millis(5));
     }
     None
 }

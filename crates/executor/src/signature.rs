@@ -86,18 +86,28 @@ pub(crate) fn check_verifier(loaded: &LoadedPolicy) -> Result<(), ExecutorError>
     if fs::FileType::from_raw_mode(stat.st_mode) != fs::FileType::RegularFile
         || stat.st_uid != 0
         || stat.st_mode & 0o022 != 0
+        || stat.st_size < 0
+        || stat.st_size as usize > MAX_VERIFIER_BYTES
     {
         return Err(unavailable);
     }
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(
-        &mut std::io::Read::take(File::from(fd), MAX_VERIFIER_BYTES as u64 + 1),
-        &mut bytes,
-    )
-    .map_err(|_| unavailable)?;
-    let digest =
-        rustiron_contracts::approval::Sha256Digest::from_bytes(Sha256::digest(&bytes).into());
-    if bytes.len() > MAX_VERIFIER_BYTES || digest != loaded.policy.verifier_sha256 {
+    let mut file = File::from(fd);
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 16 * 1024];
+    let mut total = 0_usize;
+    loop {
+        let count = std::io::Read::read(&mut file, &mut buffer).map_err(|_| unavailable)?;
+        if count == 0 {
+            break;
+        }
+        total = total.saturating_add(count);
+        if total > MAX_VERIFIER_BYTES {
+            return Err(unavailable);
+        }
+        hasher.update(&buffer[..count]);
+    }
+    let digest = rustiron_contracts::approval::Sha256Digest::from_bytes(hasher.finalize().into());
+    if digest != loaded.policy.verifier_sha256 {
         return Err(unavailable);
     }
     Ok(())

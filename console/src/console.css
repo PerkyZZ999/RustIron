@@ -1745,8 +1745,17 @@
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
-  dd .state {
+  /* W1002: long values wrap at the 320 px reflow width instead of scrolling the page. */
+  dd .state,
+  dd .pill,
+  p.row .state {
     white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* W1002: hints and summaries echo what the operator typed, which may be one long word. */
+  .hint,
+  .grow .t {
+    overflow-wrap: anywhere;
   }
   .table-scroll:focus-visible {
     outline: 2px solid var(--focus);
@@ -2654,5 +2663,39 @@
   .log-viewer.wrap .log-msg {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+}
+
+/* Item 181: forced colors (Windows High Contrast) replace every color and drop
+   shadows, so a selected state also gets a shape in a system color. Unlayered,
+   so it wins over component and utility colors; focus keeps its own ring. */
+@media (forced-colors: active) {
+  a[aria-current="page"]:not(:focus-visible),
+  button[aria-pressed="true"]:not(:focus-visible),
+  .radio-card.selected:not(:has(input:focus-visible)) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .radio-card.selected .rc-dot {
+    border-color: Highlight;
+  }
+  .radio-card.selected .rc-dot::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  [data-slot="switch"] {
+    forced-color-adjust: none;
+    border-color: ButtonText;
+    background: ButtonFace;
+  }
+  [data-slot="switch"][data-checked] {
+    border-color: Highlight;
+    background: Highlight;
+  }
+  [data-slot="switch-thumb"] {
+    background: ButtonText;
+  }
+  [data-slot="switch"][data-checked] [data-slot="switch-thumb"] {
+    background: HighlightText;
   }
 }

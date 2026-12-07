@@ -46,7 +46,7 @@ It covers Better Auth accounts, the full-screen sign-in gate, the coordinator Un
   - `NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectSystem=strict`, `ProtectHome=read-only`;
   - `LockPersonality=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`;
   - `StateDirectory=rustiron-console` (`0700`). On the first start, systemd moves an older `rustiron-build` folder to the new owner.
-- **Observation feed.** `rustiron-console-observe.timer` runs `/usr/local/libexec/rustiron-console/rustiron-console-observe` every 30 s. Root reads the executor journal; `rustiron-coordinator` merges host status and one resource sample into `/var/lib/rustiron-console/observe/observation.json`.
+- **Observation feed.** `rustiron-console-observe.timer` runs `/usr/local/libexec/rustiron-console/rustiron-console-observe` every 30 s. Root reads the executor journal; `rustiron-coordinator` merges host status and one resource sample into `/var/lib/rustiron-console/observe/observation.json`. Every 6 hours (1 hour after a failure) the feed also runs the signed `rustiron-host updater check` with `/etc/rustiron/release-allowed-signers` and the signer that the install record names, and writes `update-check.json` beside the observation for the Host updates page. A missing updater or signers file is recorded as a failure; it never fails the feed. [W999](../validation/S10-W999/README.md)
 - **Separate signing custody stays intact.** Console sessions control access to the web panel and its role permissions. A privileged host change still needs an offline SSHSIG grant, signed outside the browser and the Console server (D-005 / D-090).
 
 ## 2. Environment Variables
@@ -190,22 +190,16 @@ WARNING: Never expose raw port `4319` directly to the internet.
   - `PRAGMA busy_timeout = 5000`.
 - At startup the Console checks `PRAGMA user_version` (`1`).
   A database that a newer Console schema created fails closed; the Console does not change or downgrade its tables.
-- **Online backup:** safe while the Console runs.
+- **Daily backup (v0.6, [W1000](../validation/S10-W1000/README.md)):** `rustiron-console-backup.timer` runs `/usr/local/libexec/rustiron-console/rustiron-console-backup` once a day as root. It calls `rustiron-host console-backup create`, which copies `auth.sqlite`, `auth.sqlite.secret`, and `mail.sqlite` (when present) into a new `0700` folder under `/var/lib/rustiron-console-backups/`, named by UTC time. The copy uses SQLite's online backup, so it is safe while the Console runs with WAL; each copy passes `PRAGMA integrity_check` and a `manifest.json` records its SHA-256 and schema. Folders older than 14 days are removed after a good copy.
 
-  CAUTION: Never copy the raw `.sqlite` files alone while WAL is active.
+  CAUTION: Never copy the raw `.sqlite` files alone while WAL is active. The backups stay on the host; copy them off the host yourself if you need that ([D-026](../decisions/D-026-defer-offsite-and-escrow.md) defers off-site copies).
 
   ```sh
-  BACKUP_DIR="/var/backups/rustiron-console/$(date -u +%Y%m%dT%H%M%SZ)"
-  install -d -m 0700 "$BACKUP_DIR"
-  sqlite3 /var/lib/rustiron-console/auth.sqlite ".backup '$BACKUP_DIR/auth.sqlite'"
-  sqlite3 /var/lib/rustiron-console/mail.sqlite ".backup '$BACKUP_DIR/mail.sqlite'"
-  install -m 0600 /var/lib/rustiron-console/auth.sqlite.secret "$BACKUP_DIR/auth.sqlite.secret"
-  sqlite3 "$BACKUP_DIR/auth.sqlite" "PRAGMA integrity_check;"
-  sqlite3 "$BACKUP_DIR/mail.sqlite" "PRAGMA integrity_check;"
+  sudo /usr/libexec/rustiron/rustiron-host console-backup create /var/lib/rustiron-console-backups/manual-$(date -u +%Y%m%dT%H%M%SZ)
+  sudo /usr/libexec/rustiron/rustiron-host console-backup check /var/lib/rustiron-console-backups/FOLDER
   ```
 - **Restore procedure:**
-  1. Stop the Console service, so no process holds open handles or stale `-wal`/`-shm` sidecars.
-  2. Remove `/var/lib/rustiron-console/{auth,mail}.sqlite-{wal,shm}` if present.
-  3. Restore `auth.sqlite`, `auth.sqlite.secret`, and `mail.sqlite` with `0600` permissions.
-  4. Start the Console.
-  5. Check that `GET /api/accounts/status` and `/api/mail/state` answer.
+  1. Stop the Console: `sudo systemctl stop rustiron-console.service`. The restore refuses while the service is active.
+  2. `sudo /usr/libexec/rustiron/rustiron-host console-backup restore /var/lib/rustiron-console-backups/FOLDER`. It checks the backup first and refuses a changed file, an extra file, or a schema newer than this Console. It moves the current databases, their `-wal`/`-shm` files, and the secret into `/var/lib/rustiron-console/before-restore-STAMP/`, installs the copies as `rustiron-coordinator` with mode `0600`, and runs `restorecon`.
+  3. Start the Console: `sudo systemctl start rustiron-console.service`.
+  4. Check that `GET /api/accounts/status` and `/api/mail/state` answer, and sign in.

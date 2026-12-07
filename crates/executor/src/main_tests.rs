@@ -1,7 +1,5 @@
 //! W868 (item 110): the unit tests of the executor command line.
 
-use std::path::PathBuf;
-
 use rustiron_contracts::{
     Id, Timestamp,
     approval::{Sha256Digest, SiteId},
@@ -51,7 +49,8 @@ fn status(document: &serde_json::Value, field: &str) -> String {
         .to_owned()
 }
 
-fn checker(document: &serde_json::Value) -> std::process::Output {
+/// Check an exported receipt with the `rustiron-host check-receipt` checker.
+fn checker(document: &serde_json::Value) -> Result<String, Vec<String>> {
     // W289: one file per call. Tests in this binary build identical
     // receipts concurrently; a shared name let one test remove the file
     // another was checking (1 of 40 runs failed).
@@ -64,14 +63,9 @@ fn checker(document: &serde_json::Value) -> std::process::Output {
     std::fs::File::create_new(&path)
         .and_then(|mut file| std::io::Write::write_all(&mut file, document.to_string().as_bytes()))
         .unwrap();
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = std::process::Command::new("python3")
-        .arg(root.join("scripts/check_receipt.py"))
-        .arg(&path)
-        .output()
-        .expect("python3");
+    let verdict = rustiron_host::receipt_check::check(&path, None);
     std::fs::remove_file(path).ok();
-    output
+    verdict
 }
 
 #[test]
@@ -106,7 +100,7 @@ fn capture_receipts_and_site_ownership_facts_carry_no_secret_shape() {
 
 /// W391 (v18): a succeeded capture with stored evidence exports each
 /// object version, and a refused capture exports its code; both pass
-/// `check_receipt.py`, and a tampered version ID does not.
+/// `rustiron-host check-receipt`, and a tampered version ID does not.
 #[test]
 fn stored_retention_evidence_and_a_refusal_code_export_checker_clean_receipts() {
     let snapshot = "ab".repeat(32);
@@ -130,10 +124,10 @@ fn stored_retention_evidence_and_a_refusal_code_export_checker_clean_receipts() 
     );
     assert_eq!(document["body"].get("refusal"), None);
     let output = checker(&document);
-    assert!(output.status.success(), "{output:?}");
+    assert!(output.is_ok(), "{output:?}");
     let mut tampered = document.clone();
     tampered["body"]["retention"]["objects"][0]["version_id"] = "null".into();
-    assert!(!checker(&tampered).status.success());
+    assert!(checker(&tampered).is_err());
 
     let mut refused = capture(CaptureState::Failed, None, true);
     refused.refusal = Some("RETENTION_LOCK_UNVERIFIED".to_owned());
@@ -141,7 +135,7 @@ fn stored_retention_evidence_and_a_refusal_code_export_checker_clean_receipts() 
     assert_eq!(document["body"]["refusal"], "RETENTION_LOCK_UNVERIFIED");
     assert_eq!(document["body"]["retention"]["status"], "not_recorded");
     let output = checker(&document);
-    assert!(output.status.success(), "{output:?}");
+    assert!(output.is_ok(), "{output:?}");
     // A row without v18 records carries no refusal key at all.
     let old = capture_receipt(&capture(CaptureState::Failed, None, true)).unwrap();
     assert_eq!(old["body"].get("refusal"), None);
@@ -200,20 +194,19 @@ fn a_succeeded_capture_exports_a_checker_clean_receipt_without_claiming_independ
     );
     assert_eq!(document["body"]["recorded_window_s"], 300);
     let output = checker(&document);
-    assert!(
-        output.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert!(output.is_ok(), "{output:?}");
     let tampered = {
         let mut copy = document;
         copy["body"]["fields"]["independent_copy_confirmed"]["status"] = "pass".into();
         copy
     };
-    let rejected = checker(&tampered);
-    assert!(!rejected.status.success());
-    assert!(String::from_utf8_lossy(&rejected.stdout).contains("body_sha256 does not match"));
+    let rejected = checker(&tampered).unwrap_err();
+    assert!(
+        rejected
+            .iter()
+            .any(|problem| problem.contains("body_sha256 does not match")),
+        "{rejected:?}"
+    );
 }
 
 #[test]
@@ -249,12 +242,7 @@ fn each_capture_receipt_states_matched_or_unmatched_with_the_reason() {
             "unknown"
         );
         let output = checker(&document);
-        assert!(
-            output.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        assert!(output.is_ok(), "{output:?}");
     }
     // A failed capture claims nothing.
     let failed = capture_receipt(&capture(CaptureState::Failed, None, true)).unwrap();
@@ -277,7 +265,7 @@ fn legacy_capture_receipt_does_not_infer_a_method() {
             .unwrap()
             .contains("not recorded")
     );
-    assert!(checker(&document).status.success());
+    assert!(checker(&document).is_ok());
 }
 
 /// W374: the W371 product probe refusal exported `fields` and
@@ -336,12 +324,7 @@ fn a_probe_without_check_results_exports_a_checker_clean_receipt() {
         }
         assert!(!limitations(&document).is_empty());
         let output = checker(&document);
-        assert!(
-            output.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        assert!(output.is_ok(), "{output:?}");
     }
 }
 
@@ -350,7 +333,7 @@ fn a_failed_or_unfinished_capture_does_not_claim_a_checked_snapshot() {
     let failed = capture_receipt(&capture(CaptureState::Failed, None, true)).unwrap();
     assert_eq!(status(&failed, "repository_integrity_checked"), "not_run");
     assert!(failed["body"]["snapshot_id"].is_null());
-    assert!(checker(&failed).status.success());
+    assert!(checker(&failed).is_ok());
     assert_eq!(
         capture_receipt(&capture(CaptureState::Running, None, false)).unwrap_err(),
         ExecutorError::NotAdmitted
@@ -385,7 +368,7 @@ fn a_settled_capture_receipt_keeps_the_snapshot_unclaimed() {
             .iter()
             .any(|line| line.contains("unclaimed") && line.contains("not a backup of record"))
     );
-    assert!(checker(&document).status.success());
+    assert!(checker(&document).is_ok());
     // A plain failed receipt names no unclaimed snapshot.
     let plain = capture_receipt(&capture(CaptureState::Failed, None, true)).unwrap();
     assert!(plain["body"].get("unclaimed_snapshot").is_none());
@@ -395,9 +378,13 @@ fn a_settled_capture_receipt_keeps_the_snapshot_unclaimed() {
     forged["body"]["snapshot_id"] = snapshot.into();
     let canonical = serde_json::to_vec(&forged["body"]).unwrap();
     forged["body_sha256"] = sha256_hex(&canonical).into();
-    let output = checker(&forged);
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("unclaimed_snapshot"));
+    let problems = checker(&forged).unwrap_err();
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("unclaimed_snapshot")),
+        "{problems:?}"
+    );
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -446,7 +433,7 @@ fn a_succeeded_capture_receipt_carries_its_manifest_and_no_independent_copy() {
             .iter()
             .any(|line| line.contains("operator recovery"))
     );
-    assert!(checker(&document).status.success());
+    assert!(checker(&document).is_ok());
 
     // Recovery records no counts and no manifest, and says so.
     let recovered = capture(CaptureState::Succeeded, Some(&snapshot), true);
@@ -458,7 +445,7 @@ fn a_succeeded_capture_receipt_carries_its_manifest_and_no_independent_copy() {
             .iter()
             .any(|line| line.contains("operator recovery"))
     );
-    assert!(checker(&document).status.success());
+    assert!(checker(&document).is_ok());
 
     // No capture receipt claims an independent copy (D-026).
     for row in [row, recovered, capture(CaptureState::Failed, None, true)] {

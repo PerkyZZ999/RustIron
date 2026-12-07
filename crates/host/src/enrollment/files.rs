@@ -3,19 +3,17 @@
 use std::{
     fmt::Write as _,
     fs::File,
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::fs::MetadataExt,
     path::Path,
 };
 
 use rustix::fs::{self, AtFlags, Mode, OFlags, RenameFlags};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
 use super::identifier;
-use crate::{
-    command::read_bounded,
-    update::{hash_bytes, is_digest},
-};
+use crate::{command::read_bounded, update::is_digest};
 
 const POLICY_LIMIT: usize = 16 * 1024;
 const VERIFIER_LIMIT: usize = 16 * 1024 * 1024;
@@ -76,14 +74,33 @@ pub(super) fn remeasured_verifier(policy: &Path, verifier: &Path) -> io::Result<
         .and_then(Value::as_str)
         .filter(|value| is_digest(value))
         .ok_or_else(|| io::Error::other("policy has no verifier_sha256"))?;
-    let file = input(verifier, OFlags::NOFOLLOW)?;
+    let mut file = input(verifier, OFlags::NOFOLLOW)?;
     let info = file.metadata()?;
-    if info.uid() != 0 || info.mode() & 0o022 != 0 {
+    if info.uid() != 0 || info.mode() & 0o022 != 0 || info.len() > VERIFIER_LIMIT as u64 {
         return Err(io::Error::other(
             "the verifier must be a regular root-owned file that only root can write",
         ));
     }
-    let new = hash_bytes(&read_bounded(file, VERIFIER_LIMIT)?);
+    let mut hasher = Sha256::new();
+    let mut buf = [0_u8; 16 * 1024];
+    let mut total = 0_usize;
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n);
+        if total > VERIFIER_LIMIT {
+            return Err(io::Error::other("verifier exceeds 16 MiB limit"));
+        }
+        hasher.update(&buf[..n]);
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut new = String::with_capacity(64);
+    for byte in hasher.finalize() {
+        new.push(HEX[(byte >> 4) as usize] as char);
+        new.push(HEX[(byte & 0x0f) as usize] as char);
+    }
     if new == old {
         return Err(io::Error::other(
             "the verifier already has the enrolled digest; nothing to write",

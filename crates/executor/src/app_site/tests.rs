@@ -3,6 +3,7 @@
 use super::*;
 use rustiron_contracts::approval::ProxyRoute;
 use rustiron_journal::ProxyFacts;
+use std::os::unix::fs::PermissionsExt;
 
 fn sample_facts() -> AppFacts {
     AppFacts {

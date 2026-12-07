@@ -180,8 +180,17 @@ pub(super) fn wildcard_hex(address: &str) -> bool {
 /// W575: listening sockets on `port` that a connection to `127.0.0.1`
 /// reaches (loopback or wildcard), and those beyond loopback (wildcard or
 /// another address).
+#[cfg(test)]
 pub(super) fn proxy_listeners(tables: &[String], port: u16) -> (u64, u64) {
-    let (mut reachable, mut exposed) = (0, 0);
+    proxy_listener_index(tables)
+        .get(&port)
+        .copied()
+        .unwrap_or((0, 0))
+}
+
+/// W575: single-pass index of `/proc/net/tcp{,6}` listening sockets by port.
+fn proxy_listener_index(tables: &[String]) -> std::collections::HashMap<u16, (u64, u64)> {
+    let mut index: std::collections::HashMap<u16, (u64, u64)> = std::collections::HashMap::new();
     for line in tables.iter().flat_map(|text| text.lines()) {
         let mut columns = line.split_whitespace();
         let (Some(_), Some(local), Some(_), Some(state)) = (
@@ -192,20 +201,24 @@ pub(super) fn proxy_listeners(tables: &[String], port: u16) -> (u64, u64) {
         ) else {
             continue;
         };
+        if state != "0A" {
+            continue;
+        }
         let Some((address, port_hex)) = local.rsplit_once(':') else {
             continue;
         };
-        if u16::from_str_radix(port_hex, 16).ok() != Some(port) || state != "0A" {
+        let Ok(port) = u16::from_str_radix(port_hex, 16) else {
             continue;
-        }
+        };
+        let entry = index.entry(port).or_insert((0, 0));
         if loopback_hex(address) || wildcard_hex(address) {
-            reachable += 1;
+            entry.0 += 1;
         }
         if !loopback_hex(address) {
-            exposed += 1;
+            entry.1 += 1;
         }
     }
-    (reachable, exposed)
+    index
 }
 
 /// W575 (D-095): for each proxy site, whether something listens on each of
@@ -221,6 +234,7 @@ pub(super) fn annotate_proxy_ports(observation: &mut Value, tables: Option<&[Str
     let Some(sites) = observation.get_mut("sites").and_then(Value::as_array_mut) else {
         return;
     };
+    let index = proxy_listener_index(tables);
     let proxies = sites.iter_mut().filter(|site| {
         site["proxy_ports"]
             .as_array()
@@ -244,7 +258,7 @@ pub(super) fn annotate_proxy_ports(observation: &mut Value, tables: Option<&[Str
         site["proxy"] = ports
             .iter()
             .map(|port| {
-                let (listening, exposed) = proxy_listeners(tables, *port);
+                let (listening, exposed) = index.get(port).copied().unwrap_or((0, 0));
                 json!({"port": port, "listening": listening, "beyond_loopback": exposed})
             })
             .collect();
@@ -257,14 +271,44 @@ pub(super) fn php_health(status: u16, body: &str, account: &str) -> Value {
     json!({"status": status, "account_matches": status == 200 && body.trim_end() == account})
 }
 
+fn read_bounded_until(
+    stream: &mut TcpStream,
+    limit: usize,
+    deadline: std::time::Instant,
+    stop_on_newline: bool,
+) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(limit.min(512));
+    let mut chunk = [0_u8; 512];
+    while out.len() < limit {
+        let remaining = deadline.checked_duration_since(std::time::Instant::now())?;
+        if remaining.is_zero() {
+            return None;
+        }
+        stream.set_read_timeout(Some(remaining)).ok()?;
+        let want = (limit - out.len()).min(chunk.len());
+        match stream.read(&mut chunk[..want]) {
+            Ok(0) => break,
+            Ok(n) => {
+                out.extend_from_slice(&chunk[..n]);
+                if stop_on_newline && chunk[..n].contains(&b'\n') {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+    Some(out)
+}
+
 /// `None` when the listener cannot be reached (no fact, as for
 /// `http_status`); `Some(None)` when it accepted the request but gave no
 /// valid answer within the time.
 pub(super) fn probe_php(address: SocketAddr, host: &str) -> Option<Option<(u16, String)>> {
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(500)).ok()?;
     let answer = (|| {
-        // A socket-activated pool may start cold.
-        stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
+        // A socket-activated pool may start cold; enforce a single cumulative deadline.
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
         stream
             .set_write_timeout(Some(Duration::from_millis(500)))
             .ok()?;
@@ -272,8 +316,7 @@ pub(super) fn probe_php(address: SocketAddr, host: &str) -> Option<Option<(u16, 
             "GET /rustiron-php-health.php HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n"
         );
         stream.write_all(request.as_bytes()).ok()?;
-        let mut response = Vec::new();
-        (&mut stream).take(4096).read_to_end(&mut response).ok()?;
+        let response = read_bounded_until(&mut stream, 4096, deadline, false)?;
         let status = parse_http_status(&response)?;
         let text = String::from_utf8_lossy(&response);
         let body = text.split_once("\r\n\r\n").map_or("", |(_, body)| body);
@@ -284,18 +327,15 @@ pub(super) fn probe_php(address: SocketAddr, host: &str) -> Option<Option<(u16, 
 
 pub(super) fn probe_http(address: SocketAddr, host: &str) -> Option<u16> {
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(500)).ok()?;
-    stream
-        .set_read_timeout(Some(Duration::from_millis(500)))
-        .ok()?;
+    let deadline = std::time::Instant::now() + Duration::from_millis(500);
     stream
         .set_write_timeout(Some(Duration::from_millis(500)))
         .ok()?;
     let request =
         format!("GET /rustiron-site.txt HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).ok()?;
-    let mut buffer = [0_u8; 64];
-    let read = stream.read(&mut buffer).ok()?;
-    parse_http_status(&buffer[..read])
+    let response = read_bounded_until(&mut stream, 64, deadline, true)?;
+    parse_http_status(&response)
 }
 
 pub(super) fn parse_http_status(bytes: &[u8]) -> Option<u16> {

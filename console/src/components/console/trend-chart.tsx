@@ -15,7 +15,7 @@ import {
   YAxis,
 } from "recharts";
 
-import { useCalmMotion } from "@/components/console/motion-kit";
+import { useCalmMotion } from "@/components/console/calm-motion";
 
 const SERIES = [
   { key: "cpu", label: "CPU", color: "var(--cpu)" },
@@ -66,7 +66,12 @@ export function TrendChart({
   return (
     <div role="img" aria-label={label}>
       <ResponsiveContainer width="100%" height={height}>
-        <AreaChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+        {/* W1006: the wrapper is one labelled image; Recharts' keyboard layer was a hidden tab stop. */}
+        <AreaChart
+          data={rows}
+          margin={{ top: 8, right: 8, bottom: 0, left: -16 }}
+          accessibilityLayer={false}
+        >
           <defs>
             {SERIES.map((s) => (
               <linearGradient key={s.key} id={`${id}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
@@ -113,22 +118,5 @@ export function TrendChart({
         </AreaChart>
       </ResponsiveContainer>
     </div>
-  );
-}
-
-export function TrendLegend() {
-  return (
-    <ul className="flex flex-wrap gap-4 text-xs text-muted-foreground" aria-label="Chart legend">
-      {SERIES.map((s) => (
-        <li key={s.key} className="flex items-center gap-1.5">
-          <span
-            className="size-2 rounded-full"
-            style={{ background: s.color }}
-            aria-hidden="true"
-          />
-          {s.label}
-        </li>
-      ))}
-    </ul>
   );
 }

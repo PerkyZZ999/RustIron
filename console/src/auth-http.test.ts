@@ -138,6 +138,7 @@ let viewerCookie = "";
 const TWO_FACTOR = { email: "tf@example.test", password: VIEWER_PASSWORD };
 let twoFactorCookie = "";
 let twoFactorSecret = "";
+let signedInCode = "";
 let recoveryCodes: string[] = [];
 
 describe("Console accounts over real Bun HTTP", () => {
@@ -240,11 +241,17 @@ describe("Console accounts over real Bun HTTP", () => {
       expect(res.status).toBe(404);
       expect(await res.text()).not.toContain("token");
     }
-    const revoke = await req("/api/auth/revoke-session", "POST", {
-      cookie: adminCookie,
-      body: { token: "x" },
-    });
-    expect(revoke.status).toBe(404);
+    for (const path of [
+      "/api/auth/revoke-session",
+      "/api/auth/revoke-sessions",
+      "/api/auth/revoke-other-sessions",
+    ]) {
+      const revoke = await req(path, "POST", {
+        cookie: adminCookie,
+        body: { token: "x" },
+      });
+      expect(revoke.status).toBe(404);
+    }
     // The Console's own status still reads the session, without its token.
     const status = await req("/api/accounts/status", "GET", { cookie: adminCookie });
     expect(status.status).toBe(200);
@@ -347,6 +354,7 @@ describe("Console accounts over real Bun HTTP", () => {
   it("keeps a Viewer from raising its role or removing accounts (W685)", async () => {
     const login = await signIn("viewer@example.test", VIEWER_PASSWORD);
     expect(login.status).toBe(200);
+    expect(await login.text()).not.toContain('"token"');
     viewerCookie = cookieFrom(login);
 
     const selfPromote = await req("/api/auth/update-user", "POST", {
@@ -368,6 +376,34 @@ describe("Console accounts over real Bun HTTP", () => {
     expect((await req("/api/protected-read", "GET", { cookie: viewerCookie })).status).toBe(200);
     const write = await req("/api/protected-write", "POST", { cookie: viewerCookie, body: {} });
     expect(write.status).toBe(403);
+  });
+
+  it("ends the account's other sessions when its password changes (item 181)", async () => {
+    // Its own address, so Better Auth's 3-per-10-s sign-in limit leaves later steps alone.
+    const other = cookieFrom(await signIn("viewer@example.test", VIEWER_PASSWORD, "198.51.100.77"));
+    expect((await req("/api/protected-read", "GET", { cookie: other })).status).toBe(200);
+    const wrong = await req("/api/auth/change-password", "POST", {
+      cookie: viewerCookie,
+      body: { currentPassword: "not-the-password", newPassword: "ViewerPassword456!" },
+    });
+    expect(wrong.status).toBe(400);
+    expect(((await wrong.json()) as { code?: string }).code).toBe("INVALID_PASSWORD");
+    // The caller asks to keep its other sessions; the Console ends them anyway.
+    const changed = await req("/api/auth/change-password", "POST", {
+      cookie: viewerCookie,
+      body: {
+        currentPassword: VIEWER_PASSWORD,
+        newPassword: "ViewerPassword456!",
+        revokeOtherSessions: false,
+      },
+    });
+    expect(changed.status).toBe(200);
+    viewerCookie = mergeCookies(viewerCookie, changed);
+    expect((await req("/api/protected-read", "GET", { cookie: other })).status).toBe(401);
+    expect((await req("/api/protected-read", "GET", { cookie: viewerCookie })).status).toBe(200);
+    expect(
+      (await signIn("viewer@example.test", "ViewerPassword456!", "198.51.100.77")).status,
+    ).toBe(200);
   });
 
   it("lets an Operator write but not manage accounts, and deletes it (W685)", async () => {
@@ -471,14 +507,36 @@ describe("Console accounts over real Bun HTTP", () => {
     });
     expect(refused.status).toBe(401);
 
+    // The next step's code: the window accepts it, and enrollment used the current one.
+    signedInCode = totp(twoFactorSecret, Date.now() + 30_000);
     const accepted = await req("/api/auth/two-factor/verify-totp", "POST", {
       cookie: challenge,
-      body: { code: totp(twoFactorSecret) },
+      body: { code: signedInCode },
       forwardedFor: "198.51.100.76",
     });
     expect(accepted.status).toBe(200);
     const session = mergeCookies(challenge, accepted);
     expect((await req("/api/protected-read", "GET", { cookie: session })).status).toBe(200);
+  });
+
+  it("refuses a second-factor code that already signed in (item 181)", async () => {
+    const login = await signIn(TWO_FACTOR.email, TWO_FACTOR.password, "198.51.100.81");
+    const challenge = cookieFrom(login);
+    const replayed = await req("/api/auth/two-factor/verify-totp", "POST", {
+      cookie: challenge,
+      body: { code: signedInCode },
+      forwardedFor: "198.51.100.82",
+    });
+    expect(replayed.status).toBe(401);
+    expect(((await replayed.json()) as { error?: string }).error).toBe("CODE_ALREADY_USED");
+    const persisted = new Database(dbPath, { readonly: true });
+    const usedRow = persisted
+      .query("SELECT COUNT(*) AS c FROM console_totp_used_codes WHERE code = ?")
+      .get(signedInCode) as { c: number };
+    persisted.close();
+    expect(usedRow.c).toBe(1);
+    const session = mergeCookies(challenge, replayed);
+    expect((await req("/api/protected-read", "GET", { cookie: session })).status).toBe(401);
   });
 
   it("accepts each recovery code once (W727)", async () => {
@@ -573,6 +631,8 @@ describe("Console accounts over real Bun HTTP", () => {
         "user_added:true",
         "role_changed:true",
         "user_removed:true",
+        "password_changed:true",
+        "password_changed:false",
       ]) {
         expect(kinds.has(expected)).toBe(true);
       }

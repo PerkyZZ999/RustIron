@@ -1,6 +1,8 @@
 // W630 (P29 Slice 10): Dedicated Databases Manager (/databases) and CyberPanel-grade
 // interactive Site Lifecycle Controls (PHP/Cache, WP Updates, Disk Quota, Staging Clone,
 // Password Rotation, Restore, and Eject/Delete).
+import { servingSiteIds } from "./plan-meta";
+import { useFillKnown } from "./known-facts";
 import { AnswerLine, QuietDetails, SimpleHeader } from "@/components/console/simple";
 import {
   FilterChips,
@@ -26,6 +28,7 @@ import { useState } from "react";
 
 import {
   buildConfigActivateCmd,
+  type PageCacheChange,
   buildManualVerbPlanNote,
   buildSiteUpdateCmd,
   buildSiteCredentialRotateCmd,
@@ -158,7 +161,10 @@ function DatabaseActionDrawer({
   const [snapshotId, setSnapshotId] = useState("");
   const qSite = shellQuote(selected.siteId);
   const qSnap = shellQuote(snapshotId.trim() || "<snapshot_id>");
-  const rotateCmd = `# Prepare signed credential rotation plan (Runbook 35)\n${buildSiteCredentialRotateCmd({ siteId: selected.siteId, hostname: selected.domain, target: selected.rotateTarget })}\n${INSPECT_AND_SIGN_STEPS}`;
+  const fill = useFillKnown();
+  const rotateCmd = fill(
+    `# Prepare signed credential rotation plan (Runbook 35)\n${buildSiteCredentialRotateCmd({ siteId: selected.siteId, hostname: selected.domain, target: selected.rotateTarget })}\n${INSPECT_AND_SIGN_STEPS}`,
+  );
   const exportCmd =
     selected.engine === "PostgreSQL 18"
       ? `# Offline PostgreSQL 18 dump export from an encrypted backup capture (Runbook 27)\n# Snapshot: ${qSnap} · Site: ${qSite}\nrestic -r <repo> dump ${qSnap} /db.pgdump.zst | zstd -d > ./${selected.siteId}-pg18.dump`
@@ -467,7 +473,7 @@ export function DatabasesPage() {
 type SiteOpKind = "php" | "update" | "quota" | "clone" | "restore" | "eject" | "delete";
 
 const siteOpList: [SiteOpKind, string, string][] = [
-  ["php", "PHP & Cache", "Tune PHP worker limit and LiteSpeed Page Cache"],
+  ["php", "Page cache", "Turn the LiteSpeed page cache on or off"],
   ["update", "WordPress Updates", "Update WordPress core, plugins, or themes with rollback"],
   ["quota", "Disk Quota", "Adjust per-site storage limit (MiB)"],
   ["clone", "Staging Clone", "Clone website from a backup into an isolated staging domain"],
@@ -480,8 +486,8 @@ type SiteOpParams = {
   kind: SiteOpKind;
   siteId: string;
   domain: string;
-  workers: string;
-  cache: string;
+  servedIds: string[];
+  cache: PageCacheChange;
   updateScope: "core" | "plugins" | "themes";
   quotaMib: string;
   cloneHost: string;
@@ -491,8 +497,8 @@ type SiteOpParams = {
 const siteOpCmdMap: Record<SiteOpKind, (p: SiteOpParams) => string> = {
   php: (p) =>
     buildConfigActivateCmd({
-      siteId: p.siteId,
-      note: `Requested PHP workers ${p.workers}, cache ${p.cache}`,
+      siteIds: [...p.servedIds, p.siteId],
+      pageCache: { siteId: p.siteId, change: p.cache },
     }),
   update: (p) =>
     `# WordPress ${p.updateScope} update for ${p.domain}: one --component KIND:SLUG:FROM:TO per item\n${buildSiteUpdateCmd({ siteId: p.siteId })}`,
@@ -532,32 +538,21 @@ function SiteOpInputs({
 }) {
   if (params.kind === "php") {
     return (
-      <>
-        <div className="form-row">
-          <label htmlFor="so-workers">PHP worker limit (1–16)</label>
-          <input
-            id="so-workers"
-            className="input tnum"
-            type="number"
-            min={1}
-            max={16}
-            value={params.workers}
-            onChange={(e) => patch({ workers: e.target.value })}
-          />
-        </div>
-        <div className="form-row">
-          <label htmlFor="so-cache">LiteSpeed Page Cache</label>
-          <select
-            id="so-cache"
-            className="input"
-            value={params.cache}
-            onChange={(e) => patch({ cache: e.target.value })}
-          >
-            <option value="litespeed_cache_793_cache_on_v1">Enabled (LiteSpeed Cache)</option>
-            <option value="none">Disabled</option>
-          </select>
-        </div>
-      </>
+      <div className="form-row">
+        <label htmlFor="so-cache">LiteSpeed page cache</label>
+        <select
+          id="so-cache"
+          className="input"
+          value={params.cache}
+          onChange={(e) => patch({ cache: e.target.value as PageCacheChange })}
+        >
+          <option value="on">Turn on</option>
+          <option value="off">Turn off</option>
+        </select>
+        <span className="hint">
+          Turning it on signs every user of the site out. RustIron sets the PHP workers itself.
+        </span>
+      </div>
     );
   }
   if (params.kind === "update") {
@@ -644,8 +639,8 @@ export function SiteActionsConsole({ siteId, domain }: { siteId: string; domain:
     kind: "php",
     siteId,
     domain,
-    workers: "4",
-    cache: "litespeed_cache_793_cache_on_v1",
+    servedIds: [],
+    cache: "on",
     updateScope: "plugins",
     quotaMib: "4096",
     cloneHost: `staging.${domain}`,
@@ -653,7 +648,11 @@ export function SiteActionsConsole({ siteId, domain }: { siteId: string; domain:
   });
 
   const patch = (p: Partial<SiteOpParams>) => setParams((prev) => ({ ...prev, ...p }));
-  const cmd = `${siteOpCmdMap[params.kind]({ ...params, siteId, domain })}\n${INSPECT_AND_SIGN_STEPS}`;
+  const servedIds = servingSiteIds(useData().sites);
+  const fill = useFillKnown();
+  const cmd = fill(
+    `${siteOpCmdMap[params.kind]({ ...params, siteId, domain, servedIds })}\n${INSPECT_AND_SIGN_STEPS}`,
+  );
   const destructive = params.kind === "delete" || params.kind === "eject";
 
   return (

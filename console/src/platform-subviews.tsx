@@ -760,6 +760,8 @@ const emdashMigrationChecks = [
   ],
 ] as const;
 
+const FIXTURE_MIGRATION_ID = "wxr_emdash_01";
+
 export function EmDashMigrationDetailPage({ migrationId }: { migrationId: string }) {
   const data = useData();
   const isLive = isRealHost(data.source);
@@ -772,7 +774,8 @@ export function EmDashMigrationDetailPage({ migrationId }: { migrationId: string
         )
       : null;
 
-  if (isLive) {
+  // W1003: the sample data has one rehearsal; another ID is not found, as on a live host.
+  if (isLive || migrationId !== FIXTURE_MIGRATION_ID) {
     return (
       <Page live>
         <Crumbs
@@ -788,7 +791,7 @@ export function EmDashMigrationDetailPage({ migrationId }: { migrationId: string
             <p className="sub">
               {liveEmDash
                 ? `Observed EmDash site ${liveEmDash.hostname} (${liveEmDash.currentRelease}) on this host.`
-                : `Rehearsal ${migrationId} is not recorded in this live host observation.`}
+                : `Rehearsal ${migrationId} is not recorded on this host.`}
             </p>
           </div>
           <Link className="btn quiet sm" to="/migration">

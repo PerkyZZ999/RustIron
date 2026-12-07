@@ -11,7 +11,7 @@ import {
 import type { AuthCore } from "./auth-backend";
 
 export function createAuthSessions(core: AuthCore) {
-  const { db, auth, options, ensureReady, countUsers, isEnforcementActive } = core;
+  const { db, auth, options, ensureReady, countUsers, hasUsers, isEnforcementActive } = core;
 
   async function readSession(req: Request): Promise<ConsoleAuthStatus["session"]> {
     await ensureReady();
@@ -39,7 +39,7 @@ export function createAuthSessions(core: AuthCore) {
   ): Promise<{ session: ConsoleAuthStatus["session"] } | { error: Response }> {
     await ensureReady();
     if (options.disableEnforcement) return { session: null };
-    if (countUsers() === 0) {
+    if (!hasUsers()) {
       if (opts?.requireInitialized || options.forceRequired) {
         return { error: jsonReply(401, { error: "SETUP_REQUIRED" }) };
       }

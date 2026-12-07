@@ -357,8 +357,7 @@ function attentionOperations(observation: Observation): OperationRow[] {
   return liveOperations(observation).filter((row) => row.kind === "err" || row.kind === "warn");
 }
 
-function pressureAttention(machine: Machine | undefined): AttentionItem | null {
-  const pressure = resourcePressure(machine);
+function pressureAttention(pressure: ResourcePressure[]): AttentionItem | null {
   const first = pressure[0];
   if (pressure.length === 1 && first) {
     return { href: "/host/metrics", label: `${first.resource} is ${first.percent}% used` };
@@ -492,6 +491,7 @@ function selinuxNotices(machine: Machine | undefined): AttentionItem[] {
 function hostAttention(machine: Machine | undefined): { items: AttentionItem[]; count: number } {
   const php = phpConfinement(machine);
   const failed = failedUnitNotice(machine);
+  const pressure = resourcePressure(machine);
   const notices = [
     oneNotice(machine?.ssh?.password_authentication === "yes", {
       href: "/host/services",
@@ -513,13 +513,11 @@ function hostAttention(machine: Machine | undefined): { items: AttentionItem[]; 
     ...selinuxNotices(machine),
     php.item,
     failed.item,
-    pressureAttention(machine),
+    pressureAttention(pressure),
   ];
   const items = notices.filter((item) => item !== null);
   const extra =
-    groupedExtra(resourcePressure(machine).length) +
-    groupedExtra(php.count) +
-    groupedExtra(failed.count);
+    groupedExtra(pressure.length) + groupedExtra(php.count) + groupedExtra(failed.count);
   return { items, count: items.length + extra };
 }
 
@@ -632,14 +630,29 @@ function recoverySearch(
   return targets;
 }
 
-/** Search hits from this observation. Never lists fixture shop, plans or receipts. */
-export function liveSearchTargets(observation: Observation): SearchTarget[] {
+/** Search hits derived directly from already-computed Console data arrays. */
+export function liveSearchTargetsFromData(
+  sites: Site[],
+  operations: OperationRow[],
+  recovery: RecoveryRow[],
+  snapshots: Record<string, SiteSnapshot[]>,
+): SearchTarget[] {
   return [
     ...consoleSearchPages,
-    ...siteSearch(liveSites(observation)),
-    ...operationSearch(liveOperations(observation)),
-    ...recoverySearch(liveRecovery(observation), liveSiteSnapshots(observation)),
+    ...siteSearch(sites),
+    ...operationSearch(operations),
+    ...recoverySearch(recovery, snapshots),
   ];
+}
+
+/** Search hits from this observation. Never lists fixture shop, plans or receipts. */
+export function liveSearchTargets(observation: Observation): SearchTarget[] {
+  return liveSearchTargetsFromData(
+    liveSites(observation),
+    liveOperations(observation),
+    liveRecovery(observation),
+    liveSiteSnapshots(observation),
+  );
 }
 
 /** Up to two current host facts for Help. Never invents fixture incidents. */

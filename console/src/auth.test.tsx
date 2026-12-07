@@ -218,6 +218,64 @@ describe("Console Better Auth accounts & UI (W629)", () => {
     }
   });
 
+  it("returns to the password when the code step has ended (item 181)", async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/accounts/status")) {
+        return Response.json({
+          auth_provider: "better-auth",
+          setup_required: false,
+          auth_required: true,
+          user_count: null,
+          session: null,
+        });
+      }
+      if (url.includes("/api/auth/sign-in/email")) {
+        return Response.json({ twoFactorRedirect: true, twoFactorMethods: ["totp"] });
+      }
+      // Five wrong codes, ten minutes, or a used code end the challenge.
+      return Response.json(
+        { code: "INVALID_TWO_FACTOR_COOKIE", message: "Invalid two factor cookie" },
+        { status: 401 },
+      );
+    }) as unknown as typeof fetch;
+    try {
+      const router = createRouter({
+        routeTree,
+        history: createMemoryHistory({ initialEntries: ["/"] }),
+      });
+      render(<RouterProvider router={router} />);
+      const email = await screen.findByLabelText("Email address");
+      fireEvent.change(email, { target: { value: "admin@example.test" } });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "CorrectPassword123!" },
+      });
+      const passwordForm = email.closest("form");
+      if (!passwordForm) throw new Error("no sign-in form");
+      fireEvent.submit(passwordForm);
+      const firstDigit = await screen.findByLabelText("6-digit code from your authenticator app", {
+        selector: "input",
+      });
+      fireEvent.change(firstDigit, { target: { value: "1" } });
+      for (const n of [2, 3, 4, 5, 6]) {
+        fireEvent.change(screen.getByLabelText(`Digit ${n}`), { target: { value: String(n) } });
+      }
+      const codeForm = firstDigit.closest("form");
+      if (!codeForm) throw new Error("no code form");
+      fireEvent.submit(codeForm);
+      expect(
+        await screen.findByText("This sign-in step ended. Enter your password again."),
+      ).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
+      expect((screen.getByLabelText("Email address") as HTMLInputElement).value).toBe(
+        "admin@example.test",
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
   it("shows an Admin without a second factor only the setup, then the Console (W729)", async () => {
     const origFetch = globalThis.fetch;
     let factorOn = false;

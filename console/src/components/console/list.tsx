@@ -53,7 +53,7 @@ export function pageWindow(page: number, pageCount: number): (number | "gap")[] 
 }
 
 /** "Showing 51–100 of 148 websites" and the page buttons; nothing for a single page. */
-function ListPager({ paged, noun }: { paged: Paged; noun: string }) {
+export function ListPager({ paged, noun }: { paged: Paged; noun: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const { page, pageCount, size, total } = paged;
   if (pageCount <= 1) return null;

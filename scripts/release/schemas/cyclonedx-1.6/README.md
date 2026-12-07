@@ -13,7 +13,7 @@ The upstream license is preserved in [LICENSE](LICENSE).
 | `jsf-0.82.schema.json` | [JSF](https://raw.githubusercontent.com/CycloneDX/specification/e833d732337dd33aceb45ff1991f896796f1e5e7/schema/jsf-0.82.schema.json) |
 
 [pin.toml](pin.toml) records release, commit and each schema's SHA-256.
-`sbom_schema.py` verifies those hashes before using the schemas. Do not reformat
+`rustiron-host sbom validate` verifies those hashes before using the schemas. Do not reformat
 the vendored files. Their canonical resource IDs are registered locally; no
 external reference retrieval is permitted.
 

@@ -1,7 +1,20 @@
 // W855 (item 82): the helpers, types, and limits shared by the Console auth modules.
 import { Database } from "bun:sqlite";
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { twoFactor } from "better-auth/plugins/two-factor";
@@ -57,6 +70,8 @@ export type AuthBackendOptions = {
   trustedOrigins?: string[];
   forceRequired?: boolean;
   disableEnforcement?: boolean;
+  /** Trust `X-Forwarded-For` from loopback peers (reverse proxy mode); defaults to true. */
+  trustForwarded?: boolean;
   getAllowedHosts: () => Set<string>;
 };
 
@@ -78,12 +93,19 @@ const RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
  * source, with rejection sampling so every letter is equally likely.
  */
 export function generateRecoveryCodes(count = 10): string[] {
+  const limit = 256 - (256 % RECOVERY_ALPHABET.length);
+  const alphabetLen = RECOVERY_ALPHABET.length;
+  let pool = randomBytes(Math.max(count * 12, 64));
+  let offset = 0;
   const pick = (): string => {
-    const limit = 256 - (256 % RECOVERY_ALPHABET.length);
     for (;;) {
-      const [byte] = randomBytes(1);
-      if (byte !== undefined && byte < limit) {
-        return RECOVERY_ALPHABET[byte % RECOVERY_ALPHABET.length] ?? "";
+      if (offset >= pool.length) {
+        pool = randomBytes(Math.max(count * 4, 32));
+        offset = 0;
+      }
+      const byte = pool[offset++] ?? 0;
+      if (byte < limit) {
+        return RECOVERY_ALPHABET[byte % alphabetLen] ?? "";
       }
     }
   };
@@ -126,16 +148,13 @@ export function isSignInAttempt(method: string, pathname: string): boolean {
  * W727: a code check that asks Better Auth to remember this browser is
  * refused, so every sign-in asks for a code (owner, 2026-11-27).
  */
-export async function trustedDeviceRefusal(
-  req: Request,
+export function trustedDeviceRefusal(
+  method: string,
   pathname: string,
-): Promise<Response | null> {
-  if (!isCodeCheck(req.method, pathname)) return null;
-  const body: unknown = await req
-    .clone()
-    .json()
-    .catch(() => null);
-  if ((body as { trustDevice?: unknown } | null)?.trustDevice !== true) return null;
+  parsedBody: unknown,
+): Response | null {
+  if (!isCodeCheck(method, pathname)) return null;
+  if ((parsedBody as { trustDevice?: unknown } | null)?.trustDevice !== true) return null;
   return jsonReply(400, { error: "TRUSTED_DEVICES_DISABLED" });
 }
 
@@ -149,18 +168,63 @@ export function defaultAuthDbPath(): string {
   return join(homedir(), ".config", "rustiron-console", "auth.sqlite");
 }
 
+function readPrivateSecretFile(secretPath: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(secretPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) {
+      throw new Error(`Refusing non-regular secret file at ${secretPath}.`);
+    }
+    return readFileSync(fd, "utf8").trim();
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function loadOrCreateSecret(dbPath: string, explicit?: string, suffix = ".secret"): string {
   if (explicit && explicit.length >= 32) return explicit;
   if (dbPath === ":memory:") return randomBytes(32).toString("hex");
   const secretPath = `${dbPath}${suffix}`;
   mkdirSync(dirname(secretPath), { recursive: true, mode: 0o700 });
-  if (existsSync(secretPath)) {
-    const stored = readFileSync(secretPath, "utf8").trim();
-    if (stored.length >= 32) return stored;
+  const existing = readPrivateSecretFile(secretPath);
+  if (existing && existing.length >= 32) return existing;
+  // Refuse to replace a symlink at the target path.
+  try {
+    if (!lstatSync(secretPath).isFile()) {
+      throw new Error(`Refusing non-regular secret file at ${secretPath}.`);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const generated = randomBytes(32).toString("hex");
-  writeFileSync(secretPath, `${generated}\n`, { mode: 0o600 });
-  chmodSync(secretPath, 0o600);
+  const tmpPath = `${secretPath}.${randomBytes(8).toString("hex")}.tmp`;
+  const fd = openSync(
+    tmpPath,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o600,
+  );
+  try {
+    fchmodSync(fd, 0o600);
+    writeSync(fd, `${generated}\n`, null, "utf8");
+    fsyncSync(fd);
+  } catch (error) {
+    closeSync(fd);
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // Best-effort cleanup of temp secret file.
+    }
+    throw error;
+  }
+  closeSync(fd);
+  renameSync(tmpPath, secretPath);
   return generated;
 }
 
@@ -193,9 +257,9 @@ export function checkSameOriginWrite(req: Request, allowedHosts: Set<string>): R
 }
 
 export function tokenEquals(expected: string, provided: string): boolean {
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(provided, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
+  const a = createHash("sha256").update(expected, "utf8").digest();
+  const b = createHash("sha256").update(provided, "utf8").digest();
+  return timingSafeEqual(a, b);
 }
 
 const ACCOUNT_REFUSAL = {

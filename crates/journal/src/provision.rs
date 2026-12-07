@@ -517,7 +517,7 @@ fn decode_row(row: &Row<'_>) -> rusqlite::Result<(ProvisionIntent, ProvisionStat
     let bad = || rusqlite::Error::InvalidQuery;
     let id = |i| Id::try_from(row.get::<_, String>(i)?).map_err(|_| bad());
     let digest = |i| Sha256Digest::try_from(row.get::<_, String>(i)?).map_err(|_| bad());
-    let state = match row.get::<_, String>(11)?.as_str() {
+    let state = match row.get_ref(11)?.as_str()? {
         "running" => ProvisionState::Running,
         "succeeded" => ProvisionState::Succeeded,
         "quarantined" => ProvisionState::Quarantined,
@@ -546,37 +546,47 @@ fn decode_row(row: &Row<'_>) -> rusqlite::Result<(ProvisionIntent, ProvisionStat
     ))
 }
 
+fn push_step(
+    records: &mut Vec<StepRecord>,
+    row: &Row<'_>,
+    offset: usize,
+) -> Result<(), JournalError> {
+    let position: i64 = row.get(offset).map_err(storage::unavailable)?;
+    let state = match row
+        .get_ref(offset + 1)
+        .map_err(storage::unavailable)?
+        .as_str()
+        .map_err(storage::unavailable)?
+    {
+        "intent" => StepState::Intent,
+        "done" => StepState::Done,
+        "failed" => StepState::Failed,
+        _ => return Err(JournalError::Unavailable),
+    };
+    let expected = records.len();
+    let step = *ProvisionStep::ALL
+        .get(expected)
+        .filter(|_| position == expected as i64)
+        .ok_or(JournalError::Unavailable)?;
+    let resource: String = row.get(offset + 2).map_err(storage::unavailable)?;
+    records.push(StepRecord {
+        step,
+        state,
+        resource,
+    });
+    Ok(())
+}
+
 fn steps(c: &rusqlite::Connection, operation_id: &Id) -> Result<Vec<StepRecord>, JournalError> {
     let mut query = c
         .prepare("SELECT position, state, resource FROM provision_steps WHERE operation_id=?1 ORDER BY position")
         .map_err(storage::unavailable)?;
-    let rows = query
-        .query_map([operation_id.as_str()], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
+    let mut rows = query
+        .query([operation_id.as_str()])
         .map_err(storage::unavailable)?;
     let mut records = Vec::new();
-    for (expected, row) in rows.enumerate() {
-        let (position, state, resource) = row.map_err(storage::unavailable)?;
-        let step = *ProvisionStep::ALL
-            .get(expected)
-            .filter(|_| position == expected as i64)
-            .ok_or(JournalError::Unavailable)?;
-        let state = match state.as_str() {
-            "intent" => StepState::Intent,
-            "done" => StepState::Done,
-            "failed" => StepState::Failed,
-            _ => return Err(JournalError::Unavailable),
-        };
-        records.push(StepRecord {
-            step,
-            state,
-            resource,
-        });
+    while let Some(row) = rows.next().map_err(storage::unavailable)? {
+        push_step(&mut records, row, 0)?;
     }
     Ok(records)
 }
@@ -619,6 +629,17 @@ fn site_ids(c: &rusqlite::Connection, sql: &str) -> Result<Vec<SiteId>, JournalE
     .collect()
 }
 
+/// Whether `site` has a succeeded ejection, in one indexed query.
+pub(crate) fn is_ejected(c: &rusqlite::Connection, site: &SiteId) -> Result<bool, JournalError> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ejections e JOIN operations o ON o.operation_id=e.operation_id \
+         WHERE e.site_id=?1 AND o.state='succeeded')",
+        [site.as_str()],
+        |row| row.get(0),
+    )
+    .map_err(storage::unavailable)
+}
+
 /// Sites whose ejection succeeded, sorted by site id.
 pub(crate) fn ejected(c: &rusqlite::Connection) -> Result<Vec<SiteId>, JournalError> {
     site_ids(
@@ -653,13 +674,46 @@ pub(crate) fn static_ejection_of(
 
 /// Every owned provision (succeeded or adopted, W372), sorted by site id.
 pub(crate) fn succeeded(c: &rusqlite::Connection) -> Result<Vec<Provision>, JournalError> {
-    site_ids(
-        c,
-        "SELECT site_id FROM provisions WHERE state IN ('succeeded','adopted') ORDER BY site_id",
-    )?
-    .iter()
-    .filter_map(|site| by_site(c, site).transpose())
-    .collect()
+    let mut prov_stmt = c
+        .prepare("SELECT * FROM provisions WHERE state IN ('succeeded','adopted') ORDER BY site_id")
+        .map_err(storage::unavailable)?;
+    let provisions: Vec<(ProvisionIntent, ProvisionState)> = prov_stmt
+        .query_map([], decode_row)
+        .map_err(storage::unavailable)?
+        .collect::<Result<_, _>>()
+        .map_err(storage::unavailable)?;
+    if provisions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut steps_by_op: std::collections::HashMap<String, Vec<StepRecord>> =
+        std::collections::HashMap::with_capacity(provisions.len());
+    {
+        let mut step_stmt = c
+            .prepare(
+                "SELECT s.operation_id, s.position, s.state, s.resource \
+                 FROM provision_steps s JOIN provisions p ON p.operation_id=s.operation_id \
+                 WHERE p.state IN ('succeeded','adopted') ORDER BY s.operation_id, s.position",
+            )
+            .map_err(storage::unavailable)?;
+        let mut rows = step_stmt.query([]).map_err(storage::unavailable)?;
+        while let Some(row) = rows.next().map_err(storage::unavailable)? {
+            let op_id: String = row.get(0).map_err(storage::unavailable)?;
+            push_step(steps_by_op.entry(op_id).or_default(), row, 1)?;
+        }
+    }
+    Ok(provisions
+        .into_iter()
+        .map(|(intent, state)| {
+            let steps = steps_by_op
+                .remove(intent.operation_id.as_str())
+                .unwrap_or_default();
+            Provision {
+                intent,
+                state,
+                steps,
+            }
+        })
+        .collect())
 }
 
 pub(crate) fn by_site(

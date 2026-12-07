@@ -93,7 +93,7 @@ fn installation_and_enrollment(steps: &mut Vec<Value>, config: &Config) {
         "title": "Stage, verify off-host release signature (rustiron-release-v1), and install Rustiron",
         "automated_in_apply": false,
         "commands": [
-            "python3 scripts/prepare_sqlite.py --fetch".to_owned(),
+            "cargo run --locked -q -p rustiron-build -- sqlite prepare --fetch".to_owned(),
             "sh packaging/stage-product.sh /var/tmp/rustiron-stage".to_owned(),
             format!("{host} stage-job-tools {profile} /var/tmp/rustiron-jobs"),
             "# Off-host on operator workstation: sign MANAGEMENT_ROOT/SHA256SUMS in namespace rustiron-release-v1".to_owned(),
@@ -220,6 +220,7 @@ fn console(steps: &mut Vec<Value>, config: &Config) {
         "commands": [
             "systemctl daemon-reload && systemctl enable --now rustiron-console.service",
             "systemctl enable --now rustiron-console-observe.timer",
+            "systemctl enable --now rustiron-console-backup.timer",
         ],
     }));
 }

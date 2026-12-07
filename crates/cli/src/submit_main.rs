@@ -11,7 +11,6 @@
 
 use std::{
     io::{Read, Write},
-    os::unix::net::UnixStream,
     path::PathBuf,
     process::ExitCode,
     time::Instant,
@@ -79,8 +78,8 @@ fn run(args: Args) -> Result<SubmissionReply, u8> {
     )
     .map_err(|_| 2u8)?;
     let deadline = Instant::now() + DEADLINE;
-    let mut stream = UnixStream::connect(&args.socket).map_err(|_| 7u8)?;
-    local::require_peer(&stream, args.executor_uid).map_err(|_| 7u8)?;
+    let mut stream =
+        local::connect_peer(&args.socket, args.executor_uid, deadline).map_err(|_| 7u8)?;
     local::write_frame(
         &mut stream,
         &frame,

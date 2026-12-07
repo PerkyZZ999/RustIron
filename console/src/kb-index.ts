@@ -37,10 +37,14 @@ export function kbArticleTitle(slug: string): string | undefined {
   return Object.hasOwn(kbArticleTitles, slug) ? kbArticleTitles[slug as KbSlug] : undefined;
 }
 
+const KB_SEARCH_TARGETS: readonly { href: string; label: string }[] = Object.entries(
+  kbArticleTitles,
+).map(([slug, title]) => ({
+  href: `/help/${slug}`,
+  label: `Docs: ${title}`,
+}));
+
 /** One search-palette target for each article. */
-export function kbSearchTargets(): { href: string; label: string }[] {
-  return Object.entries(kbArticleTitles).map(([slug, title]) => ({
-    href: `/help/${slug}`,
-    label: `Docs: ${title}`,
-  }));
+export function kbSearchTargets(): readonly { href: string; label: string }[] {
+  return KB_SEARCH_TARGETS;
 }

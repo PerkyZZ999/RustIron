@@ -117,20 +117,36 @@ pub(crate) fn query() -> Option<Vec<Pin>> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let out = child.stdout.take()?;
-    let reader = thread::spawn(move || {
-        let mut text = String::new();
-        out.take(MAX_OUTPUT).read_to_string(&mut text).map(|_| text)
-    });
+    let Some(out) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    let Ok(reader) = thread::Builder::new()
+        .name("rpm-query".into())
+        .spawn(move || {
+            let mut text = String::new();
+            out.take(MAX_OUTPUT).read_to_string(&mut text).map(|_| text)
+        })
+    else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
     let deadline = Instant::now() + TIMEOUT;
+    let mut poll_ms = 2_u64;
     loop {
         match child.try_wait() {
             // rpm exits 1 when a package is missing; the parser decides.
             Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(20);
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = reader.join();
                 return None;
             }
         }

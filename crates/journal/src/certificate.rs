@@ -161,19 +161,141 @@ fn alias(c: &rusqlite::Connection, operation: &str) -> Result<Option<Hostname>, 
     .transpose()
 }
 
-/// The exact alias and digest of each site's latest installed pair.
-pub(crate) fn installed_pairs(
+pub(crate) struct InstalledChains {
+    pub(crate) by_site: Vec<(SiteId, Sha256Digest)>,
+    pub(crate) pairs: Vec<(SiteId, Hostname, Sha256Digest)>,
+}
+
+struct LatestServed {
+    hostname: String,
+    operation_id: String,
+    sha256: Sha256Digest,
+    not_after: Timestamp,
+    last_renewal_failed: bool,
+}
+
+/// Single linear pass over `certificates` and `certificate_renewals` returning
+/// every non-deleted site's active served chain ordered by `site_id`.
+fn all_served_chains(
     c: &rusqlite::Connection,
-) -> Result<Vec<(SiteId, Hostname, Sha256Digest)>, JournalError> {
-    let mut pairs = Vec::new();
-    for (site, _) in installed_by_site(c)? {
-        if let Some((sha, _, id)) = served_chain(c, site.as_str())?
-            && let Some(alias) = alias(c, id.as_str())?
-        {
-            pairs.push((site, alias, sha));
+) -> Result<std::collections::BTreeMap<String, LatestServed>, JournalError> {
+    use std::collections::{BTreeMap, HashMap};
+
+    let mut latest_issuance: BTreeMap<String, (String, String, String, i64)> = BTreeMap::new();
+    {
+        let mut stmt = c
+            .prepare(
+                "SELECT c.site_id, c.hostname, c.operation_id, c.certificate_sha256, c.not_after \
+                 FROM certificates c JOIN provisions p ON p.site_id=c.site_id \
+                 WHERE c.state='installed' AND p.state<>'deleted' ORDER BY c.rowid ASC",
+            )
+            .map_err(storage::unavailable)?;
+        let mut rows = stmt.query([]).map_err(storage::unavailable)?;
+        while let Some(row) = rows.next().map_err(storage::unavailable)? {
+            latest_issuance.insert(
+                row.get(0).map_err(storage::unavailable)?,
+                (
+                    row.get(1).map_err(storage::unavailable)?,
+                    row.get(2).map_err(storage::unavailable)?,
+                    row.get(3).map_err(storage::unavailable)?,
+                    row.get(4).map_err(storage::unavailable)?,
+                ),
+            );
         }
     }
-    Ok(pairs)
+    if latest_issuance.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut renewals: HashMap<String, (Option<(String, i64)>, bool)> = HashMap::new();
+    {
+        let mut stmt = c
+            .prepare(
+                "SELECT operation_id, state, certificate_sha256, not_after \
+                 FROM certificate_renewals ORDER BY rowid ASC",
+            )
+            .map_err(storage::unavailable)?;
+        let mut rows = stmt.query([]).map_err(storage::unavailable)?;
+        while let Some(row) = rows.next().map_err(storage::unavailable)? {
+            let op_id: String = row.get(0).map_err(storage::unavailable)?;
+            let state = row
+                .get_ref(1)
+                .map_err(storage::unavailable)?
+                .as_str()
+                .map_err(storage::unavailable)?;
+            let entry = renewals.entry(op_id).or_insert((None, false));
+            entry.1 = state == "failed";
+            if state == "installed" {
+                let sha: String = row.get(2).map_err(storage::unavailable)?;
+                let not_after: i64 = row.get(3).map_err(storage::unavailable)?;
+                entry.0 = Some((sha, not_after));
+            }
+        }
+    }
+    let mut result = BTreeMap::new();
+    for (site_id, (hostname, operation_id, mut sha, mut not_after)) in latest_issuance {
+        let mut last_renewal_failed = false;
+        if let Some((installed, failed)) = renewals.remove(&operation_id) {
+            last_renewal_failed = failed;
+            if let Some((renewed_sha, renewed_until)) = installed {
+                sha = renewed_sha;
+                not_after = renewed_until;
+            }
+        }
+        let sha256 = Sha256Digest::try_from(sha).map_err(|_| JournalError::Unavailable)?;
+        let not_after = u64::try_from(not_after)
+            .ok()
+            .and_then(|value| Timestamp::try_from(value).ok())
+            .ok_or(JournalError::Unavailable)?;
+        result.insert(
+            site_id,
+            LatestServed {
+                hostname,
+                operation_id,
+                sha256,
+                not_after,
+                last_renewal_failed,
+            },
+        );
+    }
+    Ok(result)
+}
+
+/// D-060: every site's served chain digest and alias pair in one pass.
+pub(crate) fn installed_by_site_and_pairs(
+    c: &rusqlite::Connection,
+) -> Result<InstalledChains, JournalError> {
+    let chains = all_served_chains(c)?;
+    if chains.is_empty() {
+        return Ok(InstalledChains {
+            by_site: Vec::new(),
+            pairs: Vec::new(),
+        });
+    }
+    let mut aliases = std::collections::HashMap::new();
+    {
+        let mut stmt = c
+            .prepare("SELECT operation_id, alias_hostname FROM certificate_aliases")
+            .map_err(storage::unavailable)?;
+        let mut rows = stmt.query([]).map_err(storage::unavailable)?;
+        while let Some(row) = rows.next().map_err(storage::unavailable)? {
+            let op_id: String = row.get(0).map_err(storage::unavailable)?;
+            let name: String = row.get(1).map_err(storage::unavailable)?;
+            aliases.insert(
+                op_id,
+                Hostname::try_from(name).map_err(storage::unavailable)?,
+            );
+        }
+    }
+    let mut by_site = Vec::with_capacity(chains.len());
+    let mut pairs = Vec::new();
+    for (site_str, chain) in chains {
+        let site = SiteId::try_from(site_str).map_err(|_| JournalError::Unavailable)?;
+        if let Some(alias_name) = aliases.remove(&chain.operation_id) {
+            pairs.push((site.clone(), alias_name, chain.sha256.clone()));
+        }
+        by_site.push((site, chain.sha256));
+    }
+    Ok(InstalledChains { by_site, pairs })
 }
 
 /// D-060: the chain a site serves: its latest installed issuance, or that
@@ -221,38 +343,25 @@ fn served_chain(
 pub(crate) fn observed(
     c: &rusqlite::Connection,
 ) -> Result<Vec<crate::observe::ObservedCertificate>, JournalError> {
-    let mut query = c
-        .prepare("SELECT DISTINCT c.site_id, c.hostname FROM certificates c JOIN provisions p ON p.site_id=c.site_id \
-             WHERE c.state='installed' AND p.state<>'deleted' ORDER BY c.site_id")
-        .map_err(storage::unavailable)?;
-    let sites: Vec<(String, String)> = query
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(storage::unavailable)?
-        .collect::<Result<_, _>>()
-        .map_err(storage::unavailable)?;
+    let chains = all_served_chains(c)?;
+    if chains.is_empty() {
+        return Ok(Vec::new());
+    }
     // D-064: an ejected site still serves its certificate, but Rustiron no
     // longer renews it; the observation says so.
-    let ejected = provision::ejected(c)?;
-    let mut observed = Vec::new();
-    for (site, hostname) in sites {
-        let is_ejected = ejected.iter().any(|own| own.as_str() == site);
-        let Some((sha, not_after, operation)) = served_chain(c, &site)? else {
-            continue;
-        };
-        let last: Option<String> = c
-            .query_row(
-                "SELECT state FROM certificate_renewals WHERE operation_id=?1 ORDER BY rowid DESC LIMIT 1",
-                [operation.as_str()],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(storage::unavailable)?;
+    let ejected: std::collections::HashSet<String> = provision::ejected(c)?
+        .into_iter()
+        .map(|own| own.as_str().to_owned())
+        .collect();
+    let mut observed = Vec::with_capacity(chains.len());
+    for (site, chain) in chains {
+        let is_ejected = ejected.contains(&site);
         observed.push(crate::observe::ObservedCertificate {
             site_id: site,
-            hostname,
-            certificate_sha256: sha.as_str().to_owned(),
-            not_after: not_after.get(),
-            last_renewal_failed: last.as_deref() == Some("failed"),
+            hostname: chain.hostname,
+            certificate_sha256: chain.sha256.as_str().to_owned(),
+            not_after: chain.not_after.get(),
+            last_renewal_failed: chain.last_renewal_failed,
             ejected: is_ejected,
         });
     }
@@ -263,27 +372,16 @@ pub(crate) fn observed(
 pub(crate) fn installed_by_site(
     c: &rusqlite::Connection,
 ) -> Result<Vec<(SiteId, Sha256Digest)>, JournalError> {
-    let mut query = c
-        .prepare(
-            "SELECT DISTINCT c.site_id FROM certificates c JOIN provisions p ON p.site_id=c.site_id \
-             WHERE c.state='installed' AND p.state<>'deleted' ORDER BY c.site_id",
-        )
-        .map_err(storage::unavailable)?;
-    let sites: Vec<String> = query
-        .query_map([], |row| row.get(0))
-        .map_err(storage::unavailable)?
-        .collect::<Result<_, _>>()
-        .map_err(storage::unavailable)?;
-    let mut served = Vec::new();
-    for site in sites {
-        if let Some((sha, _, _)) = served_chain(c, &site)? {
-            served.push((
+    let chains = all_served_chains(c)?;
+    chains
+        .into_iter()
+        .map(|(site, chain)| {
+            Ok((
                 SiteId::try_from(site).map_err(|_| JournalError::Unavailable)?,
-                sha,
-            ));
-        }
-    }
-    Ok(served)
+                chain.sha256,
+            ))
+        })
+        .collect()
 }
 
 /// The recorded issuance with this operation, for the admin helper.
@@ -352,7 +450,7 @@ impl FixtureJournal {
                 provision.state,
                 ProvisionState::Succeeded | ProvisionState::Adopted
             )
-            || provision::ejected(&transaction)?.contains(&intent.site_id)
+            || provision::is_ejected(&transaction, &intent.site_id)?
         {
             return Err(JournalError::Conflict);
         }

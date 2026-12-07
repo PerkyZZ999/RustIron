@@ -393,11 +393,14 @@ pub fn sha256(mut file: File) -> io::Result<String> {
     loop {
         let read = file.read(&mut buffer)?;
         if read == 0 {
-            return Ok(digest
-                .finalize()
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect());
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            let finished = digest.finalize();
+            let mut out = String::with_capacity(64);
+            for byte in finished {
+                out.push(HEX[(byte >> 4) as usize] as char);
+                out.push(HEX[(byte & 0x0f) as usize] as char);
+            }
+            return Ok(out);
         }
         digest.update(&buffer[..read]);
     }

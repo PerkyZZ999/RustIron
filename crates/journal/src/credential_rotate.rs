@@ -252,7 +252,7 @@ impl FixtureJournal {
         if !provision.state.is_owned() || provision.intent.hostname != intent.hostname {
             return Err(JournalError::Consumed);
         }
-        let ejected = provision::ejected(&transaction)?.contains(&intent.site_id);
+        let ejected = provision::is_ejected(&transaction, &intent.site_id)?;
         let is_proxy = proxy::facts(&transaction, &provision.intent.operation_id)?.is_some();
         let is_app = app::facts(&transaction, &provision.intent.operation_id)?.is_some();
         let is_static = import::load(&transaction, &provision.intent.operation_id)?

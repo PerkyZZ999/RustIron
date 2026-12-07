@@ -4,19 +4,19 @@ use std::{
     ffi::OsStr,
     fmt::Write as _,
     fs::File,
-    io::{self, Seek, Write},
+    io::{self, Write},
     os::fd::OwnedFd,
     path::Path,
 };
 
 use flate2::{Compression, GzBuilder};
 use rustiron_contracts::approval::{MAX_APP_RELEASE_BYTES, MAX_APP_RELEASE_MANIFEST_BYTES};
-use rustiron_host::staged_payload::sha256;
 use rustix::{
     fs::{self, AtFlags, FileType, Mode, OFlags, RenameFlags},
     io::Errno,
 };
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use crate::{target::remove_temp, update::hash_bytes};
 
@@ -133,12 +133,36 @@ fn cleanup(parent: &OwnedFd, stage: &OwnedFd, name: &str, members: &[&str]) -> i
     Ok(())
 }
 
+struct HashingWriter<W> {
+    inner: W,
+    hasher: Sha256,
+    written: u64,
+}
+
+impl<W: Write> Write for HashingWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.hasher.update(&buf[..n]);
+        self.written = self.written.saturating_add(n as u64);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 fn write_bundle(directory: &OwnedFd, snapshot: &Snapshot) -> io::Result<Bundle> {
-    let mut archive = member(directory, BUNDLE)?;
+    let archive = member(directory, BUNDLE)?;
+    let sink = HashingWriter {
+        inner: io::BufWriter::with_capacity(64 * 1024, archive),
+        hasher: Sha256::new(),
+        written: 0,
+    };
     let gzip = GzBuilder::new()
         .mtime(0)
         .operating_system(255)
-        .write(&mut archive, Compression::default());
+        .write(sink, Compression::default());
     let mut tar = tar::Builder::new(gzip);
     let mut manifest = String::new();
     for (path, bytes) in &snapshot.files {
@@ -157,15 +181,24 @@ fn write_bundle(directory: &OwnedFd, snapshot: &Snapshot) -> io::Result<Bundle> 
         header.set_size(bytes.len() as u64);
         tar.append_data(&mut header, path, bytes.as_slice())?;
     }
-    tar.into_inner()?.finish()?;
-    if archive.metadata()?.len() > MAX_APP_RELEASE_BYTES {
+    let mut sink = tar.into_inner()?.finish()?;
+    sink.flush()?;
+    if sink.written > MAX_APP_RELEASE_BYTES {
         return Err(io::Error::other(
             "compressed release exceeds the executor's 512 MiB limit",
         ));
     }
+    let archive = sink
+        .inner
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)?;
     archive.sync_all()?;
-    archive.rewind()?;
-    let digest = sha256(archive)?;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut digest = String::with_capacity(64);
+    for byte in sink.hasher.finalize() {
+        digest.push(HEX[(byte >> 4) as usize] as char);
+        digest.push(HEX[(byte & 0x0f) as usize] as char);
+    }
     write_member(directory, MANIFEST, manifest.as_bytes())?;
     Ok(Bundle {
         artifact_sha256: digest,

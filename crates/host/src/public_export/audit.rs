@@ -1,8 +1,8 @@
 //! Audit the actual snapshot and report rule labels without exposing matched content.
 
-use std::{io, path::Path};
+use std::{collections::HashSet, io, path::Path, sync::LazyLock};
 
-use regex::Regex;
+use regex::{Regex, RegexSet};
 use serde_json::{Value, json};
 
 use super::{MAX_DEPTH, policy::Policy, tree::Tree};
@@ -11,11 +11,26 @@ use crate::command::read_bounded;
 const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_FINDINGS: usize = 30;
 
+static CURATED_LINK_PATTERNS: LazyLock<[Regex; 2]> = LazyLock::new(|| {
+    [
+        Regex::new(r"\[[^\]]+\]\(([^)#\s]+)(?:#[^)\s]*)?\)").expect("valid markdown link regex"),
+        Regex::new(r##"\b(?:src|srcset)="([^"#\s]+)(?:#[^"\s]*)?""##)
+            .expect("valid html src regex"),
+    ]
+});
+
 pub(super) fn run(root: &Path, policy: &Policy) -> io::Result<Value> {
+    let (rule_labels, rule_set) = policy.rule_set()?;
+    let allowlist: HashSet<&str> = policy
+        .secret_pattern_allowlist
+        .iter()
+        .map(String::as_str)
+        .collect();
     let mut audit = Audit {
         root: Tree::open(root)?,
-        rules: policy.rules()?,
-        allowlist: &policy.secret_pattern_allowlist,
+        rule_labels,
+        rule_set,
+        allowlist,
         findings: Vec::new(),
         scanned: 0,
     };
@@ -37,8 +52,9 @@ pub(super) fn run(root: &Path, policy: &Policy) -> io::Result<Value> {
 
 struct Audit<'a> {
     root: Tree,
-    rules: Vec<(&'a str, Regex)>,
-    allowlist: &'a [String],
+    rule_labels: Vec<&'a str>,
+    rule_set: RegexSet,
+    allowlist: HashSet<&'a str>,
     findings: Vec<String>,
     scanned: usize,
 }
@@ -64,11 +80,7 @@ impl Audit<'_> {
             if label == ".git" && kind.is_dir() {
                 continue;
             }
-            if self
-                .rules
-                .iter()
-                .any(|(_, pattern)| pattern.is_match(label))
-            {
+            if self.rule_set.is_match(label) {
                 self.record("private content matched in an export path".into());
                 continue;
             }
@@ -99,15 +111,17 @@ impl Audit<'_> {
         }
         self.scanned += 1;
         let text = String::from_utf8_lossy(&contents);
-        let allowed = self.allowlist.iter().any(|path| path == label);
-        let matches = self
-            .rules
-            .iter()
-            .filter(|(rule, pattern)| {
-                !(allowed && matches!(*rule, "private_key" | "aws_key")) && pattern.is_match(&text)
+        let allowed = self.allowlist.contains(label);
+        let matches: Vec<String> = self
+            .rule_set
+            .matches(&text)
+            .into_iter()
+            .filter_map(|idx| {
+                let rule = self.rule_labels[idx];
+                (!(allowed && matches!(rule, "private_key" | "aws_key")))
+                    .then(|| format!("{rule} matched in {label}"))
             })
-            .map(|(rule, _)| format!("{rule} matched in {label}"))
-            .collect::<Vec<_>>();
+            .collect();
         for finding in matches {
             self.record(finding);
         }
@@ -115,11 +129,6 @@ impl Audit<'_> {
     }
 
     fn curated_links(&mut self, documents: &[String]) -> io::Result<()> {
-        let patterns = [
-            Regex::new(r"\[[^\]]+\]\(([^)#\s]+)(?:#[^)\s]*)?\)").map_err(io::Error::other)?,
-            Regex::new(r##"\b(?:src|srcset)="([^"#\s]+)(?:#[^"\s]*)?""##)
-                .map_err(io::Error::other)?,
-        ];
         for name in documents {
             let path = Path::new(name);
             let Ok((file, _)) = self.root.regular(path) else {
@@ -131,7 +140,7 @@ impl Audit<'_> {
             let parent = path
                 .parent()
                 .ok_or_else(|| io::Error::other("curated document has no parent"))?;
-            for target in patterns.iter().flat_map(|pattern| {
+            for target in CURATED_LINK_PATTERNS.iter().flat_map(|pattern| {
                 pattern
                     .captures_iter(&text)
                     .map(|capture| capture.extract::<1>().1[0])
@@ -143,11 +152,7 @@ impl Audit<'_> {
                     continue;
                 }
                 if !self.root.link_target_exists(&parent.join(target)) {
-                    if self
-                        .rules
-                        .iter()
-                        .any(|(_, pattern)| pattern.is_match(target))
-                    {
+                    if self.rule_set.is_match(target) {
                         self.record(format!("broken curated link in {name}"));
                     } else {
                         self.record(format!("broken curated link: {name} -> {target}"));

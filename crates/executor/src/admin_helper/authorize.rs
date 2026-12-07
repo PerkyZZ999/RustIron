@@ -117,15 +117,11 @@ pub fn ols_status(socket: &Path) -> Result<crate::ols::ServerChecks, ExecutorErr
     let wait = TIMEOUT;
     let mut stream = UnixStream::connect(socket).map_err(|_| ExecutorError::Unavailable)?;
     stream
-        .set_read_timeout(Some(wait))
-        .and_then(|()| stream.set_write_timeout(Some(wait)))
+        .set_write_timeout(Some(wait))
         .and_then(|()| stream.write_all(OLS_STATUS_REQUEST))
         .and_then(|()| stream.shutdown(std::net::Shutdown::Write))
         .map_err(|_| ExecutorError::Unavailable)?;
-    let mut reply = String::new();
-    std::io::Read::take(&mut stream, 1024)
-        .read_to_string(&mut reply)
-        .map_err(|_| ExecutorError::Unavailable)?;
+    let reply = super::server::read_bounded_reply(&mut stream, 1024, wait)?;
     match parse_reply(&reply)? {
         Reply::Done(Some(payload)) => {
             crate::ols::ServerChecks::decode(&payload).ok_or(ExecutorError::Unavailable)
@@ -145,15 +141,11 @@ pub fn site_root_present(
     reach(socket, REACH_ATTEMPTS, REACH_PAUSE)?;
     let mut stream = UnixStream::connect(socket).map_err(|_| ExecutorError::HelperUnreachable)?;
     stream
-        .set_read_timeout(Some(TIMEOUT))
-        .and_then(|()| stream.set_write_timeout(Some(TIMEOUT)))
+        .set_write_timeout(Some(TIMEOUT))
         .and_then(|()| stream.write_all(&site_root_request(site)))
         .and_then(|()| stream.shutdown(std::net::Shutdown::Write))
         .map_err(|_| ExecutorError::Unavailable)?;
-    let mut reply = String::new();
-    std::io::Read::take(&mut stream, 1024)
-        .read_to_string(&mut reply)
-        .map_err(|_| ExecutorError::Unavailable)?;
+    let reply = super::server::read_bounded_reply(&mut stream, 1024, TIMEOUT)?;
     match parse_reply(&reply)? {
         Reply::Done(Some(payload)) => Ok(payload != "absent"),
         Reply::Done(None) => Ok(true),

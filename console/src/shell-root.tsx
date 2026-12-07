@@ -5,7 +5,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { initConsoleLog, logPageView } from "@/lib/log";
 import { AuthProvider, useAuth } from "./auth-context";
 import { DataProvider } from "./data";
-import { PlanDraftProvider } from "./plan-workflow";
+import { PlanDraftProvider } from "./plan-draft";
 import { PreferencesProvider } from "./prefs";
 import { type Mode, breadcrumbFor } from "./shell-nav";
 import { ThemeContext, type ThemePreference, useThemeState } from "./shell-theme";

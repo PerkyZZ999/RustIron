@@ -123,4 +123,37 @@ describe("agent drafts", () => {
       "GET /api/coordinator/drafts",
     ]);
   });
+
+  // W1009 (item 180): an older coordinator has no draft inbox (502 INVALID_RESPONSE).
+  it("says when the coordinator's drafts could not be read", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/backend/status")) {
+        return Response.json({
+          schema: "rustiron-console-backend/1",
+          mode: "read_only",
+          d090_hardened: true,
+          write_workflows_enabled: false,
+          observation_configured: false,
+          coordinator_configured: true,
+          coordinator_reachable: true,
+          doctor: null,
+        });
+      }
+      if (url.endsWith("/api/coordinator/drafts")) {
+        return Response.json({ error: "INVALID_RESPONSE" }, { status: 502 });
+      }
+      return Response.json({ error: "DEPENDENCY_UNAVAILABLE" }, { status: 503 });
+    }) as unknown as typeof fetch;
+    show("/operations");
+    expect(
+      await screen.findByText("Drafts from AI agents could not be read from the coordinator."),
+    ).toBeTruthy();
+    cleanup();
+    show(`/plans/drafts/${"e".repeat(64)}`);
+    expect(
+      await screen.findByText("The drafts could not be read from the coordinator."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/may have expired/)).toBeNull();
+  });
 });

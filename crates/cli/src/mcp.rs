@@ -124,16 +124,21 @@ impl<R: io::Read + AsFd> LineInput for io::BufReader<R> {
         if !self.buffer().is_empty() {
             return Ok(true);
         }
-        let timeout = Timespec::try_from(timeout)
-            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let deadline = Instant::now() + timeout;
         loop {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                return Ok(false);
+            };
+            if remaining.is_zero() {
+                return Ok(false);
+            }
+            let wait = Timespec::try_from(remaining)
+                .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
             let mut fds = [PollFd::new(self.get_ref(), PollFlags::IN)];
-            match poll(&mut fds, Some(&timeout)) {
+            match poll(&mut fds, Some(&wait)) {
                 Ok(0) => return Ok(false),
                 Ok(_) => return Ok(true),
-                // shortcut: a signal restarts the full wait, so a deadline can stretch
-                // by one wait per signal; acceptable for an interactive stdio session.
-                Err(rustix::io::Errno::INTR) => {}
+                Err(rustix::io::Errno::INTR) => continue,
                 Err(error) => return Err(error.into()),
             }
         }

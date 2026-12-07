@@ -318,9 +318,12 @@ fn verify_password_rejected(
     old_password: &str,
     operation_id: &Id,
 ) -> Result<(), ExecutorError> {
+    provision::check_program(MARIADB)?;
     let file_name = format!("credrot-oldcheck-{}.cnf", operation_id.as_str());
     let (_guard, defaults) = write_temp_cnf(account, old_password, &file_name)?;
     let mut child = Command::new(MARIADB)
+        .env_clear()
+        .env("PATH", "/usr/sbin:/usr/bin")
         .args([defaults.as_str(), "--batch", "--skip-column-names"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -330,7 +333,22 @@ fn verify_password_rejected(
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(b"SELECT 1;\n");
     }
-    let status = child.wait().map_err(|_| ExecutorError::StepFailed)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut poll_ms = 2_u64;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(50);
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ExecutorError::StepFailed);
+            }
+        }
+    };
     // Old password MUST be rejected (non-zero exit).
     if status.success() {
         return Err(ExecutorError::StepFailed);

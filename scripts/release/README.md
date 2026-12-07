@@ -100,8 +100,8 @@ Verified read-only commands for this exact local bundle are:
 
 ```sh
 python3 scripts/release/release_manifest.py check target/candidate-w151-lab-unsigned-final-20261102
-python3 scripts/release/sbom.py check target/candidate-w151-lab-unsigned-final-20261102/metadata/sbom.cdx.json
-target/release-schema-env/bin/python -I scripts/release/sbom_schema.py target/candidate-w151-lab-unsigned-final-20261102/metadata/sbom.cdx.json
+target/debug/rustiron-host sbom check target/candidate-w151-lab-unsigned-final-20261102/metadata/sbom.cdx.json
+target/debug/rustiron-host sbom validate target/candidate-w151-lab-unsigned-final-20261102/metadata/sbom.cdx.json
 ```
 
 The [one-off W151 campaign](../../docs/validation/S10-W151/stage_campaign.py) also verifies exact payload inventory, binary hashes against the independently checked W150 pair and exact copied provenance/pins/documents.
@@ -127,7 +127,7 @@ Forged in-bundle trust files could not replace the explicitly supplied external 
 Four deliberately weakened wrapper copies failed the campaign's assertions.
 No project signing code changed.
 
-A deliberately re-signed inconsistent SBOM passed signature and schema checks but failed `sbom.py check`.
+A deliberately re-signed inconsistent SBOM passed signature and schema checks but failed the SBOM consistency check (`sbom.py check` then, `rustiron-host sbom check` now).
 Signature verification authenticates signed bytes under the supplied trust policy.
 It does not replace source/profile, SBOM consistency, schema or release-governance gates.
 
@@ -173,13 +173,14 @@ Real custody, human availability and P09 stay open.
 The complete same-host Rust/native reproducibility check is:
 
 ```sh
-systemd-run --user --wait --pipe -p MemoryMax=8G -p MemorySwapMax=0 --working-directory=$PWD $PWD/scripts/release/repro_build.sh target/repro-full-new
-python3 scripts/release/repro_build.py check target/repro-full-new
-python3 -m unittest discover -s scripts/tests -p test_repro_build.py -v
+cargo build --locked -q -p rustiron-build
+systemd-run --user --wait --pipe -p MemoryMax=8G -p MemorySwapMax=0 --working-directory=$PWD $PWD/target/debug/rustiron-build repro build target/repro-full-new
+target/debug/rustiron-build repro check target/repro-full-new
+cargo test --locked -p rustiron-build
 ```
 
-The shell command keeps its `OUTDIR` argument.
-That path must now be new, with an existing parent.
+The output path must be new, with an existing parent.
+W998 ported this check from Python to the `rustiron-build` crate and compared both on one tree.
 The tool never deletes previous builds.
 
 It creates a private directory, builds native SQLite independently, and runs two clean `--release --locked --offline --workspace --bins` Cargo builds.
@@ -211,14 +212,14 @@ Exit 0 means complete inventories match, 1 means valid outputs differ, and 2 mea
 
 Nothing executes or installs these binaries.
 
-W149 adds `source_inputs` with profile `rustiron-worktree-v1` and a sorted relative-path → SHA-256 map.
+W149 adds `source_inputs`, a sorted relative-path → SHA-256 map. W998 changed its profile to `rustiron-worktree-v2`, because the Python helpers left the list.
 It fingerprints all files under `crates/`, including embedded assets and untracked additions, plus these fixed inputs:
 
 - `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`;
 - `.cargo/config.toml` and legacy `.cargo/config` when present;
-- `native/sqlite.toml`;
-- `scripts/prepare_sqlite.py`, `scripts/release/sqlite_repro.py`,
-  `scripts/release/repro_build.py`, `scripts/release/repro_build.sh`.
+- `native/sqlite.toml`.
+
+The build tool itself is under `crates/build`, so the `crates/` fingerprint covers it.
 
 Inputs and their ancestry must be regular files/directories without symlinks; special files are refused before opening.
 Every local Cargo package must be inside the fingerprinted `crates/` tree.
@@ -271,9 +272,9 @@ See [W146](../../docs/validation/S10-W146/README.md).
 The optional native SQLite two-build check is:
 
 ```sh
-systemd-run --user --wait --pipe -p MemoryMax=8G -p MemorySwapMax=0 --working-directory=$PWD /usr/bin/python3 scripts/release/sqlite_repro.py build target/repro-native-new
-python3 scripts/release/sqlite_repro.py check target/repro-native-new
-python3 -m unittest discover -s scripts/tests -p 'test_sqlite*.py' -v
+cargo build --locked -q -p rustiron-build
+systemd-run --user --wait --pipe -p MemoryMax=8G -p MemorySwapMax=0 --working-directory=$PWD $PWD/target/debug/rustiron-build sqlite repro build target/repro-native-new
+target/debug/rustiron-build sqlite repro check target/repro-native-new
 ```
 
 `build` requires a new output path with an existing parent.
@@ -330,40 +331,7 @@ It checks the three schema hashes, loads them into an in-memory registry, and re
 Validation accepts documents up to 4 MiB and refuses duplicate JSON object members.
 Run `sbom check` as well to verify Cargo and SQLite provenance.
 
-The Python schema comparison and its unit tests use the isolated environment below. [W939](../../docs/validation/S10-W939/README.md)
-
-First prepare an isolated environment with Python 3.11+ and an installed `uv`.
-Create the environment only if the path is absent.
-Reuse the existing project environment by running just the sync command.
-No system Python packages change.
-Setup may download hash-locked wheels from the official Python package index:
-
-```sh
-python3 -m venv --without-pip target/release-schema-env
-uv --no-config pip sync --default-index https://pypi.org/simple --python target/release-schema-env/bin/python --require-hashes --only-binary :all: --link-mode=copy scripts/release/schema-requirements.txt
-```
-
-Normal validation is offline.
-Run from the repository root:
-
-```sh
-target/release-schema-env/bin/python -I scripts/release/sbom_schema.py docs/validation/S10-W142/sbom.cdx.json
-python3 -m unittest discover -s scripts/tests -p test_sbom_schema.py -v
-```
-
-The full Python suite also requires this environment.
-`-I` ignores global Python environment/site overrides.
-The checked-in requirements pin all transitive versions and hashes.
-
-See the [dependency review](../../docs/validation/S10-W147/dependency-review.json).
-The validator uses `jsonschema` 4.26.0 with explicit format checking.
-Required format implementations must be present.
-
-An incomplete installation fails setup.
-It registers the three [pinned schemas](schemas/cyclonedx-1.6/README.md) in memory and refuses retrieval of every other URI, including local files.
-The document cannot select another schema.
-
-No validation-time download occurs.
+The three [pinned schemas](schemas/cyclonedx-1.6/README.md) are registered in memory. Retrieval of every other URI, including local files, is refused, and the document cannot select another schema. No validation-time download occurs. [W939](../../docs/validation/S10-W939/README.md)
 
 Input must be a regular file without a final symlink, at most 4 MiB, containing UTF-8 JSON with unique members and no NaN/Infinity constants.
 Special files are refused before opening.
@@ -426,5 +394,6 @@ Use `--clean` to replace a previous scratch snapshot after the new snapshot pass
 The command refuses replacement of a Git repository with history or remotes.
 The audit checks the excluded paths, known private patterns, and links in the curated documents.
 The content scan covers text files up to 2 MiB.
+The exporter copies only files that Git tracks. It lists the untracked files that it left behind in `skipped_untracked`, and it stops when a required file is not tracked. [W995](../../docs/validation/S10-W995/README.md)
 Audit the synchronized clone before committing or pushing an approved export.
-The Python exporter remains available during the release tooling migration. [W937](../../docs/validation/S10-W937/README.md)
+[W937](../../docs/validation/S10-W937/README.md)

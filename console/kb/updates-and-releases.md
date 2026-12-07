@@ -13,6 +13,8 @@ consoleLinks: [{"to":"/host/updates","label":"Host updates"},{"to":"/host/servic
 
 The installed `rustiron-host updater` updates both the Rust control plane (binaries, helper, coordinator, SELinux policies, systemd units) and the Console Admin Panel atomically — always preserving /etc/rustiron-console/env, Better Auth & Mail SQLite databases, and node_modules.
 
+The Host updates page shows the installed version, the latest signed version, and whether an update is available. The Console observation feed runs the signed `updater check` every 6 hours with the release signers in /etc/rustiron/release-allowed-signers, and retries a failed check after an hour. The page only reports; plan and apply the update from the server.
+
 - Every update verifies two layers of rustiron-release-v1 OpenSSH signatures (both the outer bundle tarball and the inner SHA256SUMS manifest) before touching the host.
 - Anti-downgrade protection refuses older versions by default; journal schema changes require explicit --migrate-journal.
 - If anything fails or misbehaves, rollback restores both the previous control plane and previous Console directory cleanly.

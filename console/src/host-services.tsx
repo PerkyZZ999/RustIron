@@ -11,14 +11,14 @@ import {
   Search,
   Server,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { hostLabel, useData } from "./data";
 import { InspectorPanel, useDrawerSelection } from "./inspector";
 import { serviceFactLines } from "./live";
 import { type HostService, type ServiceState } from "./fixture";
 import { Crumbs, Glyph, Page, DataTable } from "./ui";
 import { SourceNote } from "./page-parts";
-import { hostSubtitle } from "./host-overview";
+import { hostSubtitle } from "./host-shared";
 
 function serviceStateClass(state: ServiceState) {
   if (state === "Not checked") return "state unknown";
@@ -136,7 +136,10 @@ export function HostServices() {
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState("All states");
   const [selectedName, setSelectedName] = useDrawerSelection<string>();
-  const visible = matchingServices(hostServices, query, stateFilter);
+  const visible = useMemo(
+    () => matchingServices(hostServices, query, stateFilter),
+    [hostServices, query, stateFilter],
+  );
   const selected = visible.find((service) => service.name === selectedName) ?? null;
 
   return (

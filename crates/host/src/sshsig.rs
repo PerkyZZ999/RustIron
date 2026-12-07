@@ -7,7 +7,7 @@ use crate::command::{capture_stdout, fixed_command, input_file, wait};
 const KEYGEN: &str = "/usr/bin/ssh-keygen";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(crate) fn ed25519_fingerprint(public_key: &str) -> io::Result<Option<String>> {
+pub fn ed25519_fingerprint(public_key: &str) -> io::Result<Option<String>> {
     let (status, stdout) = capture_stdout(
         fixed_command(KEYGEN)
             .args(["-l", "-E", "sha256", "-f", "-"])
@@ -26,7 +26,7 @@ pub(crate) fn ed25519_fingerprint(public_key: &str) -> io::Result<Option<String>
     Ok(None)
 }
 
-pub(crate) fn verify_receipt(
+pub fn verify_receipt(
     scratch: &Path,
     armored: &str,
     message: &[u8],

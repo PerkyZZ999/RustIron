@@ -79,7 +79,19 @@ impl Fixture {
         fixture.source_file("docs/technical/FIXTURE-PRIVATE.md", b"reserved-fixture\n");
         fixture.source_file("docs/operator/01-BOOTSTRAP.md", b"# Operator contract\n");
         fixture.source_file("HANDOFF.md", b"reserved-fixture\n");
+        fixture.git(&["init", "-q"]);
         fixture
+    }
+
+    /// The exporter copies only tracked files, so each run first tracks every fixture file.
+    fn git(&self, args: &[&str]) {
+        let status = Command::new("/usr/bin/git")
+            .args(["-c", "core.hooksPath=/dev/null", "-C"])
+            .arg(&self.source)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success());
     }
 
     fn source_file(&self, relative: &str, data: impl AsRef<[u8]>) {
@@ -89,6 +101,7 @@ impl Fixture {
     }
 
     fn run(&self, operation: &str, path: &Path, more: &[&str]) -> Output {
+        self.git(&["add", "-A"]);
         Command::new(env!("CARGO_BIN_EXE_rustiron-host"))
             .args(["export-public", "--repo"])
             .arg(&self.source)

@@ -72,8 +72,11 @@ export function createAuthAccounts(core: AuthCore, sessions: AuthSessions) {
     if (!res.ok) return withD090Headers(res);
     const created = (await res.json()) as { user?: { id?: string } };
     if (created.user?.id) {
-      db.query("UPDATE user SET role = ? WHERE id = ?").run(parsed.role, created.user.id);
-      db.query("DELETE FROM session WHERE userId = ?").run(created.user.id);
+      const userId = created.user.id;
+      db.transaction(() => {
+        db.query("UPDATE user SET role = ? WHERE id = ?").run(parsed.role, userId);
+        db.query("DELETE FROM session WHERE userId = ?").run(userId);
+      }).immediate();
     }
     signInLog.record({
       kind: "user_added",
@@ -91,9 +94,18 @@ export function createAuthAccounts(core: AuthCore, sessions: AuthSessions) {
 
   const roleRank: Record<ConsoleRole, number> = { viewer: 0, operator: 1, admin: 2 };
 
+  function loadUserRow(userId: string): { id: string; role: ConsoleRole; email: string } | null {
+    const row = db.query("SELECT id, role, email FROM user WHERE id = ?").get(userId) as {
+      id: string;
+      role: string;
+      email: string;
+    } | null;
+    return row ? { id: row.id, role: parseRole(row.role), email: row.email } : null;
+  }
+
   async function patchUserRole(
     req: Request,
-    target: { id: string; role: string; email: string },
+    userId: string,
     actorEmail: string,
   ): Promise<Response> {
     const payload = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
@@ -104,66 +116,74 @@ export function createAuthAccounts(core: AuthCore, sessions: AuthSessions) {
     });
     if (body instanceof Response) return body;
     const nextRole = body.role;
-    const applyRole = db.transaction((): Response | null => {
-      if (target.role === "admin" && nextRole !== "admin" && countAdmins() <= 1) {
-        return jsonReply(409, {
-          error: "LAST_ADMIN",
-          message: "Cannot demote the last remaining Admin account.",
-        });
-      }
-      db.query("UPDATE user SET role = ? WHERE id = ?").run(nextRole, target.id);
-      if (roleRank[nextRole] < roleRank[parseRole(target.role)]) {
-        db.query("DELETE FROM session WHERE userId = ?").run(target.id);
-      }
-      return null;
-    });
-    const refusal = applyRole();
-    if (refusal) return refusal;
+    const applyRole = db.transaction(
+      (): { error: Response } | { email: string; prevRole: ConsoleRole } => {
+        const current = loadUserRow(userId);
+        if (!current) return { error: jsonReply(404, { error: "USER_NOT_FOUND" }) };
+        if (current.role === "admin" && nextRole !== "admin" && countAdmins() <= 1) {
+          return {
+            error: jsonReply(409, {
+              error: "LAST_ADMIN",
+              message: "Cannot demote the last remaining Admin account.",
+            }),
+          };
+        }
+        db.query("UPDATE user SET role = ? WHERE id = ?").run(nextRole, current.id);
+        if (roleRank[nextRole] < roleRank[current.role]) {
+          db.query("DELETE FROM session WHERE userId = ?").run(current.id);
+        }
+        return { email: current.email, prevRole: current.role };
+      },
+    );
+    const outcome = applyRole.immediate();
+    if ("error" in outcome) return outcome.error;
     signInLog.record({
       kind: "role_changed",
       ok: true,
-      account: target.email,
+      account: outcome.email,
       address: "",
       by: actorEmail,
-      detail: `${parseRole(target.role)} to ${nextRole}`,
+      detail: `${outcome.prevRole} to ${nextRole}`,
     });
-    return jsonReply(200, { ok: true, id: target.id, role: nextRole });
+    return jsonReply(200, { ok: true, id: userId, role: nextRole });
   }
 
-  function deleteUserAccount(
-    target: { id: string; role: string; email: string },
-    actor: { id: string; email: string },
-  ): Response {
-    const actorUserId = actor.id;
-    if (target.id === actorUserId) {
+  function deleteUserAccount(userId: string, actor: { id: string; email: string }): Response {
+    if (userId === actor.id) {
       return jsonReply(409, {
         error: "CANNOT_DELETE_SELF",
         message: "Sign in as another Admin to remove this account.",
       });
     }
-    const removeUser = db.transaction((): Response | null => {
-      if (target.role === "admin" && countAdmins() <= 1) {
-        return jsonReply(409, {
-          error: "LAST_ADMIN",
-          message: "Cannot delete the last remaining Admin account.",
-        });
-      }
-      db.query("DELETE FROM session WHERE userId = ?").run(target.id);
-      db.query("DELETE FROM account WHERE userId = ?").run(target.id);
-      db.query("DELETE FROM user WHERE id = ?").run(target.id);
-      return null;
-    });
-    const refusal = removeUser();
-    if (refusal) return refusal;
+    const removeUser = db.transaction(
+      (): { error: Response } | { email: string; role: ConsoleRole } => {
+        const current = loadUserRow(userId);
+        if (!current) return { error: jsonReply(404, { error: "USER_NOT_FOUND" }) };
+        if (current.role === "admin" && countAdmins() <= 1) {
+          return {
+            error: jsonReply(409, {
+              error: "LAST_ADMIN",
+              message: "Cannot delete the last remaining Admin account.",
+            }),
+          };
+        }
+        db.query("DELETE FROM session WHERE userId = ?").run(current.id);
+        db.query("DELETE FROM account WHERE userId = ?").run(current.id);
+        db.query("DELETE FROM user WHERE id = ?").run(current.id);
+        return { email: current.email, role: current.role };
+      },
+    );
+    const outcome = removeUser.immediate();
+    if ("error" in outcome) return outcome.error;
     signInLog.record({
       kind: "user_removed",
       ok: true,
-      account: target.email,
+      account: outcome.email,
       address: "",
       by: actor.email,
-      detail: parseRole(target.role),
+      detail: outcome.role,
     });
-    return jsonReply(200, { ok: true, deleted: target.id });
+    return jsonReply(200, { ok: true, deleted: userId });
   }
 
   async function mutateUser(req: Request): Promise<Response> {
@@ -171,16 +191,14 @@ export function createAuthAccounts(core: AuthCore, sessions: AuthSessions) {
     if ("error" in authCheck) return authCheck.error;
     const userId = parseUserId(req.url);
     if (!userId) return jsonReply(400, { error: "INVALID_USER_ID" });
-    const target = db.query("SELECT id, role, email FROM user WHERE id = ?").get(userId) as {
-      id: string;
-      role: string;
-      email: string;
-    } | null;
-    if (!target) return jsonReply(404, { error: "USER_NOT_FOUND" });
+    if (req.method !== "PATCH" && req.method !== "DELETE") {
+      return jsonReply(405, { error: "METHOD_NOT_ALLOWED" });
+    }
+    const exists = db.query("SELECT id FROM user WHERE id = ?").get(userId);
+    if (!exists) return jsonReply(404, { error: "USER_NOT_FOUND" });
     const actor = authCheck.session.user;
-    if (req.method === "PATCH") return patchUserRole(req, target, actor.email);
-    if (req.method === "DELETE") return deleteUserAccount(target, actor);
-    return jsonReply(405, { error: "METHOD_NOT_ALLOWED" });
+    if (req.method === "PATCH") return patchUserRole(req, userId, actor.email);
+    return deleteUserAccount(userId, actor);
   }
 
   async function revokeOtherSessions(req: Request): Promise<Response> {

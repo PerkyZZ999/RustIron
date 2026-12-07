@@ -118,6 +118,7 @@ function isJournalPermissionHint(stderr: string): boolean {
 export async function readBoundedText(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
+  onTruncate?: () => void,
 ): Promise<{ text: string; truncated: boolean }> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
@@ -130,6 +131,7 @@ export async function readBoundedText(
       const remaining = maxBytes - total;
       if (remaining <= 0) {
         truncated = true;
+        onTruncate?.();
         await reader.cancel().catch(() => {});
         break;
       }
@@ -138,6 +140,7 @@ export async function readBoundedText(
       total += slice.byteLength;
       if (value.byteLength > remaining) {
         truncated = true;
+        onTruncate?.();
         await reader.cancel().catch(() => {});
         break;
       }
@@ -156,7 +159,7 @@ async function readJournalUnit(unitKey: string, unit: string, lines: number): Pr
       { stdout: "pipe", stderr: "pipe", timeout: 4_000 },
     );
     const [{ text: stdout, truncated }, { text: stderr }, exit] = await Promise.all([
-      readBoundedText(proc.stdout, MAX_LOG_STREAM_BYTES),
+      readBoundedText(proc.stdout, MAX_LOG_STREAM_BYTES, () => proc.kill()),
       readBoundedText(proc.stderr, MAX_STDERR_BYTES),
       proc.exited,
     ]);

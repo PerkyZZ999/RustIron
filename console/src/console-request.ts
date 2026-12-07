@@ -22,6 +22,9 @@ export type ConsoleRequestOptions = {
   headers?: Record<string, string>;
 };
 
+/** Fired on `window` when the server refuses a request for want of a session. */
+export const AUTH_REQUIRED_EVENT = "rustiron:auth-required";
+
 export async function consoleRequest<T = unknown>(
   path: string,
   options: ConsoleRequestOptions = {},
@@ -43,6 +46,10 @@ export async function consoleRequest<T = unknown>(
   const data: unknown = await res.json().catch(() => null);
   if (res.ok) return { ok: true, status: res.status, data: data as T };
   const body = (data ?? {}) as { error?: unknown; message?: unknown };
+  // W1004: a session that ended while the page was open; the auth context re-reads it.
+  if (res.status === 401 && body.error === "AUTH_REQUIRED" && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
+  }
   return {
     ok: false,
     status: res.status,

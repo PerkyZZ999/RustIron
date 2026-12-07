@@ -2,7 +2,7 @@
 import { AnswerLine, SimpleHeader } from "@/components/console/simple";
 import { Link } from "@/components/console/link";
 import { BookOpen } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useData } from "./data";
 import { useDrawerSelection } from "./inspector";
 import {
@@ -128,11 +128,15 @@ function SitesList({
   const [filter, setFilter] = useState<SiteFilter>("all");
   const [sort, setSort] = useState<SiteSort>("attention");
   const selection = useSelection();
-  const attention = all.filter(siteNeedsLook).length;
-  const visible = all
-    .filter((site) => matches(query, site.domain, site.id, site.runtime))
-    .filter((site) => siteFilterMatch(site, filter))
-    .sort(siteSorters[sort]);
+  const attention = useMemo(() => all.filter(siteNeedsLook).length, [all]);
+  const visible = useMemo(
+    () =>
+      all
+        .filter((site) => matches(query, site.domain, site.id, site.runtime))
+        .filter((site) => siteFilterMatch(site, filter))
+        .sort(siteSorters[sort]),
+    [all, query, filter, sort],
+  );
   const paged = usePaged(visible, `${query}|${filter}|${sort}|${all.length}`);
   const bulk = all.length > 1;
   return (
@@ -279,8 +283,8 @@ function SiteRow({
       <button
         type="button"
         className="btn quiet sm relative z-10"
-        aria-pressed={selected}
-        aria-label={`Inspect ${site.domain}`}
+        aria-expanded={selected}
+        aria-label={`${selected ? "Close" : "Inspect"} ${site.domain}`}
         onClick={onInspect}
       >
         {selected ? "Close" : "Inspect"}

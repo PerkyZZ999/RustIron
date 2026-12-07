@@ -4,16 +4,25 @@ use super::*;
 
 impl Executor {
     /// Read-only snapshot for display, safe while the service runs: no writer
-    /// lease, a read-only journal connection, and only non-secret policy facts.
+    /// lease, a single read-only journal connection, and only non-secret policy facts.
     /// It reports what the executor recorded, not a fresh host observation.
     pub fn observe(anchor: &TrustAnchor) -> Result<serde_json::Value, ExecutorError> {
         let loaded = load_state_policy(anchor)?;
         let signer = crate::signer::facts(&loaded.allowed_signers, &loaded.revocations);
         let policy = &loaded.policy;
-        let seen = FixtureJournal::observe_as_process_owner(
+        let window_seconds = policy
+            .blast_radius
+            .as_ref()
+            .map_or(3600_i64, |limits| limits.window_seconds as i64);
+        let now_u64 = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let (seen, usage) = FixtureJournal::observe_with_authority_usage_as_process_owner(
             &anchor.journal_dir,
             &policy.host_id,
             &policy.host_epoch,
+            window_seconds,
+            now_u64 as i64,
         )
         .map_err(|error| match error {
             JournalError::Conflict => ExecutorError::IdentityMismatch,
@@ -31,9 +40,6 @@ impl Executor {
         // W464 (D-060): each served certificate and its finding; the key is
         // absent on a host without one, so earlier observations are unchanged.
         if !seen.certificates.is_empty() {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |elapsed| elapsed.as_secs());
             observation["certificates"] = serde_json::Value::Array(
                 seen.certificates
                     .iter()
@@ -43,7 +49,7 @@ impl Executor {
                             "hostname": served.hostname,
                             "certificate_sha256": served.certificate_sha256,
                             "not_after": served.not_after,
-                            "finding": certificate_finding(served, now),
+                            "finding": certificate_finding(served, now_u64),
                             // W473-F1: `finding` names the most urgent fact;
                             // a failed renewal stays visible beside it.
                             "last_renewal_failed": served.last_renewal_failed,
@@ -66,25 +72,6 @@ impl Executor {
             anchor.owner_uid,
         );
         // W594 (P23, D-098): durable consumed and remaining authority budget.
-        let window_seconds = policy
-            .blast_radius
-            .as_ref()
-            .map_or(3600_i64, |limits| limits.window_seconds as i64);
-        let now_unix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs() as i64);
-        let anchor_time = seen.last_time.max(now_unix);
-        let window_start = anchor_time.saturating_sub(window_seconds);
-        let usage = FixtureJournal::observe_authority_usage_as_process_owner(
-            &anchor.journal_dir,
-            &policy.host_id,
-            &policy.host_epoch,
-            window_start,
-        )
-        .map_err(|error| match error {
-            JournalError::Conflict => ExecutorError::IdentityMismatch,
-            other => other.into(),
-        })?;
         let budget = rustiron_contracts::approval::AuthorityBudgetReport::build(
             policy.blast_radius.clone(),
             usage,
@@ -92,6 +79,19 @@ impl Executor {
         observation["authority_budget"] =
             serde_json::to_value(&budget).map_err(|_| ExecutorError::Unavailable)?;
         Ok(observation)
+    }
+
+    /// D-104 (W779): the closed host summary built directly from the open
+    /// journal connection without extra SQLite opens, `rpm`, or DOM roundtrips.
+    pub fn host_summary(&self) -> Result<rustiron_contracts::summary::HostSummary, ExecutorError> {
+        let loaded = load_state_policy(&self.anchor)?;
+        self.check_enrolled_identity(&loaded.policy)?;
+        let verifier_matches = crate::signature::check_verifier(&loaded).is_ok();
+        let seen = self.journal.host_summary_observation()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        crate::host_summary::project_direct(&loaded.policy, verifier_matches, &seen, now)
     }
 }
 
@@ -133,7 +133,7 @@ pub(super) fn capture_observation_fields(
 
 /// Display JSON. Nonces, idempotency keys, grant ids and digests stay out:
 /// a viewer needs outcomes, not replay material.
-pub(super) fn provision_step_name(position: i64) -> Option<&'static str> {
+pub(crate) fn provision_step_name(position: i64) -> Option<&'static str> {
     match position {
         0 => Some("account"),
         1 => Some("directories"),
@@ -160,6 +160,12 @@ pub(super) fn observation_json(
             .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
             .map_or(serde_json::Value::Null, |value| value["fields"].clone())
     };
+    let ejected_sites: HashSet<&str> = seen
+        .operations
+        .iter()
+        .filter(|o| o.state == "succeeded")
+        .filter_map(|o| o.ejected_site.as_deref())
+        .collect();
     json!({
         "schema": "rustiron-lab-observation/1",
         "limits": [WHOLE_VM_REVERT_LIMIT],
@@ -193,8 +199,7 @@ pub(super) fn observation_json(
             "site_id": p.site_id, "hostname": p.hostname, "operation_id": p.operation_id,
             "state": p.state, "steps_done": p.steps_done, "steps_recorded": p.steps_recorded,
             "failed_step": p.failed_step.and_then(provision_step_name),
-            "ejected": seen.operations.iter().any(|o| o.ejected_site.as_deref() == Some(p.site_id.as_str())
-                && o.state == "succeeded"),
+            "ejected": ejected_sites.contains(p.site_id.as_str()),
             // W379: journal facts only; live quota usage stays in `export SITE`.
             "page_cache": crate::observed::page_cache_state(p),
             "quota": crate::observed::recorded_quota(p),

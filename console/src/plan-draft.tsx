@@ -8,12 +8,20 @@ import {
   useMemo,
   useState,
 } from "react";
-import { type AppRuntimeProfile, type CredentialRotateTarget } from "./cli-commands";
+import {
+  type AppRuntimeProfile,
+  type CredentialRotateTarget,
+  type PageCacheChange,
+} from "./cli-commands";
 
 export type PlanAction = "config" | "backup" | "probe" | "provision" | "credential" | "app";
 
 export const planActionList: [PlanAction, string, string][] = [
-  ["config", "Config activation", "Apply approved settings to a site’s owned include."],
+  [
+    "config",
+    "Config activation",
+    "Serve the sites again with new settings, such as the page cache.",
+  ],
   ["backup", "Backup capture", "Create an encrypted snapshot with retention lock."],
   ["probe", "Recovery probe", "Test restore in an isolated sandbox and emit a receipt."],
   ["provision", "Site provision", "Create an isolated site account, database, and skeleton."],
@@ -29,8 +37,7 @@ export type PlanDraft = {
   action: PlanAction;
   siteId: string;
   hostname: string;
-  phpWorkers: string;
-  cacheRecipe: string;
+  pageCache: PageCacheChange;
   backupMode: "marker" | "frozen";
   snapshotId: string;
   newSiteId: string;
@@ -50,8 +57,7 @@ const defaultDraft: PlanDraft = {
   action: "config",
   siteId: "",
   hostname: "",
-  phpWorkers: "4",
-  cacheRecipe: "litespeed_cache_793_cache_on_v1",
+  pageCache: "keep",
   backupMode: "marker",
   snapshotId: "",
   newSiteId: "site_new",

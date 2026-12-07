@@ -4,12 +4,13 @@
 // one `rustiron plan create` command per chosen entry (each verb names one
 // site), to review and sign offline and submit on the Plans page. Removal is
 // never offered in bulk.
+import { useFillKnown } from "../../known-facts";
 import { Link } from "@/components/console/link";
 import { X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
-import { useCalmMotion } from "@/components/console/motion-kit";
+import { useCalmMotion } from "@/components/console/calm-motion";
+import { cn } from "@/lib/utils";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -141,57 +142,55 @@ export function BulkBar({
   const chosen = [...selection.ids];
   const allChosen = matchingIds.every((id) => selection.has(id));
   const named = `${count} ${count === 1 ? one : noun}`;
-  const commands = pending ? bulkCommands(chosen, pending.command) : "";
+  const fill = useFillKnown();
+  const commands = pending ? fill(bulkCommands(chosen, pending.command)) : "";
 
   return (
     <>
-      <AnimatePresence>
-        {count > 0 ? (
-          <motion.div
-            role="region"
-            aria-label={`Actions for the chosen ${noun}`}
-            initial={calm ? false : { opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={calm ? undefined : { opacity: 0, y: 16 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="sticky bottom-4 z-20 mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-panel border border-border-strong/60 bg-raised px-4 py-3 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.6)]"
-          >
-            <p className="text-sm font-medium text-foreground tabular-nums" aria-live="polite">
-              {named} chosen
-            </p>
-            {!allChosen ? (
+      {count > 0 ? (
+        <div
+          role="region"
+          aria-label={`Actions for the chosen ${noun}`}
+          className={cn(
+            "sticky bottom-4 z-20 mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-panel border border-border-strong/60 bg-raised px-4 py-3 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.6)]",
+            !calm && "animate-in fade-in slide-in-from-bottom-4 duration-200",
+          )}
+        >
+          <p className="text-sm font-medium text-foreground tabular-nums" aria-live="polite">
+            {named} chosen
+          </p>
+          {!allChosen ? (
+            <Button
+              variant="link"
+              size="sm"
+              className="px-0"
+              onClick={() => selection.setMany(matchingIds, true)}
+            >
+              Choose all {matchingIds.length}
+            </Button>
+          ) : null}
+          <div className="ms-auto flex flex-wrap items-center gap-2">
+            {actions.map((action) => (
               <Button
-                variant="link"
+                key={action.label}
+                variant="outline"
                 size="sm"
-                className="px-0"
-                onClick={() => selection.setMany(matchingIds, true)}
+                onClick={() => setPending(action)}
               >
-                Choose all {matchingIds.length}
+                {action.label}
               </Button>
-            ) : null}
-            <div className="ms-auto flex flex-wrap items-center gap-2">
-              {actions.map((action) => (
-                <Button
-                  key={action.label}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPending(action)}
-                >
-                  {action.label}
-                </Button>
-              ))}
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Clear the choice"
-                onClick={selection.clear}
-              >
-                <X aria-hidden="true" />
-              </Button>
-            </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+            ))}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Clear the choice"
+              onClick={selection.clear}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <AlertDialog open={pending !== null} onOpenChange={(open) => !open && setPending(null)}>
         <AlertDialogPopup className="sm:max-w-2xl">
@@ -229,7 +228,7 @@ export function BulkBar({
               // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scroll regions must be keyboard reachable
               tabIndex={0}
             >
-              <pre className="code signed-bytes">{REVIEW_AND_SIGN_STEPS}</pre>
+              <pre className="code signed-bytes">{fill(REVIEW_AND_SIGN_STEPS)}</pre>
             </div>
           </div>
           <AlertDialogFooter>

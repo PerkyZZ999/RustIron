@@ -4,6 +4,7 @@ import {
   buildAppDeployCmd,
   buildConfigActivateCmd,
   buildProductBackupCaptureCmd,
+  servedSiteIds,
   buildProductRestoreProbeCmd,
   buildSiteCredentialRotateCmd,
   buildSiteProvisionCmd,
@@ -36,6 +37,7 @@ type PlanMetaInput = {
   safeHost: string;
   hostId: string;
   siteCount: number;
+  servedIds: string[];
   reason: string | undefined;
 };
 
@@ -45,8 +47,11 @@ function configMeta({
   safeHost,
   hostId,
   siteCount,
+  servedIds,
   reason,
 }: PlanMetaInput): ComputedPlanMeta {
+  const served = servedSiteIds([...servedIds, safeSite]);
+  const cacheWords = { keep: "Unchanged", on: "Turned on", off: "Turned off" }[draft.pageCache];
   return {
     verb: "config_activate",
     risk: "high",
@@ -60,24 +65,22 @@ function configMeta({
     dataLoss: "None (configuration generation only)",
     rollback: "Automatic restore to predecessor OLS generation if probe fails",
     cliCommand: buildConfigActivateCmd({
-      siteId: safeSite,
+      siteIds: served,
       hostId,
-      note: `Requested PHP workers ${draft.phpWorkers}, cache ${draft.cacheRecipe}`,
+      pageCache: { siteId: safeSite, change: draft.pageCache },
     }),
     changes: [
       ["Target site", `${safeHost} (${safeSite})`],
-      ["PHP worker limit", draft.phpWorkers],
-      ["Page cache recipe", draft.cacheRecipe],
+      ["Page cache", cacheWords],
+      ["Served sites", served.join(", ")],
       ["Affected sites", `1 changed · ${siteCount} reloaded & probed`],
     ],
     draftJson: {
-      schema_version: 2,
       verb: "config_activate",
       host_id: hostId,
-      site_id: safeSite,
-      hostname: safeHost,
-      php_workers: Number(draft.phpWorkers) || 4,
-      page_cache_recipe: draft.cacheRecipe,
+      site_ids: served,
+      page_cache:
+        draft.pageCache === "keep" ? undefined : { site_id: safeSite, change: draft.pageCache },
       reason,
     },
   };
@@ -315,6 +318,7 @@ function buildPlanMeta(
   hostname: string,
   hostId: string,
   siteCount: number,
+  servedIds: string[],
 ): ComputedPlanMeta {
   return metaBuilders[draft.action]({
     draft,
@@ -322,8 +326,14 @@ function buildPlanMeta(
     safeHost: hostname || "example.test",
     hostId,
     siteCount,
+    servedIds,
     reason: draft.reason.trim() || undefined,
   });
+}
+
+/** Item 181: the sites a new generation keeps serving: all but ejected and quarantined ones. */
+export function servingSiteIds(sites: { id: string; servingKind: string }[]): string[] {
+  return sites.filter((s) => s.servingKind !== "err" && s.servingKind !== "muted").map((s) => s.id);
 }
 
 export const actionRisk: Record<PlanAction, Risk> = {
@@ -345,9 +355,10 @@ export function usePlanMeta() {
   const hostname =
     data.sites.find((s) => s.id === siteId)?.domain || draft.hostname || firstSite?.domain || "";
   const hostId = hostLabel(data.source);
+  const servedIds = useMemo(() => servingSiteIds(data.sites), [data.sites]);
   const meta = useMemo(
-    () => buildPlanMeta(draft, siteId, hostname, hostId, data.sites.length),
-    [draft, siteId, hostname, hostId, data.sites.length],
+    () => buildPlanMeta(draft, siteId, hostname, hostId, data.sites.length, servedIds),
+    [draft, siteId, hostname, hostId, data.sites.length, servedIds],
   );
   return { ...plan, meta, siteId, hostname, hostId };
 }

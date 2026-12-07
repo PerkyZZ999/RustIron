@@ -102,7 +102,8 @@ const routes = [
 
 const viewports = [
   { name: "desktop", width: 1440, height: 900 },
-  { name: "phone", width: 375, height: 812 },
+  // W1002: 320 CSS px is the WCAG 2.2 reflow width (1.4.10); 375 missed pill overflow.
+  { name: "phone", width: 320, height: 812 },
 ] as const;
 
 const themes = ["light", "dark"] as const;
@@ -222,6 +223,16 @@ async function checkCurrentLinks(page: Page, label: string) {
   if (stale.length > 0) failures.push(`${label}: marked current but not here: ${stale.join(", ")}`);
 }
 
+/** W1006: an image is one stop for assistive technology; a tab stop inside it is unreachable. */
+async function checkImageFocus(page: Page, label: string) {
+  const trapped = await page
+    .locator(
+      '[role="img"] :is(a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"]))',
+    )
+    .count();
+  if (trapped > 0) failures.push(`${label}: ${trapped} focusable element(s) inside role="img"`);
+}
+
 async function checkPage(page: Page, label: string) {
   await checkCurrentLinks(page, label);
   const h1 = await page.locator("h1").count();
@@ -232,6 +243,7 @@ async function checkPage(page: Page, label: string) {
       `${label}: page scrolls horizontally by ${overflow.extra}px (${overflow.culprits})`,
     );
   }
+  await checkImageFocus(page, label);
   const result = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
@@ -377,6 +389,89 @@ async function checkKeyboard(page: Page) {
   });
   if (ring === "none") failures.push("keyboard: focused action card has no visible focus ring");
   checks += 1;
+}
+
+/** W1002 (item 180): a long value typed into a form must not widen the page. */
+async function checkLongInput(page: Page) {
+  const long = "a".repeat(300);
+  for (const [route, field] of [
+    ["sites/new", "#ws-host"],
+    ["mail", "#mb-local"],
+    ["mail", "#mb-domain"],
+    ["domains/new", "#dom-name"],
+  ] as const) {
+    await page.goto(`${server.url}${route}`);
+    await page.locator("h1").waitFor();
+    await page.locator(field).first().fill(long);
+    await page.locator(field).first().blur();
+    const overflow = await page.evaluate(overflowCulprits);
+    if (overflow) {
+      failures.push(
+        `long input ${field} on /${route}: page scrolls horizontally by ${overflow.extra}px (${overflow.culprits})`,
+      );
+    }
+    checks += 1;
+  }
+}
+
+/**
+ * Item 181: in forced colors (Windows High Contrast) the system replaces every
+ * color, so a selected state needs a shape: an outline, a border, or a mark
+ * drawn in a system color. Each selected control must differ from an unselected
+ * one in that shape, and a radio dot or switch thumb must not take its
+ * background's color.
+ */
+function selectedLooksUnselected(): string[] {
+  const shape = (el: Element) => {
+    const s = getComputedStyle(el);
+    const outline = s.outlineStyle === "none" ? "0" : s.outlineWidth;
+    const borders = [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth];
+    return [outline, ...borders, s.fontWeight, s.textDecorationLine].join(" ");
+  };
+  const name = (el: Element) =>
+    `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 24)}"`;
+  const pairs: [string, string][] = [
+    ['nav a[aria-current="page"]', "nav a:not([aria-current])"],
+    ['main a[aria-current="page"]', "main a:not([aria-current])"],
+    ['button[aria-pressed="true"]', 'button[aria-pressed="false"]'],
+    [".radio-card.selected", ".radio-card:not(.selected)"],
+  ];
+  return pairs.flatMap(([on, off]) =>
+    [...document.querySelectorAll(on)].flatMap((selected) => {
+      const other = selected.parentElement?.parentElement?.querySelector(off);
+      return other && shape(selected) === shape(other)
+        ? [`${name(selected)} looks like ${name(other)}`]
+        : [];
+    }),
+  );
+}
+
+/** A radio dot or switch thumb drawn in its background's color cannot be seen. */
+function marksTakeBackground(): string[] {
+  const bg = (el: Element | null, pseudo?: string) =>
+    el ? getComputedStyle(el, pseudo).backgroundColor : "";
+  const dots = [...document.querySelectorAll(".radio-card.selected .rc-dot")]
+    .filter((dot) => bg(dot, "::after") === bg(dot.closest(".radio-card")))
+    .map(() => "the selected radio dot takes its card's color");
+  const thumbs = [...document.querySelectorAll('[data-slot="switch-thumb"]')]
+    .filter((thumb) => bg(thumb) === bg(thumb.parentElement))
+    .map(() => "a switch thumb takes its track's color");
+  return [...dots, ...thumbs];
+}
+
+async function checkForcedColors(page: Page) {
+  for (const route of ["sites", "sites/new", "settings", `sites/${siteId}/configuration`]) {
+    await page.goto(`${server.url}${route}`);
+    await page.locator("h1").waitFor();
+    const gaps = [
+      ...(await page.evaluate(selectedLooksUnselected)),
+      ...(await page.evaluate(marksTakeBackground)),
+    ];
+    for (const gap of gaps) {
+      failures.push(`forced colors /${route}: ${gap}`);
+    }
+    checks += 1;
+  }
 }
 
 type Pass = {
@@ -574,12 +669,21 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await checkKeyboard(await context.newPage());
   await context.close();
+  const phone = await browser.newContext({ viewport: { width: 320, height: 812 } });
+  await checkLongInput(await phone.newPage());
+  await phone.close();
   const calm = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     reducedMotion: "reduce",
   });
   await checkReducedMotion(await calm.newPage());
   await calm.close();
+  const forced = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    forcedColors: "active",
+  });
+  await checkForcedColors(await forced.newPage());
+  await forced.close();
 
   // W612 (CP04 / D-090): verify loopback Host allowlist, zero CORS, GET/HEAD-only, and CSP live.
   const rawGet = (method: string, headers?: Record<string, string>) =>
@@ -661,6 +765,6 @@ try {
 const stateRoutes = Object.keys(statesExpect).length + notEnrolledRoutes.length;
 for (const failure of failures) console.error(`FAIL ${failure}`);
 console.log(
-  `${checks} browser checks on ${expectedSource.toLowerCase()} and W379 states, ${failures.length} failures ((${routes.length} routes + ${stateRoutes} state routes) × ${themes.length} themes × ${viewports.length} widths + bulk dialog + keyboard + reduced motion)`,
+  `${checks} browser checks on ${expectedSource.toLowerCase()} and W379 states, ${failures.length} failures ((${routes.length} routes + ${stateRoutes} state routes) × ${themes.length} themes × ${viewports.length} widths + bulk dialog + keyboard + long input + reduced motion + forced colors)`,
 );
 process.exit(failures.length ? 1 : 0);

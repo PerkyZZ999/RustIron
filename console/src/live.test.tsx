@@ -156,6 +156,15 @@ test("the observation route serves the file read-only and says when there is non
     const response = await observationResponse(path);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
+    const etag = response.headers.get("etag") ?? "";
+    expect(etag.length).toBeGreaterThan(2);
+    const cached = await observationResponse(
+      path,
+      undefined,
+      new Request("http://127.0.0.1/api/observation", { headers: { "if-none-match": etag } }),
+    );
+    expect(cached.status).toBe(304);
+    expect(cached.headers.get("cache-control")).toBe("no-store");
     const body = (await response.json()) as { observed_at: number; observation: Observation };
     expect(body.observation.sites).toHaveLength(2);
     expect(body.observed_at).toBeGreaterThan(0);
@@ -257,6 +266,9 @@ test("with a live source the sites screen shows the host and labels sample scree
     expect(await screen.findByText(/4 samples/)).toBeTruthy();
     expect(screen.getByRole("img", { name: "Live CPU samples from the host" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Disk /" })).toBeTruthy();
+    // W1010 (item 180): "Sample data" read as the Console's sample (fixture) data.
+    expect(screen.getByText("Collected samples (4 observations)")).toBeTruthy();
+    expect(screen.queryByText(/Sample data/)).toBeNull();
 
     await act(() => router.navigate({ to: "/operations" }));
     expect(screen.queryByText(/Sample screen/)).toBeNull();

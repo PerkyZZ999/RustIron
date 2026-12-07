@@ -1,4 +1,5 @@
 // W714 (pass 33, fix 7): Parts that more than one page area uses. Split from `pages.tsx`.
+import { AnswerLine } from "@/components/console/simple";
 import { Link } from "@/components/console/link";
 import { CircleCheck, CircleDashed, CircleMinus, CircleX } from "lucide-react";
 import { isRealHost, useData } from "./data";
@@ -83,6 +84,15 @@ export function Missing({
 }) {
   const { source } = useData();
   const live = isRealHost(source);
+  // W1008: the record may still arrive; a slow first read is not "not found".
+  if (source.kind === "loading") {
+    return (
+      <Page live>
+        <h1 translate="no">{name}</h1>
+        <AnswerLine tone="unknown">Checking this server…</AnswerLine>
+      </Page>
+    );
+  }
   const backLabel =
     back === "/operations"
       ? "Back to operations"

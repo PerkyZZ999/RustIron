@@ -233,24 +233,32 @@ pub(super) fn parse_installed(payload: &str) -> Option<(Sha256Digest, Timestamp)
 pub(super) const EXPIRY_WARNING_SECONDS: u64 = 14 * 24 * 3600;
 
 /// W464: `expired`, `expires_soon` (under 14 days), `renewal_failed`, or
-/// `null` for a healthy served certificate. An unknown clock (0) reports
+/// `None` for a healthy served certificate. An unknown clock (0) reports
 /// nothing rather than a false finding.
+pub(crate) fn certificate_finding_str(
+    served: &rustiron_journal::ObservedCertificate,
+    now: u64,
+) -> Option<&'static str> {
+    if now == 0 {
+        return None;
+    }
+    if served.not_after <= now {
+        Some("expired")
+    } else if served.not_after - now < EXPIRY_WARNING_SECONDS {
+        Some("expires_soon")
+    } else if served.last_renewal_failed {
+        Some("renewal_failed")
+    } else {
+        None
+    }
+}
+
+/// W464: [`certificate_finding_str`] rendered as JSON (`null` when healthy).
 pub(super) fn certificate_finding(
     served: &rustiron_journal::ObservedCertificate,
     now: u64,
 ) -> serde_json::Value {
-    if now == 0 {
-        return serde_json::Value::Null;
-    }
-    if served.not_after <= now {
-        serde_json::json!("expired")
-    } else if served.not_after - now < EXPIRY_WARNING_SECONDS {
-        serde_json::json!("expires_soon")
-    } else if served.last_renewal_failed {
-        serde_json::json!("renewal_failed")
-    } else {
-        serde_json::Value::Null
-    }
+    certificate_finding_str(served, now).map_or(serde_json::Value::Null, Into::into)
 }
 
 #[cfg(test)]

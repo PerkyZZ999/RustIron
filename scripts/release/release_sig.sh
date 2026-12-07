@@ -12,7 +12,7 @@
 # Only single-link regular artifacts and real directories are supported.
 set -eu
 NS=rustiron-release-v1
-HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cmd=${1:?manifest|sign|verify}; DIR=${2:?DIR}
 case $cmd in
 manifest)

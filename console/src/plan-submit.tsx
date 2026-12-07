@@ -19,9 +19,12 @@ import {
   RotateCcw,
   ShieldAlert,
 } from "lucide-react";
-import { type ChangeEvent, type DragEvent, useState } from "react";
+import { type ChangeEvent, type DragEvent, useEffect, useState } from "react";
+
+import { consoleRequest } from "./console-request";
 
 import { useData } from "./data";
+import { LeaveGuard } from "./leave-guard";
 import { describeVerb } from "./plan-verbs";
 import { Crumbs, Glyph, Page } from "./ui";
 import type { PlanReviewSummary, WriteApplyResult } from "./write-backend";
@@ -219,8 +222,10 @@ export function PlanSubmit() {
     );
   }
 
+  const dirty = Object.values(flow.files).some(Boolean);
   return (
     <Page live>
+      <LeaveGuard dirty={dirty} />
       <SubmitHeader enabled={flow.enabled} />
       <Stepper step={step} />
       <div className="stack" style={{ maxWidth: 880 }}>
@@ -522,6 +527,59 @@ function Refused({ title, fix, code }: { title: string; fix: string; code: strin
   );
 }
 
+/** The status read's answer when the journal has no such operation. */
+const NO_RECORD = "no_record";
+const FOLLOW_MS = 300_000;
+const POLL_MS = 2_000;
+
+type StatusValue = { operation_id?: unknown; state?: unknown };
+
+/** One read of the executor's recorded state; null when the read proves nothing. */
+async function readRecordedState(operationId: string): Promise<string | null> {
+  const reply = await consoleRequest<{ data?: { value?: StatusValue } }>(
+    `/api/coordinator/operations/${encodeURIComponent(operationId)}`,
+  );
+  if (!reply.ok) return reply.code === "NOT_FOUND" ? NO_RECORD : null;
+  const value = reply.data?.data?.value;
+  return value?.operation_id === operationId && typeof value.state === "string"
+    ? value.state
+    : null;
+}
+
+/** A state past `intent`: the executor finished or stopped with the change. */
+const settled = (read: string | null) => read !== null && read !== "intent" && read !== NO_RECORD;
+
+/**
+ * Item 181, as the CLI does (W251): when the reply took too long, read the
+ * recorded state every 2 s for up to 5 minutes, until it leaves `intent`.
+ * A refusal that named an operation is read once.
+ */
+function useRecordedState(result: Result): string | null {
+  const operationId =
+    result.kind === "unknown" || result.kind === "refused" ? result.operationId : null;
+  const follow = result.kind === "unknown";
+  const [state, setState] = useState<string | null>(null);
+  useEffect(() => {
+    if (!operationId) return undefined;
+    let stopped = false;
+    const until = Date.now() + (follow ? FOLLOW_MS : 0);
+    void (async () => {
+      for (;;) {
+        const read = await readRecordedState(operationId);
+        if (stopped) return;
+        if (read !== null) setState(read);
+        if (settled(read) || Date.now() + POLL_MS > until) return;
+        await new Promise((done) => setTimeout(done, POLL_MS));
+        if (stopped) return;
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [operationId, follow]);
+  return state;
+}
+
 type Wording = {
   title: string;
   tone: "ok" | "warn" | "err";
@@ -532,7 +590,14 @@ type Wording = {
 };
 
 /** What the page says for each answer; never claims more than the reply proves. */
-export function resultWording(result: Result, label: string): Wording {
+export function resultWording(
+  result: Result,
+  label: string,
+  recorded: string | null = null,
+): Wording {
+  if (result.kind === "unknown" && recorded !== null && recorded !== NO_RECORD) {
+    return recordedWording(result.operationId, label, recorded);
+  }
   if (result.kind === "started") {
     const state = result.state ? ` · ${result.state.replaceAll("_", " ")}` : "";
     return {
@@ -546,18 +611,7 @@ export function resultWording(result: Result, label: string): Wording {
       retry: false,
     };
   }
-  if (result.kind === "refused") {
-    return {
-      title: "The server refused the change",
-      tone: "err",
-      answer: result.operationId
-        ? "Open the operation to see whether anything was done."
-        : "The Console stopped the files before the server; nothing changed.",
-      body: `${label} · ${result.code}`,
-      follow: result.operationId,
-      retry: false,
-    };
-  }
+  if (result.kind === "refused") return refusedWording(result, label, recorded);
   if (result.kind === "not_sent") {
     return {
       title: "Not sent",
@@ -572,9 +626,45 @@ export function resultWording(result: Result, label: string): Wording {
     title: "No answer from the server",
     tone: "warn",
     answer: "We can't tell yet whether the change started.",
-    body: `${label} · ${result.code}. Don't make a new plan for this change. Ask again: the same files go with the same retry keys, so the server either starts the change once or says it already did.`,
+    body: `${label} · ${result.code}. This page reads the server's record every 2 seconds for 5 minutes. Don't make a new plan for this change. Ask again: the same files go with the same retry keys, so the server either starts the change once or says it already did.`,
     follow: null,
     retry: true,
+  };
+}
+
+function refusedWording(
+  result: Extract<Result, { kind: "refused" }>,
+  label: string,
+  recorded: string | null,
+): Wording {
+  const noRecord = recorded === NO_RECORD;
+  let answer = "Open the operation to see whether anything was done.";
+  if (!result.operationId)
+    answer = "The Console stopped the files before the server; nothing changed.";
+  else if (noRecord) answer = "The server has no record of this operation, so nothing changed.";
+  return {
+    title: "The server refused the change",
+    tone: "err",
+    answer,
+    body: `${label} · ${result.code}`,
+    follow: noRecord ? null : result.operationId,
+    retry: false,
+  };
+}
+
+/** Item 181: the reply took too long, but the executor's record answers. */
+function recordedWording(operationId: string, label: string, recorded: string): Wording {
+  const running = recorded === "intent";
+  const words = running ? "running" : recorded.replaceAll("_", " ");
+  return {
+    title: `Recorded: ${words}`,
+    tone: recorded === "succeeded" ? "ok" : "warn",
+    answer: running
+      ? "The reply took too long, but the server recorded the change and is still working on it."
+      : `The reply took too long, but the server's record says the change is ${words}.`,
+    body: `${label} · operation ${operationId}${running ? " · this page checks again every 2 seconds" : ""}`,
+    follow: operationId,
+    retry: false,
   };
 }
 
@@ -591,7 +681,7 @@ function ResultView({
   onRetry: () => void;
   onAnother: () => void;
 }) {
-  const view = resultWording(result, label);
+  const view = resultWording(result, label, useRecordedState(result));
   return (
     <Page live>
       <Crumbs

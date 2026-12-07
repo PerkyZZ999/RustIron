@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import index from "../index.html";
@@ -52,23 +53,50 @@ const STATIC_ASSETS: Record<string, { file: string; contentType: string }> = {
   "/site.webmanifest": { file: "site.webmanifest", contentType: "application/manifest+json" },
 };
 
+type PublicAsset = { bytes: Uint8Array<ArrayBuffer>; contentType: string; etag: string };
+
+const cachedPublicAssets = new Map<string, PublicAsset>();
+for (const [assetPath, entry] of Object.entries(STATIC_ASSETS)) {
+  const fullPath = join(PUBLIC_DIR, entry.file);
+  if (existsSync(fullPath)) {
+    const bytes = new Uint8Array(readFileSync(fullPath));
+    const etag = `"${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}"`;
+    cachedPublicAssets.set(assetPath, { bytes, contentType: entry.contentType, etag });
+  }
+}
+
+function publicEtagMatches(req: Request, etag: string): boolean {
+  const inm = req.headers.get("if-none-match");
+  if (!inm) return false;
+  return inm.trim() === "*" || inm.split(",").some((t) => t.trim() === etag);
+}
+
+function publicAssetReply(req: Request, cached: PublicAsset): Response {
+  const headers: Record<string, string> = {
+    "content-type": cached.contentType,
+    "cache-control": "public, max-age=86400",
+    etag: cached.etag,
+  };
+  const opts = { hsts: isHttpsOrigin, preserveCacheControl: true };
+  if (publicEtagMatches(req, cached.etag)) {
+    return withD090Headers(new Response(null, { status: 304, headers }), opts);
+  }
+  headers["content-length"] = String(cached.bytes.byteLength);
+  return withD090Headers(
+    new Response(req.method === "HEAD" ? null : cached.bytes, { headers }),
+    opts,
+  );
+}
+
 function servePublicAsset(assetPath: string): (req: Request) => Response {
-  const entry = STATIC_ASSETS[assetPath];
+  const cached = cachedPublicAssets.get(assetPath);
   return (req) => {
     const guard = checkD090Request(req, hosts);
     if (guard) return guard;
-    if (!entry)
+    if (!cached) {
       return withD090Headers(new Response("Not Found", { status: 404 }), { hsts: isHttpsOrigin });
-    const bytes = readFileSync(join(PUBLIC_DIR, entry.file));
-    return withD090Headers(
-      new Response(bytes, {
-        headers: {
-          "content-type": entry.contentType,
-          "cache-control": "public, max-age=86400",
-        },
-      }),
-      { hsts: isHttpsOrigin, preserveCacheControl: true },
-    );
+    }
+    return publicAssetReply(req, cached);
   };
 }
 
@@ -91,6 +119,8 @@ const authApi = createConsoleAuthBackend({
   trustedOrigins,
   forceRequired: process.env.RUSTIRON_CONSOLE_AUTH_REQUIRED === "1",
   disableEnforcement: process.env.RUSTIRON_CONSOLE_AUTH_DISABLED === "1",
+  // Trust X-Forwarded-For only when serving behind an explicitly configured reverse proxy origin.
+  trustForwarded: Boolean(configuredOrigin),
   getAllowedHosts: () => hosts,
 });
 const api = createReadOnlyBackendHandlers({
@@ -129,7 +159,7 @@ const server = Bun.serve({
         hostLogs: hostLogsHandler,
         agentSessions: agentSessionsHandler,
       },
-      { production: isProd },
+      { production: isProd, hsts: isHttpsOrigin },
     ),
     "/favicon.svg": servePublicAsset("/favicon.svg"),
     "/favicon.ico": servePublicAsset("/favicon.ico"),

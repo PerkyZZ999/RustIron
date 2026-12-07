@@ -18,11 +18,10 @@ After verifying HTTP parity on the target server, run import_scrub to remove sta
 :::
 
 ```sh title="Generate a CyberPanel migration dry-run & import plan" where="Workstation (operator)"
-rustiron-plan migrate \
-  --inventory ./source-inventory.json \
+rustiron-plan migrate ./observation.json ./declaration.json ./target.json \
   --target-observation ./target-observation.json \
-  --declaration ./declaration.json \
-  --declaration-sig ./declaration.json.sig
+  --declaration-sig ./declaration.json.sig \
+  --allowed-signers ~/.ssh/allowed_signers --principal <operator>
 ```
 
 ## Migrate WordPress content to EmDash CMS {#wp-to-emdash}

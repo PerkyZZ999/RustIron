@@ -50,7 +50,8 @@ pub(super) fn prepare<'a>(input: Input<'a>, room: &mut usize) -> io::Result<Prep
                 plugin
                     .files
                     .into_iter()
-                    .map(|(path, sum)| (path, sum.sha256)),
+                    .map(|(path, sum)| sum.sha256.into_list().map(|list| (path, list)))
+                    .collect::<io::Result<Vec<_>>>()?,
                 hash_bytes,
             )?;
             files
@@ -82,7 +83,13 @@ pub(super) fn prepare<'a>(input: Input<'a>, room: &mut usize) -> io::Result<Prep
                 .map_err(|_| io::Error::other("invalid core checksum document"))?;
             let checksums = checksums.for_version(input.version)?;
             let files = release_files(&bytes, input.slug, core, room)?;
-            verify(&files, checksums, |bytes| legacy_hex(&Md5::digest(bytes)))?;
+            verify(
+                &files,
+                checksums
+                    .into_iter()
+                    .map(|(path, digest)| (path, vec![digest])),
+                |bytes| legacy_hex(&Md5::digest(bytes)),
+            )?;
             if !core_version(&files, input.version) {
                 return Err(io::Error::other("core version.php states another version"));
             }
@@ -210,7 +217,28 @@ struct PluginList {
 
 #[derive(Deserialize)]
 struct PluginDigest {
-    sha256: String,
+    sha256: PluginSha256,
+}
+
+/// WordPress.org gives one digest, or a list when tags of the same version differ.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PluginSha256 {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl PluginSha256 {
+    const MAX_DIGESTS: usize = 64;
+
+    fn into_list(self) -> io::Result<Vec<String>> {
+        let list = match self {
+            Self::One(digest) => vec![digest],
+            Self::Many(list) if (1..=Self::MAX_DIGESTS).contains(&list.len()) => list,
+            Self::Many(_) => return Err(io::Error::other("invalid plugin checksum document")),
+        };
+        Ok(list)
+    }
 }
 
 #[derive(Deserialize)]
@@ -263,7 +291,7 @@ impl CoreList {
 
 fn verify(
     files: &BTreeMap<String, Vec<u8>>,
-    expected: impl IntoIterator<Item = (String, String)>,
+    expected: impl IntoIterator<Item = (String, Vec<String>)>,
     digest: impl Fn(&[u8]) -> String,
 ) -> io::Result<()> {
     let expected: BTreeMap<_, _> = expected.into_iter().collect();
@@ -274,7 +302,7 @@ fn verify(
     }
     if files
         .iter()
-        .any(|(path, bytes)| expected[path] != digest(bytes))
+        .any(|(path, bytes)| !expected[path].contains(&digest(bytes)))
     {
         return Err(io::Error::other(
             "release file differs from its published checksum",

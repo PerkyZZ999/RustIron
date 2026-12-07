@@ -2,7 +2,7 @@
 
 use std::{
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Write},
     os::fd::OwnedFd,
     path::{Component, Path},
     time::Duration,
@@ -137,9 +137,8 @@ fn read_selinux_config(root: &OwnedFd, path: &str) -> io::Result<Option<String>>
                 "SELinux configuration must be a regular file",
             ));
         }
-        let mut text = String::new();
-        File::from(fd).read_to_string(&mut text)?;
-        Ok(text)
+        let bytes = crate::command::read_bounded(File::from(fd), 64 * 1024)?;
+        String::from_utf8(bytes).map_err(|_| io::Error::other("SELinux configuration is not UTF-8"))
     })();
     match result {
         Ok(text) => Ok(Some(text)),
@@ -162,7 +161,7 @@ fn write_file(
                 if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
                     || stat.st_uid != rustix::process::geteuid().as_raw()
                     || stat.st_nlink != 1
-                    || stat.st_mode & 0o777 & !mode != 0 && path == templates::CONSOLE_ENV
+                    || stat.st_mode & 0o7777 & !mode != 0 && path == templates::CONSOLE_ENV
                 {
                     return Err(io::Error::other(
                         "expected a trusted single-link regular file",

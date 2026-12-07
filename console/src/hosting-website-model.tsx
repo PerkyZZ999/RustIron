@@ -1,4 +1,5 @@
 // W857 (item 83): the Create Website form state, app presets, plan command builders, and field checks.
+import { useFillKnown } from "./known-facts";
 import { AlertCircle } from "lucide-react";
 import { type ReactNode } from "react";
 import {
@@ -343,19 +344,20 @@ export function SignCommandPanel({
   text: string;
   extra?: ReactNode;
 }) {
+  const filled = useFillKnown()(text);
   return (
     <section className="panel">
       <div className="panel-head">
         <h2>{title}</h2>
         {valid ? (
           <div className="row" style={{ gap: 6 }}>
-            <CopyButton text={text} label={copyLabel} />
+            <CopyButton text={filled} label={copyLabel} />
             {extra}
           </div>
         ) : null}
       </div>
       {valid ? (
-        <pre className="code signed-bytes">{text}</pre>
+        <pre className="code signed-bytes">{filled}</pre>
       ) : (
         <p className="cap">Fix the highlighted fields to see the command.</p>
       )}

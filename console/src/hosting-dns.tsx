@@ -1,5 +1,6 @@
 // W857 (item 83): the interactive DNS record manager (/domains/:hostname/dns) and the SSL/TLS
 // certificate panel.
+import { useFillKnown } from "./known-facts";
 import { Download, Pencil, Plus, Server, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import {
@@ -180,7 +181,10 @@ function StagedDnsSection({
   onClear: () => void;
 }) {
   const opsJson = renderDnsOperationsJson(hostname, ops);
-  const cli = `${buildDnsChangeCmd({ zone: hostname, operationsFile: `./${hostname}-dns-ops.json` })}\n${INSPECT_AND_SIGN_STEPS}`;
+  const fill = useFillKnown();
+  const cli = fill(
+    `${buildDnsChangeCmd({ zone: hostname, operationsFile: `./${hostname}-dns-ops.json` })}\n${INSPECT_AND_SIGN_STEPS}`,
+  );
 
   return (
     <div className="stack">

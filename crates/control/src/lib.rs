@@ -40,7 +40,10 @@ pub fn bind(path: &Path) -> Result<UnixListener, ErrorCode> {
     let uid = local::operator_uid()?;
     local::check_parent(path, uid)?;
     let listener = UnixListener::bind(path).map_err(local::io_code)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(local::io_code)?;
+    if let Err(error) = fs::set_permissions(path, fs::Permissions::from_mode(0o600)) {
+        let _ = fs::remove_file(path);
+        return Err(local::io_code(error));
+    }
     Ok(listener)
 }
 
@@ -82,7 +85,31 @@ impl Coordinator {
         let coordinator = Arc::new(self);
         let active = Arc::new(AtomicUsize::new(0));
         loop {
-            let (stream, _) = listener.accept().map_err(local::io_code)?;
+            let stream = match listener.accept() {
+                Ok((stream, _)) => stream,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::Interrupted
+                            | std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error)
+                    if matches!(
+                        error.raw_os_error(),
+                        Some(code)
+                            if code == rustix::io::Errno::MFILE.raw_os_error()
+                                || code == rustix::io::Errno::NFILE.raw_os_error()
+                    ) =>
+                {
+                    thread::sleep(Duration::from_millis(25));
+                    continue;
+                }
+                Err(error) => return Err(local::io_code(error)),
+            };
             if active
                 .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                     (n < MAX_CONNECTIONS).then_some(n + 1)
@@ -94,13 +121,18 @@ impl Coordinator {
             }
             let permit = Permit(Arc::clone(&active));
             let coordinator = Arc::clone(&coordinator);
-            thread::Builder::new()
+            if thread::Builder::new()
                 .name("rustiron-client".into())
                 .spawn(move || {
                     let _permit = permit;
                     coordinator.handle(stream)
                 })
-                .map_err(|_| ErrorCode::DependencyUnavailable)?;
+                .is_err()
+            {
+                // Transient thread-limit pressure refuses the connection rather
+                // than terminating the coordinator daemon.
+                continue;
+            }
         }
     }
 
@@ -183,26 +215,18 @@ fn process_request(
             });
         }
     };
-    if rustiron_contracts::draft::draft_method(&bytes).is_some() {
-        return draft(&bytes, inbox);
-    }
-    let is_apply = serde_json::from_slice::<serde_json::Value>(&bytes)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("method")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-        .is_some_and(|method| method == "plan_apply");
-    if is_apply {
-        return match decode_apply_request(&bytes) {
-            Ok(request) => OperatorResponse::Apply(apply(request, submissions, deadline)),
-            Err(error) => OperatorResponse::Read(Response {
-                request_id: None,
-                result: Err(error.api_error()),
-            }),
-        };
+    match rustiron_contracts::draft::peek_method(&bytes).as_deref() {
+        Some("draft_put" | "draft_list") => return draft(&bytes, inbox),
+        Some("plan_apply") => {
+            return match decode_apply_request(&bytes) {
+                Ok(request) => OperatorResponse::Apply(apply(request, submissions, deadline)),
+                Err(error) => OperatorResponse::Read(Response {
+                    request_id: None,
+                    result: Err(error.api_error()),
+                }),
+            };
+        }
+        _ => {}
     }
     match decode_request(&bytes) {
         Ok(request) => OperatorResponse::Read(Response {

@@ -85,7 +85,12 @@ impl Archive {
             return Err(io::Error::other("install record exceeds archive limit"));
         }
         let (folder, name) = self.destination(RECORD)?;
-        write_new(&folder, name, &bytes, Mode::from_raw_mode(stat.st_mode))
+        write_new(
+            &folder,
+            name,
+            &bytes,
+            Mode::from_raw_mode(stat.st_mode & 0o7777),
+        )
     }
 
     /// Move a verified source entry, using its original relative path in the archive.
@@ -210,13 +215,19 @@ fn verify_private(directory: &OwnedFd) -> io::Result<()> {
 
 fn write_new(parent: &OwnedFd, name: &str, bytes: &[u8], mode: Mode) -> io::Result<()> {
     let fd = fs::openat(parent, name, EXCLUSIVE, Mode::RUSR | Mode::WUSR)?;
-    fs::fchown(&fd, Some(geteuid()), Some(getegid()))?;
-    fs::fchmod(&fd, mode)?;
-    let mut file = File::from(fd);
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::fsync(parent)?;
-    Ok(())
+    let result = (|| -> io::Result<()> {
+        let mut file = File::from(fd);
+        file.write_all(bytes)?;
+        fs::fchown(&file, Some(geteuid()), Some(getegid()))?;
+        fs::fchmod(&file, mode)?;
+        file.sync_all()?;
+        fs::fsync(parent)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::unlinkat(parent, name, AtFlags::empty());
+    }
+    result
 }
 
 fn verify_regular(stat: &fs::Stat) -> io::Result<()> {

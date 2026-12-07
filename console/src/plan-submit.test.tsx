@@ -122,10 +122,19 @@ describe("submit flow helpers", () => {
   });
 });
 
-function serve(apply: object) {
+function serve(apply: object, operation?: (url: string) => Response) {
   const sent: Record<string, unknown>[] = [];
+  const answer = fakeServer(apply, sent);
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (operation && url.includes("/api/coordinator/operations/")) return operation(url);
+    return answer(url, init);
+  }) as unknown as typeof fetch;
+  return sent;
+}
+
+function fakeServer(apply: object, sent: Record<string, unknown>[]) {
+  return (url: string, init?: RequestInit) => {
     if (url.endsWith("/api/backend/status")) {
       return Response.json({
         schema: "rustiron-console-backend/1",
@@ -146,8 +155,7 @@ function serve(apply: object) {
     if (url.endsWith("/api/write/plan/review")) return Response.json(summary);
     if (url.endsWith("/api/write/plan/apply")) return Response.json(apply);
     return Response.json({}, { status: 404 });
-  }) as unknown as typeof fetch;
-  return sent;
+  };
 }
 
 async function addFiles() {
@@ -216,4 +224,60 @@ it("empties a slot when its replacement file cannot be read", async () => {
   }
   expect(screen.queryByText(/Added: plan\.json /)).toBeNull();
   expect(screen.getByText(/Added: grant\.json /)).toBeTruthy();
+});
+
+async function submitToResult() {
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/plans/submit"] }),
+  });
+  render(<RouterProvider router={router} />);
+  await addFiles();
+  fireEvent.click(screen.getByRole("button", { name: "Check the files" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Submit and start" }));
+}
+
+it("reads the recorded state when the reply took too long (item 181)", async () => {
+  const operationId = retryKeys(GRANT_SHA).operationId;
+  const asked: string[] = [];
+  serve(
+    {
+      schema: "rustiron-console-apply/1",
+      operation_id: operationId,
+      outcome: { kind: "outcome_unknown" },
+    },
+    (url) => {
+      asked.push(url);
+      return Response.json({
+        status: "ok",
+        data: { value: { operation_id: operationId, state: "succeeded" } },
+      });
+    },
+  );
+  await submitToResult();
+  expect(await screen.findByRole("heading", { name: "Recorded: succeeded" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Follow the change/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Ask the server again/ })).toBeNull();
+  expect(asked[0]).toEndWith(`/api/coordinator/operations/${operationId}`);
+});
+
+it("says nothing was recorded when the server refused an unknown operation (item 181)", async () => {
+  const operationId = retryKeys(GRANT_SHA).operationId;
+  serve(
+    {
+      schema: "rustiron-console-apply/1",
+      operation_id: operationId,
+      outcome: {
+        kind: "executor_reply",
+        reply: { operation_id: operationId, error: "INVALID_SIGNATURE" },
+      },
+    },
+    () => Response.json({ error: "NOT_FOUND" }, { status: 404 }),
+  );
+  await submitToResult();
+  expect(
+    await screen.findByText("The server has no record of this operation, so nothing changed."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Follow the change/ })).toBeNull();
 });

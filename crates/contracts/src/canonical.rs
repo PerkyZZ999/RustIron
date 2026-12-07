@@ -24,8 +24,14 @@ impl CanonicalObject {
         validate_canonical_json(input)?;
         let value: serde_json::Value =
             serde_json::from_slice(input).map_err(|_| ProtocolError::InvalidMessage)?;
+        Self::from_validated_value(&value)
+    }
+
+    /// Canonicalizes a `Value` already parsed from bytes that passed
+    /// [`validate_canonical_json`], avoiding redundant re-parsing.
+    pub(crate) fn from_validated_value(value: &serde_json::Value) -> Result<Self, ProtocolError> {
         let bytes =
-            serde_json_canonicalizer::to_vec(&value).map_err(|_| ProtocolError::InvalidMessage)?;
+            serde_json_canonicalizer::to_vec(value).map_err(|_| ProtocolError::InvalidMessage)?;
         if bytes.len() > MAX_REQUEST_BYTES {
             return Err(ProtocolError::RequestTooLarge);
         }

@@ -8,7 +8,14 @@ import {
   ServerOff,
   Trash2,
 } from "lucide-react";
-import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 import { toastManager } from "@/components/ui/toast";
 import { hostLabel, isRealHost, useData } from "./data";
@@ -500,20 +507,29 @@ function livePlot(history: HostHistory, only?: "cpu" | "mem" | "disk"): PlotData
   };
 }
 
+function lowerBound(points: [number, number | null][], target: number): number {
+  let lo = 0;
+  let hi = points.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const sample = points[mid];
+    if (sample && sample[0] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 function nearestPoint(
   points: [number, number | null][],
   target: number,
 ): [number, number | null] | null {
-  let best: [number, number | null] | null = null;
-  let bestDist = Infinity;
-  for (const pt of points) {
-    const dist = Math.abs(pt[0] - target);
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = pt;
-    }
-  }
-  return best;
+  if (points.length === 0) return null;
+  const lo = lowerBound(points, target);
+  const right = points[lo];
+  const left = points[lo - 1];
+  if (!right) return left ?? null;
+  if (!left) return right;
+  return Math.abs(left[0] - target) <= Math.abs(right[0] - target) ? left : right;
 }
 
 function hoverValues(lines: PlotLine[], unit: number): HoverReadout["values"] {
@@ -649,7 +665,25 @@ export function ResourceChart({
   live?: boolean;
 }) {
   const [hoverUnit, setHoverUnit] = useState<number | null>(null);
-  if (live && !history) {
+  const width = 1000;
+  const left = 40;
+  const right = 8;
+  const top = 8;
+  const bottom = 26;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const plot = useMemo(
+    () => (live && !history ? null : history ? livePlot(history, only) : fixturePlot(only)),
+    [live, history, only],
+  );
+  const seriesNodes = useMemo(() => {
+    if (!plot) return null;
+    const mapX = (unit: number) => left + unit * plotWidth;
+    const mapY = (value: number) => top + plotHeight - (value / 100) * plotHeight;
+    return plot.lines.map((line) => <ChartSeries key={line.key} line={line} x={mapX} y={mapY} />);
+  }, [plot, plotWidth, plotHeight]);
+
+  if (!plot) {
     return (
       <div className="empty-state compact" role="status">
         <p className="t">Waiting for host metric samples</p>
@@ -660,14 +694,6 @@ export function ResourceChart({
       </div>
     );
   }
-  const width = 1000;
-  const left = 40;
-  const right = 8;
-  const top = 8;
-  const bottom = 26;
-  const plotWidth = width - left - right;
-  const plotHeight = height - top - bottom;
-  const plot = history ? livePlot(history, only) : fixturePlot(only);
   const x = (unit: number) => left + unit * plotWidth;
   const y = (value: number) => top + plotHeight - (value / 100) * plotHeight;
   const readout = hoverUnit !== null ? resolveHover(plot, hoverUnit) : null;
@@ -736,9 +762,7 @@ export function ResourceChart({
               </text>
             </>
           ) : null}
-          {plot.lines.map((line) => (
-            <ChartSeries key={line.key} line={line} x={x} y={y} />
-          ))}
+          {seriesNodes}
           {readout ? (
             <g aria-hidden="true">
               <line

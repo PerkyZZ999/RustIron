@@ -139,6 +139,14 @@ impl PlanStore {
         transaction
             .commit()
             .map_err(|_| PlanStoreError::Unavailable)?;
+        self.validated.insert(
+            prepared.id().as_str().to_owned(),
+            row_fingerprint(
+                prepared.kind().as_str(),
+                prepared.digest().as_str(),
+                prepared.as_bytes(),
+            ),
+        );
         Ok(stored(&prepared, true))
     }
 
@@ -160,10 +168,6 @@ impl PlanStore {
         let Some(bytes) = bytes else {
             return Err(PlanStoreError::NotFound);
         };
-        let prepared = PreparedPlan::decode(&bytes).map_err(|_| PlanStoreError::Unavailable)?;
-        if prepared.id() != id {
-            return Err(PlanStoreError::Unavailable);
-        }
         Ok(bytes)
     }
 }
@@ -228,36 +232,55 @@ fn initialize(directory: &Path) -> Result<Connection, PlanStoreError> {
     transaction
         .commit()
         .map_err(|_| PlanStoreError::Unavailable)?;
+    File::open(directory)
+        .and_then(|file| file.sync_all())
+        .map_err(|_| PlanStoreError::Unavailable)?;
     Ok(connection)
 }
 
 fn open(directory: &Path) -> Result<(Connection, Validated), PlanStoreError> {
     check_files(directory)?;
     let path = directory.join(DATABASE);
-    let probe =
-        Connection::open_with_flags(&path, flags(true)).map_err(|_| PlanStoreError::Unavailable)?;
-    probe
-        .pragma_update(None, "trusted_schema", false)
-        .map_err(|_| PlanStoreError::Unavailable)?;
-    let mut validated = Validated::new();
-    validate(&probe, &mut validated)?;
-    drop(probe);
     let connection =
         Connection::open_with_flags(path, flags(false)).map_err(|_| PlanStoreError::Unavailable)?;
-    storage::configure(&connection).map_err(|_| PlanStoreError::Unavailable)?;
+    storage::harden_pre_read(&connection).map_err(|_| PlanStoreError::Unavailable)?;
+    connection
+        .pragma_update(None, "query_only", true)
+        .map_err(|_| PlanStoreError::Unavailable)?;
+    let mut validated = Validated::new();
     validate(&connection, &mut validated)?;
+    let integrity: String = connection
+        .pragma_query_value(None, "quick_check", |row| row.get(0))
+        .map_err(|_| PlanStoreError::Unavailable)?;
+    if integrity != "ok" {
+        return Err(PlanStoreError::Unavailable);
+    }
+    connection
+        .pragma_update(None, "query_only", false)
+        .map_err(|_| PlanStoreError::Unavailable)?;
+    storage::configure(&connection).map_err(|_| PlanStoreError::Unavailable)?;
     Ok((connection, validated))
 }
 
 fn check_files(directory: &Path) -> Result<(), PlanStoreError> {
     let uid = local::operator_uid().map_err(|_| PlanStoreError::Unauthorized)?;
-    for name in [DATABASE, "plans.sqlite-wal", "plans.sqlite-shm"] {
+    for name in [
+        DATABASE,
+        "plans.sqlite-wal",
+        "plans.sqlite-shm",
+        "plans.sqlite-journal",
+    ] {
         match fs::symlink_metadata(directory.join(name)) {
             Ok(metadata)
                 if metadata.is_file()
                     && metadata.uid() == uid
                     && metadata.mode() & 0o7777 == 0o600
-                    && metadata.nlink() == 1 => {}
+                    && metadata.nlink() == 1 =>
+            {
+                if metadata.len() > storage::MAX_DATABASE_BYTES {
+                    return Err(PlanStoreError::Unavailable);
+                }
+            }
             Ok(_) => return Err(PlanStoreError::Unauthorized),
             Err(error) if error.kind() == io::ErrorKind::NotFound && name != DATABASE => {}
             Err(_) => return Err(PlanStoreError::Unavailable),
@@ -279,16 +302,43 @@ fn validate(connection: &Connection, validated: &mut Validated) -> Result<(), Pl
     let mut statement = connection
         .prepare("SELECT name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name")
         .map_err(|_| PlanStoreError::Unavailable)?;
-    let actual = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|_| PlanStoreError::Unavailable)?
-        .collect::<rusqlite::Result<Vec<_>>>()
+    let mut schema_rows = statement
+        .query([])
         .map_err(|_| PlanStoreError::Unavailable)?;
-    let mut expected = SCHEMA.map(|(name, sql)| (name.to_owned(), sql.to_owned()));
-    expected.sort();
-    if actual != expected {
+    let mut matched = 0;
+    while let Some(row) = schema_rows
+        .next()
+        .map_err(|_| PlanStoreError::Unavailable)?
+    {
+        let Some((want_name, want_sql)) = SCHEMA.get(matched) else {
+            return Err(PlanStoreError::Unavailable);
+        };
+        let actual_name = row
+            .get_ref(0)
+            .map_err(|_| PlanStoreError::Unavailable)?
+            .as_str()
+            .map_err(|_| PlanStoreError::Unavailable)?;
+        let actual_sql = row
+            .get_ref(1)
+            .map_err(|_| PlanStoreError::Unavailable)?
+            .as_str()
+            .map_err(|_| PlanStoreError::Unavailable)?;
+        if actual_name != *want_name || actual_sql != *want_sql {
+            return Err(PlanStoreError::Unavailable);
+        }
+        matched += 1;
+    }
+    if matched != SCHEMA.len() {
+        return Err(PlanStoreError::Unavailable);
+    }
+    let row_version: i64 = connection
+        .query_row(
+            "SELECT version FROM schema_version WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|_| PlanStoreError::Unavailable)?;
+    if row_version != 1 {
         return Err(PlanStoreError::Unavailable);
     }
     let count: i64 = connection
@@ -300,27 +350,37 @@ fn validate(connection: &Connection, validated: &mut Validated) -> Result<(), Pl
     let mut rows = connection
         .prepare("SELECT plan_id,kind,digest,bytes FROM plans")
         .map_err(|_| PlanStoreError::Unavailable)?;
-    // W676: rows are streamed, not collected, so memory stays one row deep.
-    let records = rows
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Vec<u8>>(3)?,
-            ))
-        })
-        .map_err(|_| PlanStoreError::Unavailable)?;
-    for record in records {
-        let (id, kind, digest, bytes) = record.map_err(|_| PlanStoreError::Unavailable)?;
+    // Stream zero-copy SQLite slices so already-validated rows perform zero heap allocations.
+    let mut records = rows.query([]).map_err(|_| PlanStoreError::Unavailable)?;
+    while let Some(row) = records.next().map_err(|_| PlanStoreError::Unavailable)? {
+        let id = row
+            .get_ref(0)
+            .map_err(|_| PlanStoreError::Unavailable)?
+            .as_str()
+            .map_err(|_| PlanStoreError::Unavailable)?;
+        let kind = row
+            .get_ref(1)
+            .map_err(|_| PlanStoreError::Unavailable)?
+            .as_str()
+            .map_err(|_| PlanStoreError::Unavailable)?;
+        let digest = row
+            .get_ref(2)
+            .map_err(|_| PlanStoreError::Unavailable)?
+            .as_str()
+            .map_err(|_| PlanStoreError::Unavailable)?;
+        let bytes = row
+            .get_ref(3)
+            .map_err(|_| PlanStoreError::Unavailable)?
+            .as_blob()
+            .map_err(|_| PlanStoreError::Unavailable)?;
         if bytes.len() > MAX_REQUEST_BYTES {
             return Err(PlanStoreError::Unavailable);
         }
-        let fingerprint = row_fingerprint(&kind, &digest, &bytes);
-        if validated.get(&id) == Some(&fingerprint) {
+        let fingerprint = row_fingerprint(kind, digest, bytes);
+        if validated.get(id) == Some(&fingerprint) {
             continue;
         }
-        let prepared = PreparedPlan::decode(&bytes).map_err(|_| PlanStoreError::Unavailable)?;
+        let prepared = PreparedPlan::decode(bytes).map_err(|_| PlanStoreError::Unavailable)?;
         if prepared.id().as_str() != id
             || prepared.kind().as_str() != kind
             || prepared.digest().as_str() != digest
@@ -328,7 +388,7 @@ fn validate(connection: &Connection, validated: &mut Validated) -> Result<(), Pl
         {
             return Err(PlanStoreError::Unavailable);
         }
-        validated.insert(id, fingerprint);
+        validated.insert(id.to_owned(), fingerprint);
     }
     Ok(())
 }
@@ -385,6 +445,24 @@ mod tests {
         assert!(probe.execute_batch("INSERT INTO t VALUES(1)").is_err());
         let writer = Connection::open_with_flags(&real, flags(false)).unwrap();
         writer.execute_batch("INSERT INTO t VALUES(1)").unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn missing_schema_version_row_is_refused_on_open() {
+        use std::os::unix::fs::DirBuilderExt;
+        let dir = std::env::temp_dir().join(format!("ri-plan-sv-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let store = super::PlanStore::initialize(&dir).unwrap();
+        drop(store);
+        let raw = Connection::open(dir.join(super::DATABASE)).unwrap();
+        raw.execute("DELETE FROM schema_version", []).unwrap();
+        drop(raw);
+        assert_eq!(
+            super::PlanStore::open(&dir).err(),
+            Some(super::PlanStoreError::Unavailable)
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }

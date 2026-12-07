@@ -2,6 +2,7 @@
 // adapter for the Rustiron Console. Enforces loopback Host allowlist against
 // DNS rebinding, zero CORS, GET/HEAD-only methods, strict CSP, and bounded
 // error responses without data leaks.
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import {
@@ -14,7 +15,7 @@ import {
   coordinatorSiteInspect,
   coordinatorSiteList,
 } from "./coordinator-client";
-import { observationResponse } from "./observation-route";
+import { observationResponse, updateCheckResponse } from "./observation-route";
 
 export const D090_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
@@ -30,7 +31,7 @@ export const D090_SECURITY_HEADERS: Record<string, string> = {
   "cache-control": "no-store",
 };
 
-const HSTS_HEADER = "max-age=31536000; includeSubDomains";
+export const HSTS_HEADER = "max-age=31536000; includeSubDomains";
 
 export type BackendStatus = {
   schema: "rustiron-console-backend/1";
@@ -323,7 +324,8 @@ const DIST_MIME_TYPES: Record<string, string> = {
  * the top of `dist/`; page addresses that contain a dot (such as a hostname)
  * are always nested, so they still get `index.html`.
  */
-const TOP_LEVEL_ASSET = /^\/[^/]+\.(?:js|css|map|gz|svg|png|ico|json|webmanifest|woff2|txt)$/i;
+const TOP_LEVEL_ASSET = /^\/[^/]+\.(?:js|css|map|gz|br|svg|png|ico|json|webmanifest|woff2|txt)$/i;
+const IMMUTABLE_ASSET = /^(?:chunk-[a-z0-9]+|[a-z0-9_.-]+-[a-z0-9]{8})\.(?:js|css|svg|png|woff2)$/i;
 
 function isSafeRelativeAsset(rel: string): boolean {
   return Boolean(rel) && !rel.includes("\0") && !rel.includes("..");
@@ -332,29 +334,52 @@ function isSafeRelativeAsset(rel: string): boolean {
 function resolveDistFile(
   distDir: string,
   pathname: string,
-): { filePath: string; immutable: boolean } | null {
+): { filePath: string; immutable: boolean; mtimeMs: number; size: number } | null {
   const rel = pathname.replace(/^\/+/, "");
   if (!isSafeRelativeAsset(rel)) return null;
   const candidate = resolve(distDir, rel);
   if (!candidate.startsWith(`${distDir}${sep}`) || !existsSync(candidate)) return null;
   const info = lstatSync(candidate);
   if (!info.isFile() || info.isSymbolicLink()) return null;
-  return { filePath: candidate, immutable: /^chunk-[a-z0-9]+\.(js|css)$/i.test(rel) };
+  return {
+    filePath: candidate,
+    immutable: IMMUTABLE_ASSET.test(rel),
+    mtimeMs: info.mtimeMs,
+    size: info.size,
+  };
 }
 
-/** True when `accept-encoding` lists gzip without `q=0`. */
-function acceptsGzip(req: Request): boolean {
+/** True when `accept-encoding` lists `encoding` without `q=0`. */
+function acceptsEncoding(req: Request, encoding: "br" | "gzip"): boolean {
   return (req.headers.get("accept-encoding") ?? "").split(",").some((part) => {
     const [coding, ...params] = part.trim().toLowerCase().split(";");
-    return coding === "gzip" && !params.some((p) => /^\s*q=0(\.0*)?\s*$/.test(p));
+    return coding === encoding && !params.some((p) => /^\s*q=0(\.0*)?\s*$/.test(p));
   });
 }
 
-/** W683: the build's gzip sidecar for a hashed chunk, when the client accepts it. */
-function gzipSidecar(distRoot: string, pathname: string, req: Request): string | null {
-  if (!acceptsGzip(req)) return null;
-  return resolveDistFile(distRoot, `${pathname}.gz`)?.filePath ?? null;
+function matchesIfNoneMatch(req: Request, etag: string): boolean {
+  const header = req.headers.get("if-none-match");
+  if (!header) return false;
+  if (header.trim() === "*") return true;
+  const target = etag.replace(/^W\//, "");
+  return header.split(",").some((part) => part.trim().replace(/^W\//, "") === target);
 }
+
+function shortEtag(bytes: Uint8Array, suffix = ""): string {
+  const digest = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+  return `"${digest}${suffix}"`;
+}
+
+type CachedDistAsset = {
+  bytes: Uint8Array<ArrayBuffer>;
+  etag: string;
+  mime: string;
+  immutable: boolean;
+  brBytes: Uint8Array<ArrayBuffer> | null;
+  brEtag: string | null;
+  gzBytes: Uint8Array<ArrayBuffer> | null;
+  gzEtag: string | null;
+};
 
 /**
  * W723: the Console port from `RUSTIRON_CONSOLE_PORT`. An unset or empty value
@@ -377,6 +402,120 @@ export function createProdDistHandler(options: {
   const distRoot = resolve(options.distDir);
   const indexPath = join(distRoot, "index.html");
   const hsts = Boolean(options.hsts);
+  const assetCache = new Map<string, CachedDistAsset>();
+  let cachedIndex: {
+    bytes: Uint8Array<ArrayBuffer>;
+    etag: string;
+    mtimeMs: number;
+    size: number;
+  } | null = null;
+
+  function loadIndex(): { bytes: Uint8Array<ArrayBuffer>; etag: string } {
+    const info = lstatSync(indexPath);
+    if (cachedIndex && cachedIndex.mtimeMs === info.mtimeMs && cachedIndex.size === info.size) {
+      return cachedIndex;
+    }
+    const bytes = new Uint8Array(readFileSync(indexPath));
+    cachedIndex = { bytes, etag: shortEtag(bytes), mtimeMs: info.mtimeMs, size: info.size };
+    return cachedIndex;
+  }
+
+  function loadAsset(pathname: string): CachedDistAsset | null {
+    const cached = assetCache.get(pathname);
+    if (cached) return cached;
+    const hit = resolveDistFile(distRoot, pathname);
+    if (!hit) return null;
+    const bytes = new Uint8Array(readFileSync(hit.filePath));
+    const mime = DIST_MIME_TYPES[extname(hit.filePath).toLowerCase()] ?? "application/octet-stream";
+    const entry: CachedDistAsset = {
+      bytes,
+      etag: shortEtag(bytes),
+      mime,
+      immutable: hit.immutable,
+      brBytes: null,
+      brEtag: null,
+      gzBytes: null,
+      gzEtag: null,
+    };
+    assetCache.set(pathname, entry);
+    return entry;
+  }
+
+  function loadSidecar(
+    asset: CachedDistAsset,
+    pathname: string,
+    encoding: "br" | "gzip",
+  ): { bytes: Uint8Array<ArrayBuffer>; etag: string } | null {
+    if (encoding === "br") {
+      if (asset.brBytes && asset.brEtag) return { bytes: asset.brBytes, etag: asset.brEtag };
+      const file = resolveDistFile(distRoot, `${pathname}.br`);
+      if (!file) return null;
+      asset.brBytes = new Uint8Array(readFileSync(file.filePath));
+      asset.brEtag = `"${asset.etag.slice(1, -1)}-br"`;
+      return { bytes: asset.brBytes, etag: asset.brEtag };
+    }
+    if (asset.gzBytes && asset.gzEtag) return { bytes: asset.gzBytes, etag: asset.gzEtag };
+    const file = resolveDistFile(distRoot, `${pathname}.gz`);
+    if (!file) return null;
+    asset.gzBytes = new Uint8Array(readFileSync(file.filePath));
+    asset.gzEtag = `"${asset.etag.slice(1, -1)}-gz"`;
+    return { bytes: asset.gzBytes, etag: asset.gzEtag };
+  }
+
+  function selectAssetVariant(
+    asset: CachedDistAsset,
+    pathname: string,
+    req: Request,
+  ): { bytes: Uint8Array<ArrayBuffer>; etag: string; encoding: string | null } {
+    if (asset.immutable) {
+      if (acceptsEncoding(req, "br")) {
+        const br = loadSidecar(asset, pathname, "br");
+        if (br) return { bytes: br.bytes, etag: br.etag, encoding: "br" };
+      }
+      if (acceptsEncoding(req, "gzip")) {
+        const gz = loadSidecar(asset, pathname, "gzip");
+        if (gz) return { bytes: gz.bytes, etag: gz.etag, encoding: "gzip" };
+      }
+    }
+    return { bytes: asset.bytes, etag: asset.etag, encoding: null };
+  }
+
+  function serveDistAsset(asset: CachedDistAsset, pathname: string, req: Request): Response {
+    const variant = selectAssetVariant(asset, pathname, req);
+    const headers: Record<string, string> = {
+      "content-type": asset.mime,
+      etag: variant.etag,
+    };
+    if (asset.immutable) {
+      headers["cache-control"] = "public, max-age=31536000, immutable";
+      headers.vary = "accept-encoding";
+    }
+    if (variant.encoding) headers["content-encoding"] = variant.encoding;
+    const opts = { hsts, preserveCacheControl: asset.immutable };
+    if (matchesIfNoneMatch(req, variant.etag)) {
+      return withD090Headers(new Response(null, { status: 304, headers }), opts);
+    }
+    headers["content-length"] = String(variant.bytes.byteLength);
+    return withD090Headers(
+      new Response(req.method === "HEAD" ? null : variant.bytes, { headers }),
+      opts,
+    );
+  }
+
+  function serveSpaIndex(req: Request): Response {
+    const html = loadIndex();
+    const headers: Record<string, string> = {
+      "content-type": "text/html; charset=utf-8",
+      etag: html.etag,
+    };
+    if (matchesIfNoneMatch(req, html.etag)) {
+      return withD090Headers(new Response(null, { status: 304, headers }), { hsts });
+    }
+    headers["content-length"] = String(html.bytes.byteLength);
+    return withD090Headers(new Response(req.method === "HEAD" ? null : html.bytes, { headers }), {
+      hsts,
+    });
+  }
 
   return (req: Request): Response => {
     const refused = checkD090Request(req, options.getAllowedHosts());
@@ -385,38 +524,23 @@ export function createProdDistHandler(options: {
     if (pathname.startsWith("/api/")) {
       return withD090Headers(new Response("Not Found", { status: 404 }), { hsts });
     }
-    const hit = resolveDistFile(distRoot, pathname);
-    if (hit) {
-      const mime =
-        DIST_MIME_TYPES[extname(hit.filePath).toLowerCase()] ?? "application/octet-stream";
-      const headers: Record<string, string> = { "content-type": mime };
-      let body = hit.filePath;
-      if (hit.immutable) {
-        headers["cache-control"] = "public, max-age=31536000, immutable";
-        headers.vary = "accept-encoding";
-        const gz = gzipSidecar(distRoot, pathname, req);
-        if (gz) {
-          body = gz;
-          headers["content-encoding"] = "gzip";
-        }
-      }
-      return withD090Headers(new Response(readFileSync(body), { headers }), {
-        hsts,
-        preserveCacheControl: hit.immutable,
-      });
-    }
+    const asset = loadAsset(pathname);
+    if (asset) return serveDistAsset(asset, pathname, req);
     // W719: a missing asset (an old chunk after an update) is 404, never the
     // app's HTML, so the lazy route loader sees a failed import and reloads once.
     if (TOP_LEVEL_ASSET.test(pathname)) {
       return withD090Headers(new Response("Not Found", { status: 404 }), { hsts });
     }
-    return withD090Headers(
-      new Response(readFileSync(indexPath), {
-        headers: { "content-type": "text/html; charset=utf-8" },
-      }),
-      { hsts },
-    );
+    return serveSpaIndex(req);
   };
+}
+
+function decodePathSegment(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
 }
 
 export function createReadOnlyBackendHandlers(config: BackendConfig) {
@@ -444,8 +568,24 @@ export function createReadOnlyBackendHandlers(config: BackendConfig) {
     return jsonReply(200, body);
   }
 
+  function coordinatorIdRoute(
+    prefix: RegExp,
+    call: (socket: string | undefined, id: string) => Promise<CoordinatorResult>,
+  ) {
+    return guard(config, async (request) => {
+      const id = decodePathSegment(new URL(request.url).pathname.replace(prefix, ""));
+      if (id === null) return jsonReply(400, { error: "INVALID_ID" });
+      return mapCoordinatorResult(await call(config.coordinatorSocket, id));
+    });
+  }
+
   return {
-    observation: guard(config, () => observationResponse(config.observationPath, { allowFixture })),
+    observation: guard(config, (request) =>
+      observationResponse(config.observationPath, { allowFixture }, request),
+    ),
+    updateCheck: guard(config, (request) =>
+      updateCheckResponse(config.observationPath, { allowFixture }, request),
+    ),
     status: guard(config, () => buildStatusResponse(true)),
     // W635 (M-17): unauthenticated capability flags only; never calls coordinator doctor.
     publicStatus: guard(config, () => buildStatusResponse(false)),
@@ -497,28 +637,17 @@ export function createReadOnlyBackendHandlers(config: BackendConfig) {
         await coordinatorSiteList(config.coordinatorSocket, parsedLimit, cursorParam),
       );
     }),
-    coordinatorSiteInspect: guard(config, async (request) => {
-      const url = new URL(request.url);
-      const siteId = decodeURIComponent(url.pathname.replace(/^\/api\/coordinator\/sites\//, ""));
-      return mapCoordinatorResult(await coordinatorSiteInspect(config.coordinatorSocket, siteId));
-    }),
-    coordinatorOperationStatus: guard(config, async (request) => {
-      const url = new URL(request.url);
-      const operationId = decodeURIComponent(
-        url.pathname.replace(/^\/api\/coordinator\/operations\//, ""),
-      );
-      return mapCoordinatorResult(
-        await coordinatorOperationStatus(config.coordinatorSocket, operationId),
-      );
-    }),
-    coordinatorEvidenceExport: guard(config, async (request) => {
-      const url = new URL(request.url);
-      const operationId = decodeURIComponent(
-        url.pathname.replace(/^\/api\/coordinator\/evidence\//, ""),
-      );
-      return mapCoordinatorResult(
-        await coordinatorEvidenceExport(config.coordinatorSocket, operationId),
-      );
-    }),
+    coordinatorSiteInspect: coordinatorIdRoute(
+      /^\/api\/coordinator\/sites\//,
+      coordinatorSiteInspect,
+    ),
+    coordinatorOperationStatus: coordinatorIdRoute(
+      /^\/api\/coordinator\/operations\//,
+      coordinatorOperationStatus,
+    ),
+    coordinatorEvidenceExport: coordinatorIdRoute(
+      /^\/api\/coordinator\/evidence\//,
+      coordinatorEvidenceExport,
+    ),
   };
 }

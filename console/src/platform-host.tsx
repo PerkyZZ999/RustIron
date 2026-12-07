@@ -14,6 +14,8 @@ import {
 import { FindingChip, OwnerBadge, hostFindings } from "./findings-panel";
 import { InspectorPanel, useDrawerSelection } from "./inspector";
 import { copyText, Crumbs, Glyph, Page, DataTable } from "./ui";
+import { ageText } from "./page-parts";
+import { releaseSummary, type UpdateCheck, useUpdateCheck } from "./update-check";
 
 function FindingRows({
   items,
@@ -331,6 +333,42 @@ export function HostDiagnosesPage() {
   );
 }
 
+function ReleaseStatus({ check }: { check: UpdateCheck }) {
+  const summary = releaseSummary(check);
+  return (
+    <section className="panel" aria-label="RustIron release">
+      <AnswerLine tone={summary.tone}>{summary.text}</AnswerLine>
+      {check.kind === "checked" ? (
+        <dl className="kv">
+          <dt>Installed</dt>
+          <dd className="mono">{check.installed ?? "Untracked"}</dd>
+          <dt>Latest signed</dt>
+          <dd className="mono">
+            {check.latest ?? "None"} ({check.channel})
+          </dd>
+          <dt>Checked</dt>
+          <dd>{ageText(check.checkedAt)}, every 6 h</dd>
+          {check.migrationRequired ? (
+            <>
+              <dt>Journal</dt>
+              <dd>The update migrates the journal schema; review Runbook 16 first.</dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
+      {check.kind === "failed" ? (
+        <p className="cap">Checked {ageText(check.checkedAt)}; it retries hourly.</p>
+      ) : null}
+      {check.kind === "checked" && check.updateAvailable ? (
+        <p className="cap">
+          Plan and apply the signed update from the server CLI with{" "}
+          <code>rustiron-host updater plan</code>, then <code>updater apply</code>.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 function updatesTone(inRange: number, installed: number, unobserved: number): Tone {
   if (unobserved > 0) return "unknown";
   return inRange === installed ? "ok" : "warn";
@@ -338,6 +376,7 @@ function updatesTone(inRange: number, installed: number, unobserved: number): To
 
 export function HostUpdatesPage() {
   const data = useData();
+  const releaseCheck = useUpdateCheck();
   const isLive = isRealHost(data.source);
   const components: SupportComponent[] = liveSupportComponents(data.machine, isLive);
   const [selectedId, setSelectedId] = useDrawerSelection<string>();
@@ -378,6 +417,8 @@ export function HostUpdatesPage() {
           }
         />
       </div>
+
+      <ReleaseStatus check={releaseCheck} />
 
       <QuietDetails summary={`${buildLabel} · verified updates with automatic rollback`}>
         <dl className="kv">

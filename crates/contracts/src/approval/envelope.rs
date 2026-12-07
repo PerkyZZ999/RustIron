@@ -252,12 +252,27 @@ pub fn check_envelope_budget(
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct WindowBounds {
+    valid_from: u64,
+    expires_at: u64,
+}
+
 /// Extracts `valid_from` and `expires_at` from an already-validated closed plan JSON.
 pub fn plan_window_bounds(bytes: &[u8]) -> Option<(u64, u64)> {
-    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    let valid_from = value.get("valid_from")?.as_u64()?;
-    let expires_at = value.get("expires_at")?.as_u64()?;
-    (expires_at >= valid_from).then_some((valid_from, expires_at))
+    let bounds: WindowBounds = serde_json::from_slice(bytes).ok()?;
+    (bounds.expires_at >= bounds.valid_from).then_some((bounds.valid_from, bounds.expires_at))
+}
+
+#[derive(Deserialize)]
+struct EnvelopeHeader<'a> {
+    schema_version: u16,
+    #[serde(default, borrow)]
+    verb: Option<std::borrow::Cow<'a, str>>,
+    #[serde(default)]
+    valid_from: Option<u64>,
+    #[serde(default)]
+    expires_at: Option<u64>,
 }
 
 mod verbs;
@@ -273,85 +288,94 @@ use verbs::{
 /// Decodes any closed Rustiron operation plan and returns its deterministic
 /// [`BlastRadiusEnvelope`], or `None` if `bytes` is not a valid closed plan.
 pub fn envelope_for_plan(bytes: &[u8]) -> Option<BlastRadiusEnvelope> {
-    let time_window_seconds = plan_window_bounds(bytes).map(|(from, until)| until - from);
+    let header: EnvelopeHeader<'_> = serde_json::from_slice(bytes).ok()?;
+    let time_window_seconds = match (header.valid_from, header.expires_at) {
+        (Some(from), Some(until)) if until >= from => Some(until - from),
+        _ => None,
+    };
 
-    if let Ok(plan) = OlsPlan::decode(bytes) {
-        return envelope_ols(plan, time_window_seconds);
+    match (header.verb.as_deref(), header.schema_version) {
+        (Some("config_activate"), _) => {
+            envelope_ols(OlsPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_eject"), _) => {
+            envelope_eject(EjectPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_provision"), _) => {
+            envelope_site(SitePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_import"), _) => {
+            envelope_import(ImportPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_clone"), _) => {
+            envelope_site_clone(SiteClonePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("proxy_site_provision"), _) => {
+            envelope_proxy(ProxyPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("certificate_issue"), _) => {
+            envelope_certificate(CertificatePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_update"), _) => {
+            envelope_site_update(SiteUpdatePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_quota"), _) => {
+            envelope_quota(QuotaPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_restore"), _) => {
+            envelope_restore(RestorePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_delete"), _) => {
+            envelope_delete(DeletePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_retire"), _) => {
+            envelope_retire(RetirePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("import_scrub"), _) => {
+            envelope_scrub(ScrubPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("clone_scrub"), _) => {
+            envelope_clone_scrub(CloneScrubPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("dns_zone_import"), _) => {
+            envelope_dns_import(DnsImportPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("dns_change"), _) => {
+            envelope_dns_change(DnsChangePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_readopt"), _) => {
+            envelope_readopt(ReadoptPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("backup_capture"), 1) => {
+            envelope_capture(CapturePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("backup_capture"), 2) => {
+            envelope_product_backup(ProductBackupPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("backup_capture"), 3) => envelope_standing_capture(
+            StandingCapturePlan::decode(bytes).ok()?,
+            time_window_seconds,
+        ),
+        (Some("restore_probe"), 1) => {
+            envelope_probe(ProbePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("restore_probe"), 2) => {
+            envelope_product_backup(ProductBackupPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("app_provision"), _) => {
+            envelope_app_provision(AppProvisionPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("app_deploy"), _) => {
+            envelope_app_deploy(AppDeployPlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("app_lifecycle"), _) => {
+            envelope_app_lifecycle(AppLifecyclePlan::decode(bytes).ok()?, time_window_seconds)
+        }
+        (Some("site_credential_rotate"), _) => envelope_credential_rotate(
+            CredentialRotatePlan::decode(bytes).ok()?,
+            time_window_seconds,
+        ),
+        (None, 1) => envelope_fixture(FixturePlan::decode(bytes).ok()?, time_window_seconds),
+        _ => None,
     }
-    if let Ok(plan) = EjectPlan::decode(bytes) {
-        return envelope_eject(plan, time_window_seconds);
-    }
-    if let Ok(plan) = SitePlan::decode(bytes) {
-        return envelope_site(plan, time_window_seconds);
-    }
-    if let Ok(plan) = ImportPlan::decode(bytes) {
-        return envelope_import(plan, time_window_seconds);
-    }
-    if let Ok(plan) = SiteClonePlan::decode(bytes) {
-        return envelope_site_clone(plan, time_window_seconds);
-    }
-    if let Ok(plan) = ProxyPlan::decode(bytes) {
-        return envelope_proxy(plan, time_window_seconds);
-    }
-    if let Ok(plan) = CertificatePlan::decode(bytes) {
-        return envelope_certificate(plan, time_window_seconds);
-    }
-    if let Ok(plan) = SiteUpdatePlan::decode(bytes) {
-        return envelope_site_update(plan, time_window_seconds);
-    }
-    if let Ok(plan) = QuotaPlan::decode(bytes) {
-        return envelope_quota(plan, time_window_seconds);
-    }
-    if let Ok(plan) = RestorePlan::decode(bytes) {
-        return envelope_restore(plan, time_window_seconds);
-    }
-    if let Ok(plan) = DeletePlan::decode(bytes) {
-        return envelope_delete(plan, time_window_seconds);
-    }
-    if let Ok(plan) = RetirePlan::decode(bytes) {
-        return envelope_retire(plan, time_window_seconds);
-    }
-    if let Ok(plan) = ScrubPlan::decode(bytes) {
-        return envelope_scrub(plan, time_window_seconds);
-    }
-    if let Ok(plan) = CloneScrubPlan::decode(bytes) {
-        return envelope_clone_scrub(plan, time_window_seconds);
-    }
-    if let Ok(plan) = DnsImportPlan::decode(bytes) {
-        return envelope_dns_import(plan, time_window_seconds);
-    }
-    if let Ok(plan) = DnsChangePlan::decode(bytes) {
-        return envelope_dns_change(plan, time_window_seconds);
-    }
-    if let Ok(plan) = ReadoptPlan::decode(bytes) {
-        return envelope_readopt(plan, time_window_seconds);
-    }
-    if let Ok(plan) = CapturePlan::decode(bytes) {
-        return envelope_capture(plan, time_window_seconds);
-    }
-    if let Ok(plan) = ProbePlan::decode(bytes) {
-        return envelope_probe(plan, time_window_seconds);
-    }
-    if let Ok(plan) = ProductBackupPlan::decode(bytes) {
-        return envelope_product_backup(plan, time_window_seconds);
-    }
-    if let Ok(plan) = StandingCapturePlan::decode(bytes) {
-        return envelope_standing_capture(plan, time_window_seconds);
-    }
-    if let Ok(plan) = AppProvisionPlan::decode(bytes) {
-        return envelope_app_provision(plan, time_window_seconds);
-    }
-    if let Ok(plan) = AppDeployPlan::decode(bytes) {
-        return envelope_app_deploy(plan, time_window_seconds);
-    }
-    if let Ok(plan) = AppLifecyclePlan::decode(bytes) {
-        return envelope_app_lifecycle(plan, time_window_seconds);
-    }
-    if let Ok(plan) = CredentialRotatePlan::decode(bytes) {
-        return envelope_credential_rotate(plan, time_window_seconds);
-    }
-    if let Ok(plan) = FixturePlan::decode(bytes) {
-        return envelope_fixture(plan, time_window_seconds);
-    }
-    None
 }

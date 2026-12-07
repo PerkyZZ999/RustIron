@@ -744,8 +744,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustiron-build"
+version = "0.6.0"
+dependencies = [
+ "clap",
+ "flate2",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+ "zip",
+]
+
+[[package]]
 name = "rustiron-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "rustiron-contracts",
@@ -759,7 +773,7 @@ dependencies = [
 
 [[package]]
 name = "rustiron-contracts"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "rustix",
  "serde",
@@ -770,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "rustiron-control"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "rustiron-contracts",
@@ -781,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "rustiron-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "rusqlite",
  "rustiron-contracts",
@@ -791,12 +805,13 @@ dependencies = [
 
 [[package]]
 name = "rustiron-executor"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
  "quick-xml",
  "rustiron-contracts",
  "rustiron-executor",
+ "rustiron-host",
  "rustiron-journal",
  "rustix",
  "serde",
@@ -806,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "rustiron-host"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "flate2",
@@ -830,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "rustiron-journal"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "rusqlite",
  "rustiron-contracts",

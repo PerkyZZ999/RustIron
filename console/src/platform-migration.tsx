@@ -3,6 +3,7 @@ import { Link } from "@/components/console/link";
 import { CircleX, Server } from "lucide-react";
 import { SimpleHeader } from "@/components/console/simple";
 import { MigrationWizardsPanel } from "./backup-migration-wizards";
+import { buildMigrateDryRunCmd } from "./cli-commands";
 import { isRealHost, useData } from "./data";
 import { fixtureMigrations, liveMigrations, type MigrationRecord } from "./platform-data";
 import { InspectorPanel, useDrawerSelection } from "./inspector";
@@ -191,7 +192,7 @@ export function MigrationPage() {
           icon={Server}
           title="No migration or import operations recorded on this host yet"
           description="Run a CyberPanel dry run with rustiron-plan migrate or a WXR rehearsal with rustiron-host wordpress-to-emdash."
-          command="rustiron-plan migrate --inventory ./inv.json --target-observation ./obs.json --declaration ./decl.json --declaration-sig ./decl.json.sig"
+          command={buildMigrateDryRunCmd()}
           action={
             <>
               <Link className="btn primary sm" to="/plans/new">

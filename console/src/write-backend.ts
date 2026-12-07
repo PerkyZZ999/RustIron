@@ -15,7 +15,7 @@ import {
   MAX_SIGNATURE_BYTES,
   sendCoordinatorApply,
 } from "./coordinator-client";
-import { parseBody } from "./request-body";
+import { parseBody, readBoundedRawBody } from "./request-body";
 import { PLAN_DOMAIN } from "./signed";
 
 export type PlanReviewSummary = {
@@ -173,9 +173,9 @@ export function reviewSignedPair(
 }
 
 function tokensEqual(expected: string, actual: string): boolean {
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(actual, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
+  const a = createHash("sha256").update(expected, "utf8").digest();
+  const b = createHash("sha256").update(actual, "utf8").digest();
+  return timingSafeEqual(a, b);
 }
 
 function checkSameOriginPost(request: Request, host: string): Response | null {
@@ -223,9 +223,9 @@ export function checkP15WriteRequest(
 async function readBoundedJson(
   request: Request,
 ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; response: Response }> {
-  const text = await request.text();
-  if (Buffer.byteLength(text, "utf8") > MAX_REQUEST_BYTES) {
-    return { ok: false, response: jsonReply(413, { error: "PAYLOAD_TOO_LARGE" }) };
+  const text = await readBoundedRawBody(request, MAX_REQUEST_BYTES);
+  if (text instanceof Response) {
+    return { ok: false, response: text };
   }
   const parsed = parseJsonObject(text);
   if (!parsed) {

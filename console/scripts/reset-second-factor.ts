@@ -22,7 +22,9 @@ if (!existsSync(dbPath)) {
 
 const db = new Database(dbPath, { readwrite: true, create: false });
 try {
-  db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
+  db.exec(
+    "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA trusted_schema = OFF; PRAGMA temp_store = MEMORY;",
+  );
   const reset = resetSecondFactor(db, email);
   console.log(
     reset.removedFactor

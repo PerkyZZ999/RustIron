@@ -13,9 +13,12 @@ import {
   Wrench,
 } from "lucide-react";
 
+import { buildSiteCredentialRotateCmd, INSPECT_AND_SIGN_STEPS } from "./cli-commands";
 import { isRealHost, useData } from "./data";
+import { useFillKnown } from "./known-facts";
 import { SiteActionsConsole } from "./databases-and-site-ops";
 import { FirewallRuleBuilderPanel } from "./server-ops-pages";
+import { Missing } from "./page-parts";
 import { CopyId, Crumbs, Glyph, Page, DataTable, FactCard } from "./ui";
 
 function findServiceActive(
@@ -373,9 +376,12 @@ const maintenanceActions = [
 
 export function SiteMaintenancePage({ siteId }: { siteId: string }) {
   const data = useData();
-  const site = data.sites.find((s) => s.id === siteId) ?? data.sites[0];
-  const domain = site?.domain ?? siteId;
-  const resolvedId = site?.id ?? siteId;
+  const fill = useFillKnown();
+  const site = data.sites.find((s) => s.id === siteId);
+  // W1003: an unknown ID never falls back to another site's controls.
+  if (!site) return <Missing name={siteId} />;
+  const domain = site.domain;
+  const resolvedId = site.id;
 
   return (
     <Page live>
@@ -441,7 +447,9 @@ export function SiteMaintenancePage({ siteId }: { siteId: string }) {
             verifies the website responds cleanly.
           </p>
           <pre className="code" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-            {`rustiron plan create site-credential-rotate --site ${resolvedId} --hostname ${domain}`}
+            {fill(
+              `${buildSiteCredentialRotateCmd({ siteId: resolvedId, hostname: domain })}\n${INSPECT_AND_SIGN_STEPS}`,
+            )}
           </pre>
         </section>
 

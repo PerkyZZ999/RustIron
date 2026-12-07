@@ -2,7 +2,7 @@
 import type { Mark, RecoveryRow, RecoveryState, SiteSnapshot } from "./fixture";
 import { type Observation, evidenceFields } from "./live-model";
 import { duration, mark, utc } from "./live-format";
-import { fieldedProbe, hostnameOf } from "./live-operations";
+import { hostnameOf } from "./live-operations";
 
 export type LiveReceipt = {
   id: string;
@@ -78,9 +78,11 @@ export type CaptureExposure = {
   text: string;
 };
 
-/** Age of the newest succeeded capture against the journal clock. Not an independent-copy RPO. */
-export function liveCaptureExposure(observation: Observation, siteId: string): CaptureExposure {
-  const capture = newestSucceededCapture(observation, siteId);
+function exposureFromCapture(
+  siteId: string,
+  journalLastTime: number,
+  capture: Observation["captures"][number] | undefined,
+): CaptureExposure {
   if (capture?.finished_at == null) {
     return {
       siteId,
@@ -89,7 +91,7 @@ export function liveCaptureExposure(observation: Observation, siteId: string): C
       text: "No succeeded capture is recorded. The data-loss window is unmeasured.",
     };
   }
-  const age = observation.journal_last_time - capture.finished_at;
+  const age = journalLastTime - capture.finished_at;
   if (!Number.isInteger(age) || age < 0) {
     return {
       siteId,
@@ -108,6 +110,15 @@ export function liveCaptureExposure(observation: Observation, siteId: string): C
   };
 }
 
+/** Age of the newest succeeded capture against the journal clock. Not an independent-copy RPO. */
+export function liveCaptureExposure(observation: Observation, siteId: string): CaptureExposure {
+  return exposureFromCapture(
+    siteId,
+    observation.journal_last_time,
+    newestSucceededCapture(observation, siteId) ?? undefined,
+  );
+}
+
 const restoreState = (state: Observation["probes"][number]["state"]): RecoveryState =>
   state === "passed"
     ? { label: "Passed", kind: "ok" }
@@ -115,61 +126,125 @@ const restoreState = (state: Observation["probes"][number]["state"]): RecoverySt
       ? { label: "Running", kind: "unknown" }
       : { label: state === "failed" ? "Failed" : "Cleanup incomplete", kind: "err" };
 
+function hasProbeFields(probe: Observation["probes"][number]): boolean {
+  return Boolean(probe.fields && Object.keys(probe.fields).length > 0);
+}
+
 /** W366: an unclaimed snapshot is named so it is never mistaken for a backup of record. */
-function noSnapshotNote(observation: Observation, siteId: string): string {
-  const unclaimed = observation.captures.filter(
-    (item) => item.site_id === siteId && item.state === "failed" && item.unclaimed_snapshot_id,
-  ).length;
+function unclaimedNote(unclaimed: number): string {
   if (unclaimed === 0) return "No snapshot";
   return `No snapshot of record · ${unclaimed} unclaimed, not a backup of record`;
 }
 
+type CaptureItem = Observation["captures"][number];
+type ProbeItem = Observation["probes"][number];
+
+function isSucceededSnapshot(item: CaptureItem): item is CaptureItem & { finished_at: number } {
+  return item.state === "succeeded" && item.finished_at !== null && item.snapshot_id !== null;
+}
+
+function recordSucceededCapture(newestSucceeded: Map<string, CaptureItem>, item: CaptureItem) {
+  if (!isSucceededSnapshot(item)) return;
+  const prev = newestSucceeded.get(item.site_id);
+  if (!prev || item.finished_at >= (prev.finished_at ?? -1)) {
+    newestSucceeded.set(item.site_id, item);
+  }
+}
+
+function indexRecoveryCaptures(captures: Observation["captures"]) {
+  const latestSnapshot = new Map<string, CaptureItem>();
+  const newestSucceeded = new Map<string, CaptureItem>();
+  const unclaimedCount = new Map<string, number>();
+  for (const item of captures) {
+    if (item.snapshot_id) latestSnapshot.set(item.site_id, item);
+    if (item.state === "failed" && item.unclaimed_snapshot_id) {
+      unclaimedCount.set(item.site_id, (unclaimedCount.get(item.site_id) ?? 0) + 1);
+    }
+    recordSucceededCapture(newestSucceeded, item);
+  }
+  return { latestSnapshot, newestSucceeded, unclaimedCount };
+}
+
+function indexRecoveryProbes(probes: Observation["probes"]) {
+  const latestProbe = new Map<string, ProbeItem>();
+  const latestFielded = new Map<string, ProbeItem>();
+  for (const item of probes) {
+    latestProbe.set(item.site_id, item);
+    if (hasProbeFields(item)) latestFielded.set(item.site_id, item);
+  }
+  return { latestProbe, latestFielded };
+}
+
+function formatRestoreState(
+  probe: ProbeItem | undefined,
+  hasSnapshot: boolean,
+): RecoveryState | null {
+  if (probe) {
+    const state = restoreState(probe.state);
+    return { ...state, label: `${state.label} · ${utc(probe.started_at)}` };
+  }
+  return hasSnapshot ? { label: "Never", kind: "notrun" } : null;
+}
+
 export function liveRecovery(observation: Observation): RecoveryRow[] {
+  const { latestSnapshot, newestSucceeded, unclaimedCount } = indexRecoveryCaptures(
+    observation.captures,
+  );
+  const { latestProbe, latestFielded } = indexRecoveryProbes(observation.probes);
   return observation.sites.map((site) => {
-    const snapshot = observation.captures
-      .filter((item) => item.site_id === site.site_id && item.snapshot_id)
-      .at(-1);
-    const probe = observation.probes.filter((item) => item.site_id === site.site_id).at(-1);
+    const snapshot = latestSnapshot.get(site.site_id);
+    const hasSnapshot = snapshot !== undefined;
     return {
       siteId: site.site_id,
       snapshot: snapshot
         ? `${snapshot.snapshot_id?.slice(0, 8)} · ${utc(snapshot.started_at)}`
         : null,
-      snapshotNote: snapshot ? undefined : noSnapshotNote(observation, site.site_id),
-      restore: probe
-        ? {
-            ...restoreState(probe.state),
-            label: `${restoreState(probe.state).label} · ${utc(probe.started_at)}`,
-          }
-        : snapshot
-          ? { label: "Never", kind: "notrun" }
-          : null,
-      copy: snapshot ? { label: "Not independent (lab store)", kind: "err" } : null,
-      exposure: liveCaptureExposure(observation, site.site_id).text,
-      receipt: fieldedProbe(observation, site.site_id)?.operation_id ?? null,
+      snapshotNote: hasSnapshot ? undefined : unclaimedNote(unclaimedCount.get(site.site_id) ?? 0),
+      restore: formatRestoreState(latestProbe.get(site.site_id), hasSnapshot),
+      copy: hasSnapshot ? { label: "Not independent (lab store)", kind: "err" } : null,
+      exposure: exposureFromCapture(
+        site.site_id,
+        observation.journal_last_time,
+        newestSucceeded.get(site.site_id),
+      ).text,
+      receipt: latestFielded.get(site.site_id)?.operation_id ?? null,
     };
   });
 }
 
+function indexSnapshotProbes(probes: Observation["probes"]) {
+  const latest = new Map<string, Observation["probes"][number]>();
+  const fielded = new Map<string, Observation["probes"][number]>();
+  for (const item of probes) {
+    const key = `${item.site_id}\0${item.snapshot_id}`;
+    latest.set(key, item);
+    if (hasProbeFields(item)) fielded.set(key, item);
+  }
+  return { latest, fielded };
+}
+
 export function liveSiteSnapshots(observation: Observation): Record<string, SiteSnapshot[]> {
   const repository = `${observation.host.backup_destination ?? "lab_pc_store"} · not independent`;
+  const capturesBySite = new Map<string, Observation["captures"][number][]>();
+  for (const item of observation.captures) {
+    if (!item.snapshot_id) continue;
+    const list = capturesBySite.get(item.site_id);
+    if (list) list.push(item);
+    else capturesBySite.set(item.site_id, [item]);
+  }
+  const { latest: latestProbeMap, fielded: fieldedProbeMap } = indexSnapshotProbes(
+    observation.probes,
+  );
   const result: Record<string, SiteSnapshot[]> = {};
   for (const site of observation.sites) {
-    const captures = observation.captures
-      .filter((item) => item.site_id === site.site_id && item.snapshot_id)
-      .slice()
-      .reverse();
+    const captures = (capturesBySite.get(site.site_id) ?? []).slice().reverse();
     result[site.site_id] = captures.map((capture) => {
       const fullId = capture.snapshot_id as string;
-      const probes = observation.probes.filter(
-        (item) => item.site_id === site.site_id && item.snapshot_id === fullId,
-      );
-      const latestProbe = probes.at(-1);
-      const probeWithFields = probes
-        .filter((item) => item.fields && Object.keys(item.fields).length)
-        .at(-1);
+      const key = `${site.site_id}\0${fullId}`;
+      const latestProbe = latestProbeMap.get(key);
+      const probeWithFields = fieldedProbeMap.get(key);
       const marks: Mark[] = probeWithFields
-        ? evidenceFields.map(([key]) => mark(probeWithFields.fields?.[key]))
+        ? evidenceFields.map(([fieldKey]) => mark(probeWithFields.fields?.[fieldKey]))
         : ["pass", "pass", "not_run", "not_run", "not_run", "not_run", "unknown"];
       const restore: RecoveryState = latestProbe
         ? {

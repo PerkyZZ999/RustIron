@@ -10,7 +10,7 @@ pub(super) const LISTENER_DROPINS: [&str; 2] = [
 pub(super) const CONSOLE_ENV: &str = "etc/rustiron-console/env";
 pub(super) const CONSOLE_UNIT: &str = "etc/systemd/system/rustiron-console.service";
 const OBSERVATION: &str = "/var/lib/rustiron-console/observe/observation.json";
-pub(super) const CONSOLE_FILES: [(&str, &str, u32); 4] = [
+pub(super) const CONSOLE_FILES: [(&str, &str, u32); 7] = [
     (CONSOLE_UNIT, CONSOLE_SERVICE, 0o644),
     (
         "usr/local/libexec/rustiron-console/rustiron-console-observe",
@@ -25,6 +25,21 @@ pub(super) const CONSOLE_FILES: [(&str, &str, u32); 4] = [
     (
         "etc/systemd/system/rustiron-console-observe.timer",
         OBSERVE_TIMER,
+        0o644,
+    ),
+    (
+        "usr/local/libexec/rustiron-console/rustiron-console-backup",
+        include_str!("../../../../packaging/console/rustiron-console-backup"),
+        0o755,
+    ),
+    (
+        "etc/systemd/system/rustiron-console-backup.service",
+        BACKUP_SERVICE,
+        0o644,
+    ),
+    (
+        "etc/systemd/system/rustiron-console-backup.timer",
+        BACKUP_TIMER,
         0o644,
     ),
 ];
@@ -110,6 +125,30 @@ Description=Refresh the Rustiron Console observation every 30 s
 OnBootSec=30s
 OnUnitActiveSec=30s
 AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+";
+
+const BACKUP_SERVICE: &str = r"[Unit]
+Description=Rustiron Console state backup (auth and mail SQLite)
+ConditionPathExists=/var/lib/rustiron-console/auth.sqlite
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/rustiron-console/rustiron-console-backup /var/lib/rustiron-console-backups
+Nice=10
+UMask=0077
+PrivateTmp=yes
+";
+
+const BACKUP_TIMER: &str = r"[Unit]
+Description=Back up the Rustiron Console state daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30m
+Persistent=true
 
 [Install]
 WantedBy=timers.target

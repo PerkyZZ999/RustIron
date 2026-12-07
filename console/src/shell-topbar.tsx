@@ -13,7 +13,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { type RefObject, useId, useState } from "react";
+import { type RefObject, useId, useMemo, useState } from "react";
 import { CommandDialog, CommandDialogPopup } from "@/components/ui/command-dialog";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import { toastManager } from "@/components/ui/toast";
@@ -21,7 +21,7 @@ import { logInteraction } from "@/lib/log";
 import { cn } from "@/lib/utils";
 import { useData } from "./data";
 import { searchTargets } from "./fixture";
-import { consoleSearchPages, liveAttention, liveSearchTargets } from "./live";
+import { consoleSearchPages, liveAttention, liveSearchTargetsFromData } from "./live";
 import { kbSearchTargets } from "./kb-index";
 import { Glyph } from "./ui";
 import { type Mode, breadcrumbFor } from "./shell-nav";
@@ -44,15 +44,34 @@ export function SearchPalette({
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const titleId = useId();
-  const baseTargets =
-    data.source.kind === "fixture"
-      ? searchTargets
-      : data.observation
-        ? liveSearchTargets(data.observation)
-        : consoleSearchPages;
-  const targets = [...baseTargets, ...kbSearchTargets()];
-  const needle = query.trim().toLowerCase();
-  const matches = targets.filter((item) => item.label.toLowerCase().includes(needle));
+  const targets = useMemo(() => {
+    if (!open) return [];
+    const baseTargets =
+      data.source.kind === "fixture"
+        ? searchTargets
+        : data.observation
+          ? liveSearchTargetsFromData(
+              data.sites,
+              data.operations,
+              data.recovery,
+              data.siteSnapshots,
+            )
+          : consoleSearchPages;
+    return [...baseTargets, ...kbSearchTargets()];
+  }, [
+    open,
+    data.source.kind,
+    data.observation,
+    data.sites,
+    data.operations,
+    data.recovery,
+    data.siteSnapshots,
+  ]);
+  const matches = useMemo(() => {
+    if (!open) return [];
+    const needle = query.trim().toLowerCase();
+    return needle ? targets.filter((item) => item.label.toLowerCase().includes(needle)) : targets;
+  }, [open, targets, query]);
 
   function openTarget(href: string) {
     onOpenChange(false);
@@ -151,12 +170,15 @@ const fixtureAttention = {
 function NotificationsButton() {
   const data = useData();
   const [open, setOpen] = useState(false);
-  const attention =
-    data.source.kind === "fixture"
-      ? fixtureAttention
-      : data.observation
-        ? liveAttention(data.observation)
-        : { count: 0, items: [] };
+  const attention = useMemo(
+    () =>
+      data.source.kind === "fixture"
+        ? fixtureAttention
+        : data.observation
+          ? liveAttention(data.observation)
+          : { count: 0, items: [] },
+    [data.source.kind, data.observation],
+  );
   const { count, items } = attention;
 
   return (

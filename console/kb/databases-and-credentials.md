@@ -19,9 +19,10 @@ site-credential-rotate generates a new high-entropy password locally inside the 
 
 ```sh title="Create a signed database password rotation plan" where="Workstation (operator)"
 rustiron plan create site-credential-rotate \
-  --site-id wpblog \
-  --hostname blog.example.com \
-  --out-dir ./plans/wpblog-rotate
+  --plan-id <plan_id> --host-id <host_id> --host-epoch <epoch> \
+  --profile-digest <sha256> --requester <requester> \
+  --site-id wpblog --hostname blog.example.com \
+  --valid-from <unix> --expires-at <unix> > ./plan.json
 ```
 
 ## Export a clean SQL dump safely offline {#offline-sql-export}

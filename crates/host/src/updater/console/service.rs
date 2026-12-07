@@ -3,7 +3,7 @@
 use std::{
     ffi::{OsStr, OsString},
     io,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::DirBuilderExt,
     path::Path,
     process::Stdio,
     time::Duration,
@@ -135,10 +135,26 @@ impl Service {
         lock_changed: bool,
     ) -> io::Result<()> {
         let home = work.join("home");
-        std::fs::create_dir(&home)?;
-        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700))?;
-        rustix::fs::chown(&home, Some(self.uid), Some(self.gid))?;
-        rustix::fs::chown(incoming, Some(self.uid), Some(self.gid))?;
+        std::fs::DirBuilder::new().mode(0o700).create(&home)?;
+        let home_fd = rustix::fs::open(
+            &home,
+            rustix::fs::OFlags::RDONLY
+                | rustix::fs::OFlags::DIRECTORY
+                | rustix::fs::OFlags::NOFOLLOW
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )?;
+        rustix::fs::fchmod(&home_fd, rustix::fs::Mode::from_raw_mode(0o700))?;
+        rustix::fs::fchown(&home_fd, Some(self.uid), Some(self.gid))?;
+        let incoming_fd = rustix::fs::open(
+            incoming,
+            rustix::fs::OFlags::RDONLY
+                | rustix::fs::OFlags::DIRECTORY
+                | rustix::fs::OFlags::NOFOLLOW
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )?;
+        rustix::fs::fchown(&incoming_fd, Some(self.uid), Some(self.gid))?;
         for name in ["node_modules", ".live"] {
             let path = live.join(name);
             match std::fs::symlink_metadata(&path) {

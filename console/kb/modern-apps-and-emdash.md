@@ -15,20 +15,22 @@ Every modern app runs under its own systemd service (rustiron-app@rs\_\<site_id\
 
 ```sh title="Provision an EmDash CMS / Node.js 22 app" where="Workstation (operator)"
 rustiron plan create app-provision \
-  --site-id emdash1 \
-  --hostname cms.example.com \
-  --runtime node_22_v1 \
-  --port 3210 \
-  --out-dir ./plans/emdash1-prov
+  --plan-id <plan_id> --host-id <host_id> --host-epoch <epoch> \
+  --profile-digest <sha256> --requester <requester> \
+  --site-id emdash1 --hostname cms.example.com \
+  --runtime node_22_v1 --port 3210 \
+  --entrypoint dist/server/entry.mjs --health-path /healthz \
+  --valid-from <unix> --expires-at <unix> > ./plan.json
 ```
 
 ```sh title="Provision a Bun 1.4 API app" where="Workstation (operator)"
 rustiron plan create app-provision \
-  --site-id bunapi \
-  --hostname api.example.com \
-  --runtime bun_1_v1 \
-  --port 3102 \
-  --out-dir ./plans/bunapi-prov
+  --plan-id <plan_id> --host-id <host_id> --host-epoch <epoch> \
+  --profile-digest <sha256> --requester <requester> \
+  --site-id bunapi --hostname api.example.com \
+  --runtime bun_1_v1 --port 3102 \
+  --entrypoint dist/server/entry.mjs --health-path /healthz \
+  --valid-from <unix> --expires-at <unix> > ./plan.json
 ```
 
 ## 2. Deploy immutable releases with automatic rollback {#deploy-and-rollback}
@@ -41,8 +43,10 @@ Build the app off-host. Package the build into a verified tarball. For EmDash 1.
 
 ```sh title="Deploy a new app release bundle" where="Workstation (operator)"
 rustiron plan create app-deploy \
-  --site-id emdash1 \
-  --release-id emdash-1.6.1-r1 \
-  --bundle-path /srv/staging/emdash-1.6.1-r1.tar.gz \
-  --out-dir ./plans/emdash1-deploy
+  --plan-id <plan_id> --host-id <host_id> --host-epoch <epoch> \
+  --profile-digest <sha256> --requester <requester> \
+  --site-id emdash1 --release-id emdash-1.6.1-r1 --runtime node_22_v1 \
+  --artifact-sha256 <sha256> --manifest-sha256 <sha256> \
+  --file-count <count> --total-bytes <bytes> \
+  --valid-from <unix> --expires-at <unix> > ./plan.json
 ```

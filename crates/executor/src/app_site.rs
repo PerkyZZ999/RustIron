@@ -10,7 +10,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, symlink},
     path::{Path, PathBuf},
     thread,
     time::Duration,
@@ -406,37 +406,78 @@ pub(crate) fn run_provision_step(
             let passwd = provision::read_etc("passwd")?;
             let uid = provision::account_uid(&passwd, &layout.account)
                 .ok_or(ExecutorError::StepFailed)?;
+            let root_fd = rustix::fs::open(
+                &layout.root,
+                rustix::fs::OFlags::RDONLY
+                    | rustix::fs::OFlags::DIRECTORY
+                    | rustix::fs::OFlags::NOFOLLOW
+                    | rustix::fs::OFlags::CLOEXEC,
+                rustix::fs::Mode::empty(),
+            )
+            .map_err(|_| ExecutorError::StepFailed)?;
             for sub in ["releases", "data"] {
-                let dir = layout.root.join(sub);
-                fs::create_dir_all(&dir).map_err(|_| ExecutorError::StepFailed)?;
-                rustix::fs::chown(
-                    &dir,
+                match rustix::fs::mkdirat(&root_fd, sub, rustix::fs::Mode::from_raw_mode(0o750)) {
+                    Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+                    Err(_) => return Err(ExecutorError::StepFailed),
+                }
+                let sub_fd = rustix::fs::openat(
+                    &root_fd,
+                    sub,
+                    rustix::fs::OFlags::RDONLY
+                        | rustix::fs::OFlags::DIRECTORY
+                        | rustix::fs::OFlags::NOFOLLOW
+                        | rustix::fs::OFlags::CLOEXEC,
+                    rustix::fs::Mode::empty(),
+                )
+                .map_err(|_| ExecutorError::StepFailed)?;
+                rustix::fs::fchown(
+                    &sub_fd,
                     Some(rustix::process::Uid::from_raw(uid)),
                     Some(rustix::process::Gid::from_raw(uid)),
                 )
                 .map_err(|_| ExecutorError::StepFailed)?;
-                fs::set_permissions(&dir, fs::Permissions::from_mode(0o750))
+                rustix::fs::fchmod(&sub_fd, rustix::fs::Mode::from_raw_mode(0o750))
                     .map_err(|_| ExecutorError::StepFailed)?;
             }
             if !is_static {
-                let env_path = layout.root.join("private").join("app.env");
-                if !env_path.exists() {
-                    let mut file = OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .mode(0o400)
-                        .open(&env_path)
+                let private_fd = rustix::fs::openat(
+                    &root_fd,
+                    "private",
+                    rustix::fs::OFlags::RDONLY
+                        | rustix::fs::OFlags::DIRECTORY
+                        | rustix::fs::OFlags::NOFOLLOW
+                        | rustix::fs::OFlags::CLOEXEC,
+                    rustix::fs::Mode::empty(),
+                )
+                .map_err(|_| ExecutorError::StepFailed)?;
+                match rustix::fs::openat(
+                    &private_fd,
+                    "app.env",
+                    rustix::fs::OFlags::WRONLY
+                        | rustix::fs::OFlags::CREATE
+                        | rustix::fs::OFlags::EXCL
+                        | rustix::fs::OFlags::NOFOLLOW
+                        | rustix::fs::OFlags::CLOEXEC,
+                    rustix::fs::Mode::from_raw_mode(0o400),
+                ) {
+                    Ok(env_fd) => {
+                        rustix::fs::fchown(
+                            &env_fd,
+                            Some(rustix::process::Uid::from_raw(uid)),
+                            Some(rustix::process::Gid::from_raw(uid)),
+                        )
                         .map_err(|_| ExecutorError::StepFailed)?;
-                    file.write_all(
-                        b"# Rustiron app runtime environment (0400, secrets never in plans)\n",
-                    )
-                    .map_err(|_| ExecutorError::StepFailed)?;
-                    rustix::fs::chown(
-                        &env_path,
-                        Some(rustix::process::Uid::from_raw(uid)),
-                        Some(rustix::process::Gid::from_raw(uid)),
-                    )
-                    .map_err(|_| ExecutorError::StepFailed)?;
+                        rustix::fs::fchmod(&env_fd, rustix::fs::Mode::from_raw_mode(0o400))
+                            .map_err(|_| ExecutorError::StepFailed)?;
+                        let mut file = File::from(env_fd);
+                        file.write_all(
+                            b"# Rustiron app runtime environment (0400, secrets never in plans)\n",
+                        )
+                        .and_then(|()| file.sync_all())
+                        .map_err(|_| ExecutorError::StepFailed)?;
+                    }
+                    Err(rustix::io::Errno::EXIST) => {}
+                    Err(_) => return Err(ExecutorError::StepFailed),
                 }
             }
             let level = crate::capture::site_level(layout)?;

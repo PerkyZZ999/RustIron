@@ -2,7 +2,7 @@
 
 use std::{io, path::Path};
 
-use regex::Regex;
+use regex::RegexSet;
 use serde::Deserialize;
 
 use super::tree::Tree;
@@ -75,23 +75,24 @@ impl Policy {
         Ok(policy)
     }
 
-    pub(super) fn rules(&self) -> io::Result<Vec<(&str, Regex)>> {
-        self.content_rules
-            .iter()
-            .map(|rule| {
-                if rule.label.is_empty()
-                    || !rule.label.bytes().all(|byte| {
-                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
-                    })
-                {
-                    return Err(io::Error::other("invalid public audit rule label"));
-                }
-                let pattern = Regex::new(&rule.pattern).map_err(|_| {
-                    io::Error::other(format!("invalid pattern for rule {}", rule.label))
-                })?;
-                Ok((rule.label.as_str(), pattern))
-            })
-            .collect()
+    pub(super) fn rule_set(&self) -> io::Result<(Vec<&str>, RegexSet)> {
+        let mut labels = Vec::with_capacity(self.content_rules.len());
+        let mut patterns = Vec::with_capacity(self.content_rules.len());
+        for rule in &self.content_rules {
+            if rule.label.is_empty()
+                || !rule
+                    .label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+            {
+                return Err(io::Error::other("invalid public audit rule label"));
+            }
+            labels.push(rule.label.as_str());
+            patterns.push(rule.pattern.as_str());
+        }
+        let set = RegexSet::new(patterns)
+            .map_err(|_| io::Error::other("invalid pattern in public audit rules"))?;
+        Ok((labels, set))
     }
 
     pub(super) fn skip_source_file(&self, path: &str, name: &str) -> bool {

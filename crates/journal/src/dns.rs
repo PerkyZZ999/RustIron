@@ -645,21 +645,22 @@ impl FixtureJournal {
                 ],
             )
             .map_err(storage::unavailable)?;
+        let mut insert_set = transaction
+            .prepare("INSERT INTO dns_change_sets VALUES(?1,?2,?3,?4,?5,?6,NULL)")
+            .map_err(storage::unavailable)?;
         for (position, set) in intent.sets.iter().enumerate() {
-            transaction
-                .execute(
-                    "INSERT INTO dns_change_sets VALUES(?1,?2,?3,?4,?5,?6,NULL)",
-                    params![
-                        intent.operation_id.as_str(),
-                        position,
-                        set.owner,
-                        set.kind.as_str(),
-                        expected_text(&set.expected),
-                        set.before,
-                    ],
-                )
+            insert_set
+                .execute(params![
+                    intent.operation_id.as_str(),
+                    position,
+                    set.owner,
+                    set.kind.as_str(),
+                    expected_text(&set.expected),
+                    set.before,
+                ])
                 .map_err(storage::unavailable)?;
         }
+        drop(insert_set);
         crate::signed::insert(&transaction, &intent.operation_id, signed.as_ref(), now)?;
         storage::set_clock(&transaction, now)?;
         let (recorded, _, _) = load_change(&transaction, intent.operation_id.as_str())?
@@ -688,14 +689,15 @@ impl FixtureJournal {
         {
             return Err(JournalError::Conflict);
         }
+        let mut update_set = transaction
+            .prepare("UPDATE dns_change_sets SET after=?1 WHERE operation_id=?2 AND position=?3")
+            .map_err(storage::unavailable)?;
         for (position, text) in after.iter().enumerate() {
-            transaction
-                .execute(
-                    "UPDATE dns_change_sets SET after=?1 WHERE operation_id=?2 AND position=?3",
-                    params![text, operation_id.as_str(), position],
-                )
+            update_set
+                .execute(params![text, operation_id.as_str(), position])
                 .map_err(storage::unavailable)?;
         }
+        drop(update_set);
         transaction
             .execute(
                 "UPDATE dns_changes SET state=?1 WHERE operation_id=?2",

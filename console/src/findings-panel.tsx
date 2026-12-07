@@ -57,9 +57,13 @@ export function hostFindings(data: ReturnType<typeof useData>): DiagnosisFinding
 }
 
 /** Compact open-findings panel shown beside Resource history on Host Overview (overview.html). */
-export function OverviewFindingsPanel() {
+export function OverviewFindingsPanel({
+  findings: provided,
+}: {
+  findings?: DiagnosisFinding[];
+} = {}) {
   const data = useData();
-  const findings = hostFindings(data);
+  const findings = provided ?? hostFindings(data);
   const open = findings.filter((f) => f.state !== "ok");
   const passedCount = findings.length - open.length;
 

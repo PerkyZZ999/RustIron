@@ -15,7 +15,8 @@ export type SignInEventKind =
   | "setup"
   | "user_added"
   | "role_changed"
-  | "user_removed";
+  | "user_removed"
+  | "password_changed";
 
 export type SignInEvent = {
   /** Unix seconds. */
@@ -57,6 +58,29 @@ export function createSignInLog(
   const pruneMany = db.query(
     "DELETE FROM console_sign_in_log WHERE id <= (SELECT id FROM console_sign_in_log ORDER BY id DESC LIMIT 1 OFFSET ?)",
   );
+  const countRows = db.query("SELECT COUNT(*) AS c FROM console_sign_in_log");
+  let rowCount = ((countRows.get() as { c?: number } | null)?.c ?? 0) | 0;
+
+  const recordTx = db.transaction(
+    (
+      at: number,
+      kind: SignInEventKind,
+      ok: number,
+      account: string,
+      address: string,
+      by: string,
+      detail: string,
+    ) => {
+      insert.run(at, kind, ok, account, address, by, detail);
+      rowCount += 1;
+      const droppedOld = pruneOld.run(at - KEEP_DAYS * DAY_SECONDS).changes;
+      rowCount = Math.max(0, rowCount - droppedOld);
+      if (rowCount > MAX_ENTRIES) {
+        const droppedMany = pruneMany.run(MAX_ENTRIES).changes;
+        rowCount = Math.max(0, rowCount - droppedMany);
+      }
+    },
+  );
 
   /** Records one event and drops what is older than KEEP_DAYS or past MAX_ENTRIES. Never throws. */
   function record(
@@ -64,7 +88,7 @@ export function createSignInLog(
   ) {
     const at = now();
     try {
-      insert.run(
+      recordTx(
         at,
         event.kind,
         event.ok ? 1 : 0,
@@ -73,8 +97,6 @@ export function createSignInLog(
         clip(event.by ?? ""),
         clip(event.detail ?? ""),
       );
-      pruneOld.run(at - KEEP_DAYS * DAY_SECONDS);
-      pruneMany.run(MAX_ENTRIES);
     } catch (error) {
       // A full or read-only disk must not stop a sign-in; the server log says so.
       console.error("sign-in log write failed", error instanceof Error ? error.message : error);

@@ -7,16 +7,55 @@ import { jsonReply } from "./backend-server";
 
 export type BodyRefusal = { error: string; field?: string; message?: string };
 
+/**
+ * Reads a request body as UTF-8 with an enforced byte cap before buffering the
+ * full payload (defeating chunked-encoding memory spikes). Falls back to
+ * `req.text()` for unit-test mock requests that omit `req.body`.
+ */
+export async function readBoundedRawBody(
+  req: Request,
+  maxBytes: number,
+): Promise<string | Response> {
+  const declared = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return jsonReply(413, { error: "PAYLOAD_TOO_LARGE" });
+  }
+  const stream = req.body;
+  if (!stream) {
+    const raw = await req.text();
+    if (Buffer.byteLength(raw, "utf8") > maxBytes) {
+      return jsonReply(413, { error: "PAYLOAD_TOO_LARGE" });
+    }
+    return raw;
+  }
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done || !value) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return jsonReply(413, { error: "PAYLOAD_TOO_LARGE" });
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString("utf8");
+}
+
 /** Reads a JSON request body after the content-type and byte-limit checks. */
 export async function readJsonBody(req: Request, maxBytes: number): Promise<unknown> {
   const ct = req.headers.get("content-type")?.toLowerCase() ?? "";
   if (!ct.includes("application/json")) {
     return jsonReply(415, { error: "UNSUPPORTED_MEDIA_TYPE" });
   }
-  const raw = await req.text();
-  if (Buffer.byteLength(raw, "utf8") > maxBytes) {
-    return jsonReply(413, { error: "PAYLOAD_TOO_LARGE" });
-  }
+  const raw = await readBoundedRawBody(req, maxBytes);
+  if (raw instanceof Response) return raw;
   try {
     return JSON.parse(raw) as unknown;
   } catch {

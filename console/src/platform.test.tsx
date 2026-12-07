@@ -43,7 +43,9 @@ test("apps page shows P27/P30 workloads and opens the slide-over inspector only 
   expect(draftCommand).toContain(
     "--file-count <count> --total-bytes <bytes> --health-path '/health'",
   );
-  expect(draftCommand).toContain("--valid-from <unix> --expires-at <unix> > ./plan.json");
+  expect(draftCommand).toContain(
+    '--valid-from "$NOW" --expires-at "$((NOW + 3600))" > ./plan.json',
+  );
   // W684: the tab is in the URL, so a reload or shared link opens the same tab.
   expect(router.state.location.search).toEqual({ tab: "config" });
   await act(() =>
@@ -341,12 +343,16 @@ test("W626 live mode never leaks fixture rows in Apps, Migration, DNS, EmDash, U
     expect(await screen.findByText(/No modern apps deployed on this host yet/)).toBeTruthy();
     expect(screen.queryByText(/emdash\.lab\.test/)).toBeNull();
     expect(screen.queryByText(/api\.lab\.test/)).toBeNull();
+    // Item 181: the empty states show commands the CLI accepts.
+    expect(document.body.textContent).toContain("app-provision --plan-id");
+    expect(document.body.textContent).not.toContain("--out ./req");
 
     await act(() => router.navigate({ to: "/migration" }));
     expect(
       await screen.findByText(/No migration or import operations recorded on this host yet/),
     ).toBeTruthy();
     expect(screen.queryByText(/shop\.lab\.test/)).toBeNull();
+    expect(document.body.textContent).toContain("--declaration-sig ./declaration.json.sig");
 
     await act(() =>
       router.navigate({ to: "/domains/$hostname/dns", params: { hostname: "live.example.test" } }),
@@ -422,13 +428,17 @@ test("W628 hosting wizards: Create Website, Add Domain/Zone, and interactive DNS
   fireEvent.click(screen.getByRole("radio", { name: /EmDash CMS/ }));
   expect(screen.getByText(/app-provision .*--site-id 'storeexamplecom'/)).toBeTruthy();
 
-  await act(() => router.navigate({ to: "/domains/new" }));
+  await act(() => router.navigate({ to: "/domains/new", ignoreBlocker: true }));
   expect(await screen.findByRole("heading", { level: 1, name: "Add domain" })).toBeTruthy();
   expect(screen.getByText(/example\.com\. 3600 IN SOA/)).toBeTruthy();
   expect(screen.getByText(/dns-zone-import .*--zone 'example\.com'/)).toBeTruthy();
 
   await act(() =>
-    router.navigate({ to: "/domains/$hostname/dns", params: { hostname: "blog.lab.test" } }),
+    router.navigate({
+      to: "/domains/$hostname/dns",
+      params: { hostname: "blog.lab.test" },
+      ignoreBlocker: true,
+    }),
   );
   expect(await screen.findByRole("heading", { level: 2, name: "Manage DNS records" })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Record type"), { target: { value: "MX" } });

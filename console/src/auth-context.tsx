@@ -1,5 +1,5 @@
 // W629 (P29 Slice 9): Client-side Better Auth session context for the Console UI.
-import { consoleRequest } from "./console-request";
+import { AUTH_REQUIRED_EVENT, consoleRequest } from "./console-request";
 import {
   createContext,
   type ReactNode,
@@ -60,6 +60,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const expired = () => void refresh();
+    window.addEventListener(AUTH_REQUIRED_EVENT, expired);
+    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, expired);
+  }, [refresh]);
 
   const signOut = useCallback(async () => {
     await consoleRequest("/api/auth/sign-out", { method: "POST", json: {} });

@@ -33,8 +33,8 @@ pub(super) fn id(text: &str) -> Id {
     Id::try_from(text.to_owned()).unwrap()
 }
 
-/// W374: runs `scripts/check_receipt.py` on an exported receipt and fails
-/// the test with its output when the checker refuses it.
+/// W374: checks an exported receipt with `rustiron-host check-receipt` and
+/// fails the test with its problems when the checker refuses it.
 pub(super) fn assert_checker_accepts(document: &Value) {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let path = std::env::temp_dir().join(format!(
@@ -45,20 +45,9 @@ pub(super) fn assert_checker_accepts(document: &Value) {
     std::fs::File::create_new(&path)
         .and_then(|mut file| file.write_all(document.to_string().as_bytes()))
         .unwrap();
-    let script =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/check_receipt.py");
-    let output = std::process::Command::new("python3")
-        .arg(script)
-        .arg(&path)
-        .output()
-        .expect("python3");
+    let verdict = rustiron_host::receipt_check::check(&path, None);
     std::fs::remove_file(&path).ok();
-    assert!(
-        output.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert!(verdict.is_ok(), "{verdict:?}");
 }
 
 /// Answers every helper request with one fixed reply line and counts them.

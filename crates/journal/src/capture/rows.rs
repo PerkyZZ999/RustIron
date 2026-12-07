@@ -219,14 +219,21 @@ pub(crate) fn validate(
     // snapshot object that names the capture's snapshot.
     let contradicted: bool = c
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM capture_refusals r LEFT JOIN captures c USING(operation_id) WHERE c.operation_id IS NULL OR c.state<>'failed' \
+            "WITH ret AS ( \
+                SELECT operation_id, count(*) AS cnt, max(position) AS max_pos, \
+                       sum(kind='snapshot') AS snap_cnt, \
+                       max(CASE WHEN kind='snapshot' THEN object_id END) AS snap_obj \
+                FROM capture_object_retention GROUP BY operation_id \
+             ) \
+             SELECT EXISTS(SELECT 1 FROM capture_refusals r LEFT JOIN captures c USING(operation_id) WHERE c.operation_id IS NULL OR c.state<>'failed' \
                 OR EXISTS(SELECT 1 FROM capture_unclaimed u WHERE u.operation_id=r.operation_id)) \
-             OR EXISTS(SELECT 1 FROM capture_lock_checks k LEFT JOIN captures c USING(operation_id) WHERE c.operation_id IS NULL OR c.state<>'succeeded' \
-                OR k.objects<>(SELECT count(*) FROM capture_object_retention o WHERE o.operation_id=k.operation_id) \
-                OR k.objects-1<>(SELECT max(position) FROM capture_object_retention o WHERE o.operation_id=k.operation_id) \
-                OR 1<>(SELECT count(*) FROM capture_object_retention o WHERE o.operation_id=k.operation_id AND o.kind='snapshot') \
-                OR 1<>(SELECT count(*) FROM capture_object_retention o WHERE o.operation_id=k.operation_id AND o.kind='snapshot' AND o.object_id=c.snapshot_id)) \
-             OR EXISTS(SELECT 1 FROM capture_object_retention o LEFT JOIN capture_lock_checks k USING(operation_id) WHERE k.operation_id IS NULL)",
+             OR EXISTS(SELECT 1 FROM capture_lock_checks k LEFT JOIN captures c USING(operation_id) LEFT JOIN ret USING(operation_id) \
+                WHERE c.operation_id IS NULL OR c.state<>'succeeded' \
+                OR COALESCE(ret.cnt, 0)<>k.objects \
+                OR ret.max_pos IS NOT k.objects-1 \
+                OR COALESCE(ret.snap_cnt, 0)<>1 \
+                OR ret.snap_obj IS NOT c.snapshot_id) \
+             OR EXISTS(SELECT 1 FROM ret LEFT JOIN capture_lock_checks k USING(operation_id) WHERE k.operation_id IS NULL)",
             [],
             |row| row.get(0),
         )

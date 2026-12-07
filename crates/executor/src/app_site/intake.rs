@@ -42,16 +42,17 @@ pub(super) fn verify_env_keys_present(
     if required_keys.is_empty() {
         return Ok(());
     }
-    let meta = fs::symlink_metadata(env_path).map_err(|_| ExecutorError::PreconditionChanged)?;
-    if !meta.is_file() || meta.len() > MAX_ENV_FILE_BYTES || meta.mode() & 0o077 != 0 {
+    let (file, meta) = open_regular_nofollow(env_path, None, false)?;
+    if meta.len() > MAX_ENV_FILE_BYTES || meta.mode() & 0o077 != 0 {
         return Err(ExecutorError::PreconditionChanged);
     }
     let mut text = String::new();
-    File::open(env_path)
-        .map_err(|_| ExecutorError::PreconditionChanged)?
-        .take(MAX_ENV_FILE_BYTES + 1)
+    file.take(MAX_ENV_FILE_BYTES + 1)
         .read_to_string(&mut text)
         .map_err(|_| ExecutorError::PreconditionChanged)?;
+    if text.len() as u64 > MAX_ENV_FILE_BYTES {
+        return Err(ExecutorError::PreconditionChanged);
+    }
     let mut present = BTreeSet::new();
     for raw_line in text.lines() {
         let trimmed = raw_line.trim_start();
@@ -67,6 +68,40 @@ pub(super) fn verify_env_keys_present(
     } else {
         Err(ExecutorError::PreconditionChanged)
     }
+}
+
+/// Safely creates or opens a private `0700` directory owned by this process
+/// without following symlinks at the final component, preventing a tenant-planted
+/// symlink inside `tmp/` from redirecting `chmod` or file writes.
+pub(super) fn create_private_snap_dir(
+    snap_dir: &Path,
+) -> Result<rustix::fd::OwnedFd, ExecutorError> {
+    use rustix::fs::{Mode, OFlags, fchmod, fstat, mkdirat, open, openat};
+    let parent = snap_dir.parent().ok_or(ExecutorError::StepFailed)?;
+    let name = snap_dir.file_name().ok_or(ExecutorError::StepFailed)?;
+    let parent_fd = open(
+        parent,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|_| ExecutorError::StepFailed)?;
+    match mkdirat(&parent_fd, name, Mode::from_raw_mode(0o700)) {
+        Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+        Err(_) => return Err(ExecutorError::StepFailed),
+    }
+    let dir_fd = openat(
+        &parent_fd,
+        name,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|_| ExecutorError::StepFailed)?;
+    let stat = fstat(&dir_fd).map_err(|_| ExecutorError::StepFailed)?;
+    if stat.st_uid != rustix::process::geteuid().as_raw() {
+        return Err(ExecutorError::StepFailed);
+    }
+    fchmod(&dir_fd, Mode::from_raw_mode(0o700)).map_err(|_| ExecutorError::StepFailed)?;
+    Ok(dir_fd)
 }
 
 /// W633 (H-21 / M-26): opens `path` without following symlinks and without
@@ -139,9 +174,7 @@ pub(super) fn snapshot_sqlite_for_migration(
     snap_dir: &Path,
     site_uid: u32,
 ) -> Result<(), ExecutorError> {
-    fs::create_dir_all(snap_dir).map_err(|_| ExecutorError::StepFailed)?;
-    fs::set_permissions(snap_dir, fs::Permissions::from_mode(0o700))
-        .map_err(|_| ExecutorError::StepFailed)?;
+    let _snap_fd = create_private_snap_dir(snap_dir)?;
     let Ok(read) = fs::read_dir(data_dir) else {
         return Ok(());
     };
@@ -186,12 +219,22 @@ pub(super) fn restore_sqlite_snapshot(
     data_dir: &Path,
     chown_uid: Option<u32>,
 ) -> Result<(), ExecutorError> {
-    let Ok(snap_meta) = fs::symlink_metadata(snap_dir) else {
-        return Ok(());
+    use rustix::fs::{Mode, OFlags, fstat, open};
+    let snap_fd = match open(
+        snap_dir,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(fd) => fd,
+        Err(rustix::io::Errno::NOENT) => return Ok(()),
+        Err(_) => return Err(ExecutorError::StepFailed),
     };
-    if !snap_meta.is_dir() {
+    let owner_uid = rustix::process::geteuid().as_raw();
+    let snap_stat = fstat(&snap_fd).map_err(|_| ExecutorError::StepFailed)?;
+    if snap_stat.st_uid != owner_uid || snap_stat.st_mode & 0o077 != 0 {
         return Err(ExecutorError::StepFailed);
     }
+    drop(snap_fd);
     let read = fs::read_dir(snap_dir).map_err(|_| ExecutorError::StepFailed)?;
     let mut saved = Vec::new();
     for entry in read {
@@ -215,8 +258,8 @@ pub(super) fn restore_sqlite_snapshot(
         }
     }
     for (src, name) in &saved {
-        let (mut src_file, _) =
-            open_regular_nofollow(src, None, true).map_err(|_| ExecutorError::StepFailed)?;
+        let (mut src_file, _) = open_regular_nofollow(src, Some(owner_uid), true)
+            .map_err(|_| ExecutorError::StepFailed)?;
         let tmp_dst = data_dir.join(format!(".rustiron-restore-{}.tmp", name.to_string_lossy()));
         let _ = fs::remove_file(&tmp_dst);
         copy_verified_file(&mut src_file, &tmp_dst, 0o600, chown_uid)?;
@@ -327,12 +370,26 @@ pub(super) fn verify_intake(
     if bundle_sha != release.artifact_sha256.as_str() {
         return Err(ExecutorError::PreconditionChanged);
     }
-    let (manifest_sha, _) = sha256_file(&manifest_path, MAX_APP_RELEASE_MANIFEST_BYTES)?;
+    // Read manifest.sha256 once via O_NOFOLLOW|O_NONBLOCK and hash the exact
+    // in-memory bytes parsed below (eliminates hash-to-parse TOCTOU and double I/O).
+    let (manifest_file, manifest_meta) = open_regular_nofollow(&manifest_path, None, false)?;
+    if manifest_meta.len() > MAX_APP_RELEASE_MANIFEST_BYTES {
+        return Err(ExecutorError::PreconditionChanged);
+    }
+    let mut manifest_bytes = Vec::with_capacity(usize::try_from(manifest_meta.len()).unwrap_or(0));
+    manifest_file
+        .take(MAX_APP_RELEASE_MANIFEST_BYTES + 1)
+        .read_to_end(&mut manifest_bytes)
+        .map_err(|_| ExecutorError::PreconditionChanged)?;
+    if manifest_bytes.len() as u64 > MAX_APP_RELEASE_MANIFEST_BYTES {
+        return Err(ExecutorError::PreconditionChanged);
+    }
+    let manifest_sha = crate::manifest::format::lower_hex(&Sha256::digest(&manifest_bytes));
     if manifest_sha != release.manifest_sha256.as_str() {
         return Err(ExecutorError::PreconditionChanged);
     }
     let manifest_text =
-        fs::read_to_string(&manifest_path).map_err(|_| ExecutorError::PreconditionChanged)?;
+        String::from_utf8(manifest_bytes).map_err(|_| ExecutorError::PreconditionChanged)?;
     let entries = parse_manifest(&manifest_text)?;
     if entries.len() as u64 != release.file_count {
         return Err(ExecutorError::PreconditionChanged);

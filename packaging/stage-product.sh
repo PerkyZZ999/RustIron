@@ -10,6 +10,7 @@ if [ "$(id -u)" -eq 0 ]; then
     echo 'Build the staging root as an unprivileged user.' >&2
     exit 2
 fi
+# shellcheck source=/dev/null # the build host's file, not part of the repository
 . /etc/os-release
 version=${VERSION_ID:-}
 if [ "${ID:-}" != almalinux ] || [ "${version%%.*}" != 10 ] || [ "$(uname -m)" != x86_64 ]; then
@@ -17,11 +18,11 @@ if [ "${ID:-}" != almalinux ] || [ "${version%%.*}" != 10 ] || [ "$(uname -m)" !
     exit 2
 fi
 
-output=$(CDPATH= cd -- "$1" && pwd -P)
+output=$(CDPATH='' cd -- "$1" && pwd -P)
 cd "$(dirname "$0")/.."
 umask 077
 
-python3 scripts/prepare_sqlite.py
+cargo run --locked --offline -q -p rustiron-build -- sqlite prepare
 unset CARGO_ENCODED_RUSTFLAGS
 build=target/product-staging
 RUSTFLAGS='--cfg rustiron_profile="product"' cargo build --release --locked --offline \

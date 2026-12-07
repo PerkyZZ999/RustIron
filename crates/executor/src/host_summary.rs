@@ -1,16 +1,18 @@
 //! D-104 (W779): the closed host summary, projected from the read-only
 //! observation. A field the projection does not name never leaves here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rustiron_contracts::{
     Id, Text, Timestamp,
     summary::{CertificateState, HostSummary, RecordedRun, SiteBackups, SiteState},
 };
+#[cfg(test)]
 use serde_json::Value;
 
 use crate::ExecutorError;
 
+#[cfg(test)]
 fn id(value: &Value) -> Result<Id, ExecutorError> {
     value
         .as_str()
@@ -18,6 +20,7 @@ fn id(value: &Value) -> Result<Id, ExecutorError> {
         .ok_or(ExecutorError::Unavailable)
 }
 
+#[cfg(test)]
 fn optional_id(value: &Value) -> Result<Option<Id>, ExecutorError> {
     if value.is_null() {
         Ok(None)
@@ -26,6 +29,7 @@ fn optional_id(value: &Value) -> Result<Option<Id>, ExecutorError> {
     }
 }
 
+#[cfg(test)]
 fn text(value: &Value) -> Result<Text, ExecutorError> {
     value
         .as_str()
@@ -33,6 +37,7 @@ fn text(value: &Value) -> Result<Text, ExecutorError> {
         .ok_or(ExecutorError::Unavailable)
 }
 
+#[cfg(test)]
 fn time(value: &Value) -> Result<Timestamp, ExecutorError> {
     value
         .as_u64()
@@ -40,11 +45,13 @@ fn time(value: &Value) -> Result<Timestamp, ExecutorError> {
         .ok_or(ExecutorError::Unavailable)
 }
 
+#[cfg(test)]
 fn rows(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
 /// The newest run per site, by start time, from `captures` or `probes`.
+#[cfg(test)]
 fn newest(observation: &Value, key: &str) -> Result<BTreeMap<String, RecordedRun>, ExecutorError> {
     let mut newest: BTreeMap<String, RecordedRun> = BTreeMap::new();
     for row in rows(&observation[key]) {
@@ -72,7 +79,126 @@ fn newest(observation: &Value, key: &str) -> Result<BTreeMap<String, RecordedRun
     Ok(newest)
 }
 
+/// Projects an observation document directly from typed journal rows and policy,
+/// bypassing full observation JSON materialization.
+pub(crate) fn project_direct(
+    policy: &crate::policy::Policy,
+    verifier_matches: bool,
+    seen: &rustiron_journal::Observation,
+    now: u64,
+) -> Result<HostSummary, ExecutorError> {
+    let parse_id = |s: &str| Id::try_from(s.to_owned()).map_err(|_| ExecutorError::Unavailable);
+    let parse_time = |seconds: i64| {
+        u64::try_from(seconds)
+            .ok()
+            .and_then(|s| Timestamp::try_from(s).ok())
+            .ok_or(ExecutorError::Unavailable)
+    };
+    let ejected_sites: HashSet<&str> = seen
+        .operations
+        .iter()
+        .filter(|o| o.state == "succeeded")
+        .filter_map(|o| o.ejected_site.as_deref())
+        .collect();
+    let sites = seen
+        .provisions
+        .iter()
+        .map(|p| {
+            Ok(SiteState {
+                site_id: parse_id(&p.site_id)?,
+                hostname: Text::try_from(p.hostname.clone())
+                    .map_err(|_| ExecutorError::Unavailable)?,
+                state: parse_id(&p.state)?,
+                failed_step: p
+                    .failed_step
+                    .and_then(crate::durable::provision_step_name)
+                    .map(parse_id)
+                    .transpose()?,
+                ejected: ejected_sites.contains(p.site_id.as_str()),
+            })
+        })
+        .collect::<Result<Vec<_>, ExecutorError>>()?;
+    let certificates = seen
+        .certificates
+        .iter()
+        .map(|served| {
+            Ok(CertificateState {
+                site_id: parse_id(&served.site_id)?,
+                hostname: Text::try_from(served.hostname.clone())
+                    .map_err(|_| ExecutorError::Unavailable)?,
+                not_after: Timestamp::try_from(served.not_after)
+                    .map_err(|_| ExecutorError::Unavailable)?,
+                finding: crate::durable::certificate_finding_str(served, now)
+                    .map(parse_id)
+                    .transpose()?,
+                last_renewal_failed: served.last_renewal_failed,
+                renewed_by: parse_id(if served.ejected {
+                    "operator"
+                } else {
+                    "rustiron"
+                })?,
+            })
+        })
+        .collect::<Result<Vec<_>, ExecutorError>>()?;
+    let mut captures: BTreeMap<String, RecordedRun> = BTreeMap::new();
+    for cap in &seen.captures {
+        let site = cap.site_id.as_str();
+        let run = RecordedRun {
+            operation_id: parse_id(&cap.operation_id)?,
+            state: parse_id(&cap.state)?,
+            started_at: parse_time(cap.started_at)?,
+            finished_at: cap.finished_at.map(parse_time).transpose()?,
+        };
+        let replace = captures
+            .get(site)
+            .is_none_or(|current| current.started_at.get() <= run.started_at.get());
+        if replace {
+            captures.insert(site.to_owned(), run);
+        }
+    }
+    let mut probes: BTreeMap<String, RecordedRun> = BTreeMap::new();
+    for probe in &seen.probes {
+        let run = RecordedRun {
+            operation_id: parse_id(&probe.operation_id)?,
+            state: parse_id(&probe.state)?,
+            started_at: parse_time(probe.started_at)?,
+            finished_at: probe.finished_at.map(parse_time).transpose()?,
+        };
+        let replace = probes
+            .get(&probe.site_id)
+            .is_none_or(|current| current.started_at.get() <= run.started_at.get());
+        if replace {
+            probes.insert(probe.site_id.clone(), run);
+        }
+    }
+    let names: BTreeSet<String> = captures.keys().chain(probes.keys()).cloned().collect();
+    let backups = names
+        .into_iter()
+        .map(|site| {
+            Ok(SiteBackups {
+                site_id: Id::try_from(site.clone()).map_err(|_| ExecutorError::Unavailable)?,
+                capture: captures.remove(&site),
+                probe: probes.remove(&site),
+            })
+        })
+        .collect::<Result<Vec<_>, ExecutorError>>()?;
+    let summary = HostSummary {
+        observed_at: Timestamp::try_from(now).map_err(|_| ExecutorError::Unavailable)?,
+        journal_last_time: Timestamp::try_from(u64::try_from(seen.last_time).unwrap_or(0))
+            .map_err(|_| ExecutorError::Unavailable)?,
+        signature_verifier_matches: verifier_matches,
+        backup_destination_enrolled: policy.backup.is_some(),
+        backup_retention_days: policy.backup.as_ref().and_then(|b| b.retention_days),
+        sites,
+        certificates,
+        backups,
+    };
+    summary.validate().map_err(|_| ExecutorError::Unavailable)?;
+    Ok(summary)
+}
+
 /// Projects an observation document; `now` is the summary's `observed_at`.
+#[cfg(test)]
 pub(crate) fn project(observation: &Value, now: u64) -> Result<HostSummary, ExecutorError> {
     let host = &observation["host"];
     let sites = rows(&observation["sites"])

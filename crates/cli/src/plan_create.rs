@@ -33,9 +33,10 @@ pub(crate) use backup::{
 };
 pub(crate) use dns::{DnsPlan, dns_change, dns_zone_import};
 pub(crate) use site::{
-    CertificateIssueArgs, ConfigActivate, Readopt, ReadoptTarget, SiteCredentialRotateArgs,
-    SiteEject, SiteProvision, SiteQuotaArgs, SiteUpdateArgs, certificate_issue, config_activate,
-    site_credential_rotate, site_eject, site_provision, site_quota, site_readopt, site_update,
+    CertificateIssueArgs, ConfigActivate, PageCacheArgs, Readopt, ReadoptTarget,
+    SiteCredentialRotateArgs, SiteEject, SiteProvision, SiteQuotaArgs, SiteUpdateArgs,
+    certificate_issue, config_activate, site_credential_rotate, site_eject, site_provision,
+    site_quota, site_readopt, site_update,
 };
 
 const ASSERTED_ABSENCE: &str = "operator-asserted absence; Rustiron did not observe the host";
@@ -232,6 +233,8 @@ pub(crate) enum CreateCommand {
         compensation_until: u64,
         #[arg(long)]
         limitation: Vec<String>,
+        #[command(flatten)]
+        page_cache: PageCacheArgs,
     },
     /// Name one site for a lab capture. This does not read or copy the site.
     BackupCapture {
@@ -440,6 +443,7 @@ pub(crate) fn run(command: CreateCommand) -> ExitCode {
             expires_at,
             compensation_until,
             limitation,
+            page_cache,
         } => config_activate(ConfigActivate {
             header,
             site_ids: site_id,
@@ -450,6 +454,7 @@ pub(crate) fn run(command: CreateCommand) -> ExitCode {
             expires_at,
             compensation_until,
             limitations: limitation,
+            page_cache: page_cache.change(),
         }),
         CreateCommand::BackupCapture {
             header,

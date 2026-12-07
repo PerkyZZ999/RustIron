@@ -233,7 +233,7 @@ function SettingsAbout({ live, host }: { live: boolean; host: ObservedHost | nul
   return (
     <FactPanel title="About">
       <dt>Console</dt>
-      <dd>{live ? "0.5.0 · read-only" : "0.5.0 · fixture preview, read-only"}</dd>
+      <dd>{live ? "0.6.0 · read-only" : "0.6.0 · fixture preview, read-only"}</dd>
       {host ? (
         <>
           <dt>Host</dt>
@@ -249,9 +249,9 @@ function SettingsAbout({ live, host }: { live: boolean; host: ObservedHost | nul
       ) : (
         <>
           <dt>Coordinator</dt>
-          <dd>0.5.0</dd>
+          <dd>0.6.0</dd>
           <dt>Executor</dt>
-          <dd>0.5.0 · host epoch 3</dd>
+          <dd>0.6.0 · host epoch 3</dd>
         </>
       )}
       <dt>Observation retention</dt>

@@ -5,7 +5,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 RustIron is experimental pre-release software. No version below is a supported production release.
 
-## [Unreleased]
+## [0.6.0] — 2026-12-06
+
+### Added
+
+- **The Updates page shows the installed and the latest signed version.** The observe feed runs the signed `rustiron-host updater check` every 6 hours, and the Console says when a newer release is out.
+- **A daily backup of the Console's own data.** `rustiron-host console-backup create`, `check`, and `restore` save and check the Console's SQLite state, and `rustiron-console-backup.timer` keeps 14 days on the host.
+- **Change your password in the Console.** Users & access has a password form. A change signs the account out everywhere else, wrong current passwords count toward the sign-in limit, and the change shows in Activity.
+- **The page cache in a signed plan.** `rustiron plan create config-activate` takes `--page-cache-on` (with `--page-cache-recipe-digest`) and `--page-cache-off` for one served site, and the Console's page cache choice reaches the command.
+
+### Changed
+
+- **Commands carry what the server knows.** On a live host, Console commands fill in the host epoch, the issuer, the signer policy epoch, and the backup destination, and give each plan its own ID and a one-hour window from `NOW=$(date +%s)`.
+- **The Console asks before you leave a half-filled form.** Create website, Add domain, and the submit page ask "Leave this page?" while they hold input, including on reload.
+- **Long lists page.** Activity shows 50 events per page, like Websites and Operations.
+- **The public export takes only files Git tracks**, and lists what it left behind.
+- **The last Python checks and release tools are gone.** The SQLite preparation and the reproducible build run from the `rustiron-build` crate, and a ShellCheck check covers the tracked shell scripts.
+
+- **Faster SQLite storage and journal reads.** `rustiron-journal` and `rustiron-core` open without duplicate validation, collapse 88 schema checks into one sorted scan, replace quadratic correlated subqueries with single-pass linear queries and prepared statements, and expose single-open observation and direct host-summary queries.
+- **Faster local IPC and contract dispatch.** Local Unix-socket framing uses vectored writes (`write_vectored`) and incremental 8 KiB reads. Plan and approval decoding drops redundant canonical JSON parses, dispatches envelopes and CLI plan summaries in O(1) by `(verb, schema_version)` header, peeks method names without building a full JSON DOM, and encodes hex with lookup tables.
+- **Lighter executor reads and host summaries.** `rustiron-executor` dispatches requests without DOM roundtrips, drops duplicate readoption checks, opens the journal once per observation with hash-set ejection lookups, and builds host summaries directly from the open journal without extra database opens or `rpm` calls.
+- **Streaming archive hashing and faster host tooling.** `rustiron-host` and `rustiron-build` stream SHA-256 verification in 16 KiB chunks instead of loading 16 MiB–1 GiB files into memory, audit public exports in a single `RegexSet` pass, build archives through buffered single-pass hashing writers, group DNS records and errata with hash maps and binary search, and consolidate 11 `rustiron-host` integration test binaries into one harness (`tests/integration.rs`).
+- **Pre-compressed Brotli and cached Console responses.** The Console build emits `.br` alongside `.gz` sidecars, and the production server caches `dist/` and `public/` assets in memory with Brotli/gzip negotiation, `ETag`/`304`, and `HEAD` support. The observation endpoint caches `O_NOFOLLOW` file reads by `(dev, ino, mtimeNs, size)` with single-flight deduplication and `ETag`/`304`/gzip responses. Account, mailbox, alias, and sign-in log writes run inside `IMMEDIATE` SQLite transactions with mail sort indexes and a cached `hasUsers` check.
+- **Smaller Console bundles and lower client work.** Splitting `plan-workflow` and `host-pages` barrels, lazy-loading auth/2FA gates and `TrendChart` (Recharts), and replacing `motion/react` in bulk bars with CSS animations cuts the Console entry chunk from 754,186 B raw / 238,292 B gzip to 612,176 B raw / 200,062 B gzip / 170,914 B Brotli (-28.3% wire bytes), cuts the Host Overview initial chunk from 619,279 B to 192,715 B raw, and drops `motion/react` from Websites, Domains, and Backups. The Console also parallelizes initial fetches, short-circuits `304` refreshes, pauses polling in hidden tabs, indexes observations in linear single passes (`Map`/`WeakMap`), and memoizes chart SVG paths, search targets, and filtered lists.
+
+### Fixed
+
+- **Config activation names every served site.** The Console's settings command named one site; a generation serves only the sites it names, so the others would have stopped. It now lists every served site.
+- **Help articles and empty pages show commands the CLI accepts.** Several articles, the Apps and Migration pages, and site maintenance showed flags that do not exist; a test now runs every article command through the CLI.
+- **A signed plan that takes long is followed to its result.** After no answer, the submit page reads the recorded state until the change leaves `intent`, as the CLI does. A refused plan the server has no record of says that nothing changed.
+- **Sign-in fixes.** A second-factor code signs in once. When the code step ends, the form returns to the password. An ended session shows the sign-in screen instead of a 401 message.
+- **Console fixes from two test campaigns:** text wraps at 320 px and with long input; unknown site, app, and rehearsal IDs are not found instead of showing the first record; slow or failed reads no longer look like "not found" or "0 mailboxes"; a failed draft read is shown; selected states show in forced colors; and the resource chart has no hidden tab stop.
+- **WordPress plugin checksums with several digests for one file** are accepted, so the real hello-dolly 1.7.2 release builds.
+- **Prevented executor thread overcommit under `TasksMax=16`.** `rustiron-executor` caps concurrent active and queued requests at 8 by holding worker slots across queued entries, bounds reply threads at 4, checks thread spawn failures cleanly, and keeps accept loops running across transient errors.
+- **Eliminated subprocess pipe deadlocks and busy-wait polling.** `receipt_key::run_signer` drives stdin and stdout with non-blocking `poll`, `rustiron-build` captures child output and SHA3-256 digests through `memfd_create` with timeouts, and command runners across the coordinator, MCP adapter, executor, and host tools use RAII child guards, `poll`, cumulative deadlines, and exponential backoff.
+- **Fixed ZIP truncation checks, truncated `journalctl` cleanup, and malformed Console IDs.** `rustiron-build` detects oversized ZIP members before truncating (`take(limit + 1)`), the Console kills truncated `journalctl` processes immediately (reading newest-first with `-r` for agent sessions), and malformed URI escapes in coordinator proxy routes return `400 INVALID_ID`.
+- **Closed async check-then-write races in Console auth and mail.** Account creation, updates, and mail catalog edits re-verify preconditions inside SQLite `IMMEDIATE` transactions after async Argon2id hashing.
+
+### Security
+
+- **Hardened SQLite pragmas and file modes across Rust and Console.** Rust SQLite opens enforce `trusted_schema = OFF` (verified on read-back), `cell_size_check = ON`, `temp_store = MEMORY`, `secure_delete = ON`, WAL-header refusal on rollback journals, and `schema_version` + `quick_check` + directory `fsync` on the plan store. Console SQLite opens apply `0600` permissions after WAL initialization (including `-wal` and `-shm`) with `secure_delete = ON`, `trusted_schema = OFF`, and `temp_store = MEMORY`.
+- **FD-relative staging and bounded file I/O.** `rustiron-executor` uses FD-relative `openat`, `mkdirat`, `fchown`, `fchmod`, and `unlinkat` for TLS certificates (staging at `0700` and widening to `0711` via `fchmod` only before `rename`), app intake/deploy, and PostgreSQL dumps, with single-read manifest hash checks and `.env_clear()` on verification commands. Coordinator draft intake, host export copies, and Console secret loading enforce `O_NOFOLLOW` and bounded reads.
+- **Hardened Console auth, replay defense, body limits, and headers.** Console auth, JSON, and P15 write routes stream-cap request bodies to block chunked-encoding memory exhaustion. TOTP replay checks persist in SQLite (`console_totp_used_codes`), the sign-in limiter tracks in-flight Argon2id bursts, `/two-factor/enable` is rate-limited, raw session tokens are stripped from auth JSON replies, five unused Better Auth paths are disabled, token comparisons use SHA-256 constant-time equality, `X-Forwarded-For` trust is gated on the configured `RUSTIRON_CONSOLE_ORIGIN`, and API routes emit HSTS under HTTPS origins.
+- **Hardened host download and atomic staging paths.** `rustiron-host` and `rustiron-build` enforce `--tlsv1.2`, `--connect-timeout`, and polling deadlines on `curl` downloads, enforce recursion depth caps on directory walks, and clean up temporary staging files atomically across backups, snapshots, uninstall archives, release bundles, and updater journals.
 
 ## [0.5.0] — 2026-12-04
 

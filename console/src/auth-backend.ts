@@ -56,10 +56,18 @@ function createAuthCore(options: AuthBackendOptions) {
     database: db,
     baseURL: options.baseURL,
     basePath: "/api/auth",
-    // W755 (QA-24): these return or take a raw session token, which the HttpOnly
-    // cookie keeps away from page script. The Console reads its session through
-    // /api/accounts/status and revokes through /api/accounts/sessions/revoke-others.
-    disabledPaths: ["/get-session", "/list-sessions", "/revoke-session"],
+    // W755 (QA-24): disable Better Auth routes that return/take raw session tokens
+    // or mutate user accounts outside the Console's own admin/session endpoints.
+    disabledPaths: [
+      "/get-session",
+      "/list-sessions",
+      "/revoke-session",
+      "/revoke-sessions",
+      "/revoke-other-sessions",
+      "/update-user",
+      "/delete-user",
+      "/change-email",
+    ],
     secret,
     trustedOrigins,
     emailAndPassword: {
@@ -114,9 +122,18 @@ function createAuthCore(options: AuthBackendOptions) {
     return migrated;
   }
 
+  let hasUsersCached = false;
+
   function countUsers(): number {
     const row = db.query("SELECT COUNT(*) as c FROM user").get() as { c: number } | null;
-    return row?.c ?? 0;
+    const count = row?.c ?? 0;
+    if (count > 0) hasUsersCached = true;
+    return count;
+  }
+
+  /** Monotonic check: once the first Admin exists, the last Admin can never be removed. */
+  function hasUsers(): boolean {
+    return hasUsersCached || countUsers() > 0;
   }
 
   function countAdmins(): number {
@@ -129,7 +146,7 @@ function createAuthCore(options: AuthBackendOptions) {
   function isEnforcementActive(): boolean {
     if (options.disableEnforcement) return false;
     if (options.forceRequired) return true;
-    return countUsers() > 0;
+    return hasUsers();
   }
 
   async function callSignUp(account: { name: string; email: string; password: string }) {
@@ -153,6 +170,7 @@ function createAuthCore(options: AuthBackendOptions) {
     signInLog,
     ensureReady,
     countUsers,
+    hasUsers,
     countAdmins,
     isEnforcementActive,
     callSignUp,

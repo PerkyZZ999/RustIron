@@ -447,11 +447,11 @@ fn write_temp_pgpass(
 /// Verifies `account` authenticates to PostgreSQL 18 over `/run/postgresql`
 /// using `password` via an RAII `0600` `.pgpass` file and sees only its own DB.
 pub(crate) fn verify_login(account: &str, password: &str, tag: &str) -> Result<(), ExecutorError> {
-    if !Path::new(PG_PSQL).is_file() {
-        return Err(ExecutorError::Unavailable);
-    }
+    provision::check_program(PG_PSQL)?;
     let guard = write_temp_pgpass(account, password, tag)?;
     let mut child = Command::new(PG_PSQL)
+        .env_clear()
+        .env("PATH", "/usr/sbin:/usr/bin")
         .env("PGPASSFILE", &guard.0)
         .env("PGSSLMODE", "disable")
         .args([
@@ -473,21 +473,58 @@ pub(crate) fn verify_login(account: &str, password: &str, tag: &str) -> Result<(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| ExecutorError::StepFailed)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(b"SELECT current_database(), current_user;\n");
+    let result = (|| {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(b"SELECT current_database(), current_user;\n");
+        }
+        let stdout = child.stdout.take().ok_or(ExecutorError::StepFailed)?;
+        let reader = std::thread::Builder::new()
+            .name("pg-verify".into())
+            .spawn(move || {
+                let mut bytes = Vec::new();
+                stdout
+                    .take(64 * 1024)
+                    .read_to_end(&mut bytes)
+                    .map(|_| bytes)
+            })
+            .map_err(|_| ExecutorError::StepFailed)?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let mut poll_ms = 2_u64;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(poll_ms));
+                    poll_ms = (poll_ms * 2).min(50);
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = reader.join();
+                    return Err(ExecutorError::StepFailed);
+                }
+            }
+        };
+        let output = reader
+            .join()
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(ExecutorError::StepFailed)?;
+        if !status.success() {
+            return Err(ExecutorError::StepFailed);
+        }
+        let text = String::from_utf8(output).map_err(|_| ExecutorError::StepFailed)?;
+        let words: Vec<_> = text.split_whitespace().collect();
+        if words != [account, account] {
+            return Err(ExecutorError::StepFailed);
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    let output = child
-        .wait_with_output()
-        .map_err(|_| ExecutorError::StepFailed)?;
-    if !output.status.success() {
-        return Err(ExecutorError::StepFailed);
-    }
-    let text = String::from_utf8(output.stdout).map_err(|_| ExecutorError::StepFailed)?;
-    let words: Vec<_> = text.split_whitespace().collect();
-    if words != [account, account] {
-        return Err(ExecutorError::StepFailed);
-    }
-    Ok(())
+    result
 }
 
 /// Verifies `old_password` is REJECTED by PostgreSQL 18 after rotation.
@@ -496,12 +533,12 @@ pub(crate) fn verify_password_rejected(
     old_password: &str,
     operation_id: &Id,
 ) -> Result<(), ExecutorError> {
-    if !Path::new(PG_PSQL).is_file() {
-        return Err(ExecutorError::Unavailable);
-    }
+    provision::check_program(PG_PSQL)?;
     let tag = format!("old-{}", operation_id.as_str());
     let guard = write_temp_pgpass(account, old_password, &tag)?;
     let mut child = Command::new(PG_PSQL)
+        .env_clear()
+        .env("PATH", "/usr/sbin:/usr/bin")
         .env("PGPASSFILE", &guard.0)
         .env("PGSSLMODE", "disable")
         .args([
@@ -522,7 +559,22 @@ pub(crate) fn verify_password_rejected(
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(b"SELECT 1;\n");
     }
-    let status = child.wait().map_err(|_| ExecutorError::StepFailed)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut poll_ms = 2_u64;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(50);
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ExecutorError::StepFailed);
+            }
+        }
+    };
     if status.success() {
         return Err(ExecutorError::StepFailed);
     }
@@ -555,23 +607,33 @@ pub(crate) fn dump_database(
     if !valid_site_identifier(account) {
         return Err(ExecutorError::StepFailed);
     }
-    if !Path::new(PG_DUMP).is_file() {
-        return Err(ExecutorError::Unavailable);
-    }
-    if fs::symlink_metadata(out_path).is_ok() {
-        let meta = fs::symlink_metadata(out_path).map_err(|_| ExecutorError::StepFailed)?;
-        if meta.file_type().is_symlink() {
-            return Err(ExecutorError::StepFailed);
+    provision::check_program(PG_DUMP)?;
+    let parent = out_path.parent().ok_or(ExecutorError::StepFailed)?;
+    let file_name = out_path.file_name().ok_or(ExecutorError::StepFailed)?;
+    let parent_fd = rustix::fs::open(
+        parent,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|_| ExecutorError::StepFailed)?;
+    match rustix::fs::statat(&parent_fd, file_name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(stat) => {
+            if rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::Symlink {
+                return Err(ExecutorError::StepFailed);
+            }
+            rustix::fs::unlinkat(&parent_fd, file_name, AtFlags::empty())
+                .map_err(|_| ExecutorError::StepFailed)?;
         }
-        fs::remove_file(out_path).map_err(|_| ExecutorError::StepFailed)?;
+        Err(rustix::io::Errno::NOENT) => {}
+        Err(_) => return Err(ExecutorError::StepFailed),
     }
-    let out_str = provision::path_str(out_path)?;
     let password = site_role_password(layout)?;
     let guard = write_temp_pgpass(account, &password, &format!("dump-{account}"))?;
-    // W675: pg_dump writes straight into the O_CREAT|O_EXCL|O_NOFOLLOW 0600 file,
-    // so a large database never passes through this process's memory.
-    let fd = rustix::fs::open(
-        out_str,
+    // W675: pg_dump writes straight into the O_CREAT|O_EXCL|O_NOFOLLOW 0600 file
+    // opened relative to the verified parent directory descriptor.
+    let fd = rustix::fs::openat(
+        &parent_fd,
+        file_name,
         OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::from_raw_mode(0o600),
     )
@@ -604,7 +666,7 @@ pub(crate) fn dump_database(
             _ => Err(ExecutorError::StepFailed),
         });
     if written.is_err() {
-        let _ = fs::remove_file(out_path);
+        let _ = rustix::fs::unlinkat(&parent_fd, file_name, AtFlags::empty());
     }
     written
 }

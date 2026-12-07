@@ -642,6 +642,15 @@ function MailboxesTabContent({
   );
 }
 
+/** W1008: the header line; no count until the catalog has been read once. */
+function catalogAnswer(count: number, loaded: boolean, loadError: string | null): string {
+  if (!loaded) {
+    return loadError ? "The mail catalog could not be read." : "Reading the mail catalog…";
+  }
+  const noun = count === 1 ? "mailbox" : "mailboxes";
+  return `${count} ${noun} in the Console's catalog. They reach the server only after a host sync.`;
+}
+
 export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?: MailTab }) {
   const { sites } = useData();
   const [tab, setTab] = useState<MailTab>(initialTab);
@@ -651,6 +660,8 @@ export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?:
     aliases: [],
   });
   const [loadError, setLoadError] = useState<string | null>(null);
+  // W1008: no counts until the catalog has been read once.
+  const [loaded, setLoaded] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editing, setEditing] = useState<MailboxRow | null>(null);
   const [notice, setNotice] = useState<{ tone: "err" | "ok"; text: string } | null>(null);
@@ -659,6 +670,7 @@ export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?:
     if (res.ok) {
       setMailState(res.state);
       setLoadError(null);
+      setLoaded(true);
     } else {
       setLoadError(res.error);
     }
@@ -726,9 +738,7 @@ export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?:
             title="Email"
             answer={
               <AnswerLine tone="unknown">
-                {mailState.mailboxes.length}{" "}
-                {mailState.mailboxes.length === 1 ? "mailbox" : "mailboxes"} in the Console's
-                catalog. They reach the server only after a host sync.
+                {catalogAnswer(mailState.mailboxes.length, loaded, loadError)}
               </AnswerLine>
             }
           />
@@ -740,7 +750,7 @@ export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?:
 
         <MailLoadWarning error={loadError} />
 
-        <MailSummary mailState={mailState} totalQuotaMb={totalQuotaMb} />
+        <MailSummary mailState={mailState} loaded={loaded} totalQuotaMb={totalQuotaMb} />
 
         <MailTabList mailState={mailState} tab={tab} setTab={setTab} />
 
@@ -782,27 +792,31 @@ export function EmailManagementPage({ initialTab = "mailboxes" }: { initialTab?:
 
 /** The mailbox, quota, alias, and service counts. */
 function MailSummary({
-  mailState,
+  mailState: state,
+  loaded,
   totalQuotaMb,
 }: {
   mailState: MailStatePayload;
+  /** False until the catalog has been read: the counts show a dash, not zero. */
+  loaded: boolean;
   totalQuotaMb: number;
 }) {
+  const mailState = loaded ? state : null;
   return (
     <section className="grid g4" aria-label="Email summary">
       <article className="panel metric">
         <div className="m-head">Mailboxes</div>
-        <div className="m-val">{mailState.mailboxes.length}</div>
+        <div className="m-val">{mailState ? mailState.mailboxes.length : "—"}</div>
         <div className="m-detail">Dovecot Maildir virtual accounts</div>
       </article>
       <article className="panel metric">
         <div className="m-head">Allocated quota</div>
-        <div className="m-val">{(totalQuotaMb / 1024).toFixed(1)} GiB</div>
+        <div className="m-val">{mailState ? `${(totalQuotaMb / 1024).toFixed(1)} GiB` : "—"}</div>
         <div className="m-detail">Combined mailbox storage limit</div>
       </article>
       <article className="panel metric">
         <div className="m-head">Aliases &amp; forwarders</div>
-        <div className="m-val">{mailState.aliases.length}</div>
+        <div className="m-val">{mailState ? mailState.aliases.length : "—"}</div>
         <div className="m-detail">Postfix virtual alias mappings</div>
       </article>
       <article className="panel metric">

@@ -125,10 +125,17 @@ impl Target {
         let flags = CREATE | OFlags::RDWR;
         let mut destination =
             File::from(fs::openat(&parent, name, flags, Mode::RUSR | Mode::WUSR)?);
-        fs::fchown(&destination, Some(Uid::ROOT), Some(Gid::ROOT))?;
-        source.copy_file(path, &mut destination)?;
-        destination.sync_all()?;
-        fs::fsync(&parent)?;
+        let result = (|| -> io::Result<()> {
+            fs::fchown(&destination, Some(Uid::ROOT), Some(Gid::ROOT))?;
+            source.copy_file(path, &mut destination)?;
+            destination.sync_all()?;
+            fs::fsync(&parent)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::unlinkat(&parent, name, AtFlags::empty());
+            result?;
+        }
         println!("INSTALLED /{path}");
         Ok(())
     }

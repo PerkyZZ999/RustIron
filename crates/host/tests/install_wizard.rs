@@ -161,6 +161,11 @@ fn apply_sets_modes_and_preserves_the_existing_console_environment() {
             "usr/local/libexec/rustiron-console/rustiron-console-observe",
             0o755,
         ),
+        (
+            "usr/local/libexec/rustiron-console/rustiron-console-backup",
+            0o755,
+        ),
+        ("etc/systemd/system/rustiron-console-backup.timer", 0o644),
     ] {
         let metadata = root.0.join(relative).metadata().unwrap();
         assert!(metadata.is_file());

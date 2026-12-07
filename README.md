@@ -26,7 +26,7 @@ The host uses SELinux MCS in enforcing mode. Privileged operations require off-h
 </p>
 
 <p>
-  <a href="#whats-new-in-v05">What's New</a> ·
+  <a href="#whats-new-in-v06">What's New</a> ·
   <a href="#console-admin-panel">Screenshots</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#key-features">Key Features</a> ·
@@ -45,15 +45,16 @@ The host uses SELinux MCS in enforcing mode. Privileged operations require off-h
 
 ---
 
-## What's New in v0.5
+## What's New in v0.6
 
 | Area | What changed |
 | :--- | :--- |
-| **One native host tool** | `rustiron-host`, written in Rust, installs, updates, rolls back, and removes RustIron, and runs the host recipes (WordPress, EmDash, mail relay, firewall zone, app packer, DNS record sets, page cache, update watch) that Python scripts ran before. The Python tools are removed. Each was tried on an AlmaLinux 10 lab host with SELinux enforcing. |
-| **One-command updates** | `rustiron-host updater` checks the signed release channel, verifies a bundle, previews the change, applies it with the Console and the journal, and rolls back to a kept update. |
-| **Release tools in Rust** | Packing, signing, verifying, and indexing release bundles, the public export, the SBOM, and the advisory watch. |
-| **Smoother Console** | The record name moves from a list into its detail page, and filtered or sorted rows glide into place, with reduced motion respected. |
-| **Reviewed and tidied** | A pass over the whole codebase with 21 review skills: faster journal opening, a smaller Console download, three small Console fixes, and every check clean. |
+| **Faster and leaner** | Quicker journal and SQLite reads, lighter local IPC, streamed archive hashing, and a main Console bundle about 28% smaller on the wire, serves Brotli with caching, and pauses polling in hidden tabs. |
+| **Hardened** | Stricter SQLite settings and file modes, file staging relative to open folders, capped request bodies, second-factor codes that sign in once, and no subprocess deadlocks or executor thread overcommit. |
+| **Updates you can see** | The Updates page shows the installed and the latest signed version; the host checks the signed channel every 6 hours. |
+| **Safer Console workflows** | Commands carry what the server knows, every help-article command is tested against the CLI, the page cache reaches the signed plan, and half-filled forms ask before you leave. |
+| **Your account and data** | Change your password in the Console (other sessions end), and a daily backup of the Console's own data. |
+| **Tested twice over** | Two Console test campaigns, as an operator and as an attacker, fixed more than 20 issues, each with a test. |
 
 Earlier versions and the full notes for each release are in the [Changelog](CHANGELOG.md).
 
@@ -212,7 +213,7 @@ Exact version floors and upstream end-of-life dates are tracked in [`crates/cont
 
 ```sh
 # 1. Fetch & compile the pinned native SQLite amalgamation
-python3 scripts/prepare_sqlite.py --fetch
+cargo run --locked -q -p rustiron-build -- sqlite prepare --fetch
 
 # 2. Build and test the Rust workspace
 cargo test --locked --workspace --all-features
@@ -241,15 +242,15 @@ sudo "$HOST_TOOL" install-wizard --interactive
 
 # Pack & sign a unified release bundle (off-host signing workstation, namespace rustiron-release-v1)
 "$HOST_TOOL" release-bundle sign MANAGEMENT_ROOT/SHA256SUMS --key ~/.ssh/rustiron_release_ed25519
-"$HOST_TOOL" release-bundle pack --version 0.5.0 --git-commit COMMIT --management-root MANAGEMENT_ROOT --console-dir console --out-dir dist-release
-"$HOST_TOOL" release-bundle sign dist-release/rustiron-0.5.0-almalinux10-x86_64.tar.gz --key ~/.ssh/rustiron_release_ed25519
+"$HOST_TOOL" release-bundle pack --version 0.6.0 --git-commit COMMIT --management-root MANAGEMENT_ROOT --console-dir console --out-dir dist-release
+"$HOST_TOOL" release-bundle sign dist-release/rustiron-0.6.0-almalinux10-x86_64.tar.gz --key ~/.ssh/rustiron_release_ed25519
 
 # Verify, preview, and apply a signed bundle on the host; roll back to a kept update if needed
-sudo /usr/libexec/rustiron/rustiron-host updater plan --bundle rustiron-0.5.0-almalinux10-x86_64.tar.gz --release-signers /etc/rustiron/release-allowed-signers --release-signer-id release_signer
-sudo /usr/libexec/rustiron/rustiron-host updater apply --bundle rustiron-0.5.0-almalinux10-x86_64.tar.gz --release-signers /etc/rustiron/release-allowed-signers --release-signer-id release_signer
+sudo /usr/libexec/rustiron/rustiron-host updater plan --bundle rustiron-0.6.0-almalinux10-x86_64.tar.gz --release-signers /etc/rustiron/release-allowed-signers --release-signer-id release_signer
+sudo /usr/libexec/rustiron/rustiron-host updater apply --bundle rustiron-0.6.0-almalinux10-x86_64.tar.gz --release-signers /etc/rustiron/release-allowed-signers --release-signer-id release_signer
 ```
 
-On a v0.4 host, which has no installed `rustiron-host`, run the updater from the 0.5.0 product build (`"$HOST_TOOL" updater ...`).
+On a v0.4 host, which has no installed `rustiron-host`, run the updater from the 0.6.0 product build (`"$HOST_TOOL" updater ...`).
 
 ```
 

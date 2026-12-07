@@ -196,12 +196,11 @@ impl FixtureJournal {
                     intent.plan_digest.as_str(),
                     intent.grant_digest.as_str(),
                 ]
-                && numbers
-                    == [
-                        intent.block_hard_kib as i64,
-                        intent.inode_hard as i64,
-                        intent.expires_at.get() as i64,
-                    ];
+                && i64::try_from(intent.block_hard_kib)
+                    .ok()
+                    .zip(i64::try_from(intent.inode_hard).ok())
+                    .zip(i64::try_from(intent.expires_at.get()).ok())
+                    .is_some_and(|((kib, inodes), exp)| numbers == [kib, inodes, exp]);
             return if exact {
                 Ok(Admitted::Existing(change(&texts, numbers, &state)?))
             } else {
@@ -218,7 +217,7 @@ impl FixtureJournal {
         }
         let owned = provision::by_site(&transaction, &intent.site_id)?
             .is_some_and(|provision| provision.state.is_owned());
-        let ejected = provision::ejected(&transaction)?.contains(&intent.site_id);
+        let ejected = provision::is_ejected(&transaction, &intent.site_id)?;
         let open: bool = transaction
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM quota_changes WHERE site_id=?1 AND state='intent') \

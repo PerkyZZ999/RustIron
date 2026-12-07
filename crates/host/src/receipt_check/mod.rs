@@ -25,8 +25,9 @@ use crate::{command::read_bounded, unique_json};
 
 const MAX_PUBLIC_KEY_BYTES: usize = 1024;
 
+/// `rustiron-host check-receipt` arguments.
 #[derive(Args)]
-pub(crate) struct CheckReceipt {
+pub struct CheckReceipt {
     /// Exported recovery receipt JSON.
     receipt: PathBuf,
     /// Recorded off-host Ed25519 public key. Its use requires a valid receipt signature.
@@ -35,8 +36,9 @@ pub(crate) struct CheckReceipt {
 }
 
 impl CheckReceipt {
-    pub(crate) fn run(&self) -> ExitCode {
-        match self.check() {
+    /// Print the verdict and return exit code 0 for a consistent receipt.
+    pub fn run(&self) -> ExitCode {
+        match check(&self.receipt, self.public_key.as_deref()) {
             Ok(message) => {
                 println!("{message}");
                 ExitCode::SUCCESS
@@ -49,61 +51,62 @@ impl CheckReceipt {
             }
         }
     }
+}
 
-    fn check(&self) -> Result<String, Vec<String>> {
-        let bytes = read_input(&self.receipt, MAX_RESPONSE_BYTES)
-            .map_err(|error| vec![error.to_string()])?;
-        let document = unique_json::parse(&bytes)
-            .map_err(|error| vec![format!("invalid receipt JSON: {error}")])?;
-        let body = document
-            .get("body")
-            .filter(|value| value.is_object())
-            .ok_or_else(|| vec!["missing body".into()])?;
-        let canonical = canonical_body(body).map_err(|problem| vec![problem])?;
-        let digest = Sha256Digest::from_bytes(Sha256::digest(canonical.as_bytes()).into());
-        let mut problems = Vec::new();
-        if document["body_sha256"] != digest.as_str() {
-            problems.push("body_sha256 does not match the canonical body".into());
-        }
-        body::check(body, &mut problems);
-
-        // The same envelope rules also guard a receipt exported by the executor.
-        let Ok(wire) = EvidenceReceipt::deserialize(&document) else {
-            signature::report_invalid_envelope(&document, &mut problems);
-            return Err(problems);
-        };
-        let label = if wire.signature.is_some() {
-            RECEIPT_ATTESTATION_SIGNED
-        } else {
-            RECEIPT_ATTESTATION_UNSIGNED
-        };
-        let note = if let Some(path) = &self.public_key {
-            match read_input(path, MAX_PUBLIC_KEY_BYTES) {
-                Ok(key) => signature::check(
-                    wire.signature.as_ref(),
-                    canonical.as_bytes(),
-                    &key,
-                    &mut problems,
-                ),
-                Err(error) => {
-                    problems.push(error.to_string());
-                    None
-                }
-            }
-        } else if wire.signature.is_some() {
-            Some("signature present, not verified: no --public-key given".into())
-        } else {
-            Some("no signature".into())
-        };
-        if !problems.is_empty() {
-            return Err(problems);
-        }
-        let note = note.ok_or_else(|| vec!["receipt signature status was unavailable".into()])?;
-        let statuses = body::statuses(body);
-        Ok(format!(
-            "PASS: consistent {label} receipt; {note}; {statuses}"
-        ))
+/// Check one exported receipt file, with the recorded public key when given.
+/// Returns the `PASS:` line, or each problem found.
+pub fn check(receipt: &Path, public_key: Option<&Path>) -> Result<String, Vec<String>> {
+    let bytes = read_input(receipt, MAX_RESPONSE_BYTES).map_err(|error| vec![error.to_string()])?;
+    let document = unique_json::parse(&bytes)
+        .map_err(|error| vec![format!("invalid receipt JSON: {error}")])?;
+    let body = document
+        .get("body")
+        .filter(|value| value.is_object())
+        .ok_or_else(|| vec!["missing body".into()])?;
+    let canonical = canonical_body(body).map_err(|problem| vec![problem])?;
+    let digest = Sha256Digest::from_bytes(Sha256::digest(canonical.as_bytes()).into());
+    let mut problems = Vec::new();
+    if document["body_sha256"] != digest.as_str() {
+        problems.push("body_sha256 does not match the canonical body".into());
     }
+    body::check(body, &mut problems);
+
+    // The same envelope rules also guard a receipt exported by the executor.
+    let Ok(wire) = EvidenceReceipt::deserialize(&document) else {
+        signature::report_invalid_envelope(&document, &mut problems);
+        return Err(problems);
+    };
+    let label = if wire.signature.is_some() {
+        RECEIPT_ATTESTATION_SIGNED
+    } else {
+        RECEIPT_ATTESTATION_UNSIGNED
+    };
+    let note = if let Some(path) = public_key {
+        match read_input(path, MAX_PUBLIC_KEY_BYTES) {
+            Ok(key) => signature::check(
+                wire.signature.as_ref(),
+                canonical.as_bytes(),
+                &key,
+                &mut problems,
+            ),
+            Err(error) => {
+                problems.push(error.to_string());
+                None
+            }
+        }
+    } else if wire.signature.is_some() {
+        Some("signature present, not verified: no --public-key given".into())
+    } else {
+        Some("no signature".into())
+    };
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let note = note.ok_or_else(|| vec!["receipt signature status was unavailable".into()])?;
+    let statuses = body::statuses(body);
+    Ok(format!(
+        "PASS: consistent {label} receipt; {note}; {statuses}"
+    ))
 }
 
 fn canonical_body(body: &Value) -> Result<CanonicalObject, String> {

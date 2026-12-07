@@ -467,7 +467,7 @@ fn basis_holds(
     };
     if provision.state != ProvisionState::Succeeded
         || provision.intent.hostname != intent.hostname
-        || provision::ejected(c)?.contains(&intent.site_id)
+        || provision::is_ejected(c, &intent.site_id)?
     {
         return Ok(false);
     }
@@ -521,8 +521,11 @@ fn basis_holds(
     Ok(safety_site == site
         && safety_state == "succeeded"
         && !newer
+        && safety_finished >= 0
         && safety_finished <= now
-        && now - safety_finished <= RESTORE_SAFETY_MAX_AGE_SECONDS as i64
+        && now
+            .checked_sub(safety_finished)
+            .is_some_and(|age| age <= RESTORE_SAFETY_MAX_AGE_SECONDS as i64)
         && source_site == site
         && source_state == "succeeded"
         && source_finished < safety_finished

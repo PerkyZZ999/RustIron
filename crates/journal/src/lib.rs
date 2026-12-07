@@ -503,6 +503,31 @@ impl FixtureJournal {
         )
     }
 
+    /// Reads both the journal observation and durable authority consumption in
+    /// one read-only open and snapshot transaction.
+    pub fn observe_with_authority_usage_as_process_owner(
+        directory: &Path,
+        host_id: &Id,
+        host_epoch: &Id,
+        window_seconds: i64,
+        now_unix: i64,
+    ) -> Result<(Observation, rustiron_contracts::approval::AuthorityUsage), JournalError> {
+        observe::observe_with_authority_usage(
+            directory,
+            process_owner()?,
+            host_id,
+            host_epoch,
+            window_seconds,
+            now_unix,
+        )
+    }
+
+    /// Reads the bounded observation subset needed for `Executor::host_summary`
+    /// directly from this open journal connection without reopening SQLite.
+    pub fn host_summary_observation(&self) -> Result<Observation, JournalError> {
+        observe::read_host_summary_inputs(&self.connection)
+    }
+
     /// Test-only read-only snapshot owned by the operator account (as [`Self::open`]).
     pub fn observe(
         directory: &Path,

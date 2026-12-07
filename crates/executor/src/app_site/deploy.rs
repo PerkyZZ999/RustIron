@@ -1,5 +1,6 @@
 //! W849 (item 79): the deploy steps (unpack, migrate, activate, health, rollback), database snapshots for migrations, and the blue-green cutover.
 
+use super::intake::create_private_snap_dir;
 use super::*;
 
 /// Parses an HTTP/1.x status line and accepts only `2xx` or `3xx`.
@@ -89,9 +90,7 @@ pub(super) fn snapshot_mariadb_for_migration(
     account: &str,
     snap_dir: &Path,
 ) -> Result<(), ExecutorError> {
-    fs::create_dir_all(snap_dir).map_err(|_| ExecutorError::StepFailed)?;
-    fs::set_permissions(snap_dir, fs::Permissions::from_mode(0o700))
-        .map_err(|_| ExecutorError::StepFailed)?;
+    let _snap_fd = create_private_snap_dir(snap_dir)?;
     let dump_path = snap_dir.join("pre-migrate.sql");
     let _ = fs::remove_file(&dump_path);
     mariadb_dump_into(account, &dump_path, None)
@@ -401,9 +400,7 @@ pub(super) fn deploy_migrate(d: &Deploy<'_>) -> Result<(), ExecutorError> {
             snapshot_mariadb_for_migration(&layout.account, &snap_dir)?;
         }
         AppDatabase::Postgresql18 => {
-            fs::create_dir_all(&snap_dir).map_err(|_| ExecutorError::StepFailed)?;
-            fs::set_permissions(&snap_dir, fs::Permissions::from_mode(0o700))
-                .map_err(|_| ExecutorError::StepFailed)?;
+            let _snap_fd = create_private_snap_dir(&snap_dir)?;
             postgres::dump_database(layout, &snap_dir.join("pre-migrate.dump"), None)?;
         }
         AppDatabase::None => {}

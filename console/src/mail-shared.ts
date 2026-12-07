@@ -84,6 +84,8 @@ export function openMailDb(dbPath: string): Database {
       enabled INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS mailboxes_domain_local ON mailboxes (domain, local_part);
+    CREATE INDEX IF NOT EXISTS mail_aliases_domain_source ON mail_aliases (domain, source);
   `);
   if (currentVersion < MAIL_SCHEMA_VERSION) {
     db.exec(`PRAGMA user_version = ${MAIL_SCHEMA_VERSION};`);

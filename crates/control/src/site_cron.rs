@@ -83,6 +83,8 @@ pub(crate) fn hold_lock(path: &Path, now: u64) -> Result<File, LockError> {
 
 const CONNECT: Duration = Duration::from_secs(2);
 const READ: Duration = Duration::from_secs(60);
+/// Maximum response bytes drained per site so a slow/chatty tenant cannot hold `site-cron.lock`.
+const MAX_DRAIN_BYTES: usize = 64 * 1024;
 /// More sites than this in one generation stops the run.
 const MAX_SITES: usize = 256;
 
@@ -137,7 +139,7 @@ pub(crate) fn plain_sites(text: &str) -> Option<(SocketAddr, Vec<(String, String
 /// One site's request; the status code, or `None` when there was no answer.
 fn ask(address: SocketAddr, host: &str) -> Option<u16> {
     let mut stream = TcpStream::connect_timeout(&address, CONNECT).ok()?;
-    stream.set_read_timeout(Some(READ)).ok()?;
+    let deadline = Instant::now() + READ;
     stream.set_write_timeout(Some(CONNECT)).ok()?;
     // W466-F1: no `doing_wp_cron` key. With a key, wp-cron.php runs only if
     // it equals the stored lock; without one, WordPress takes the lock itself
@@ -146,13 +148,52 @@ fn ask(address: SocketAddr, host: &str) -> Option<u16> {
         "GET /wp-cron.php HTTP/1.0\r\nHost: {host}\r\nUser-Agent: rustiron-site-cron\r\nConnection: close\r\n\r\n"
     );
     stream.write_all(request.as_bytes()).ok()?;
+    // Read the status line within the single cumulative deadline (handles split
+    // TCP segments and EINTR).
     let mut buffer = [0_u8; 64];
-    let read = stream.read(&mut buffer).ok()?;
-    let text = std::str::from_utf8(&buffer[..read]).ok()?;
+    let mut filled = 0_usize;
+    while filled < buffer.len() {
+        let remaining = deadline.checked_duration_since(Instant::now())?;
+        if remaining.is_zero() {
+            return None;
+        }
+        stream.set_read_timeout(Some(remaining)).ok()?;
+        match stream.read(&mut buffer[filled..]) {
+            Ok(0) => break,
+            Ok(n) => {
+                filled += n;
+                if buffer[..filled].contains(&b'\n') {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+    let text = std::str::from_utf8(&buffer[..filled]).ok()?;
     let code = text.split_whitespace().nth(1)?.parse().ok()?;
-    // Drain a short body so the site's PHP finishes its request.
+    // Drain up to MAX_DRAIN_BYTES within the same cumulative deadline so a
+    // slow or chatty tenant cannot hold `site-cron.lock` indefinitely.
+    let mut drained = 0_usize;
     let mut rest = [0_u8; 4096];
-    while matches!(stream.read(&mut rest), Ok(n) if n > 0) {}
+    while drained < MAX_DRAIN_BYTES {
+        let Some(remaining) = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+        else {
+            break;
+        };
+        if stream.set_read_timeout(Some(remaining)).is_err() {
+            break;
+        }
+        let want = (MAX_DRAIN_BYTES - drained).min(rest.len());
+        match stream.read(&mut rest[..want]) {
+            Ok(0) => break,
+            Ok(n) => drained += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
     (100..600).contains(&code).then_some(code)
 }
 

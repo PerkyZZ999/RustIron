@@ -1,14 +1,7 @@
 // W890 (item 129): split from host-pages.tsx. The host overview.
 import { MotionBeat } from "@/components/console/motion";
-import { AnimatedNumber, FillMeter, usageTone } from "@/components/console/motion-kit";
-import {
-  AnswerLine,
-  HealthTile,
-  QuietDetails,
-  SimpleHeader,
-  type Tone,
-} from "@/components/console/simple";
-import { TrendChart, TrendLegend } from "@/components/console/trend-chart";
+import { AnimatedNumber, FillMeter, HealthTile } from "@/components/console/motion-kit";
+import { AnswerLine, QuietDetails, SimpleHeader, type Tone } from "@/components/console/simple";
 import { ActivityIcon, ClockIcon, CpuIcon, DatabaseIcon } from "lucide-animated";
 import { Link } from "@/components/console/link";
 import {
@@ -21,78 +14,45 @@ import {
   Server,
   TriangleAlert,
 } from "lucide-react";
-import { useState } from "react";
+import { Suspense, lazy, useMemo } from "react";
 import { hostLabel, isRealHost, useData } from "./data";
 import { OverviewFindingsPanel } from "./findings-panel";
 import { type DiagnosisFinding, fixtureFindings, liveFindings } from "./platform-data";
-import {
-  clockSyncText,
-  liveHostHistory,
-  liveOverviewMetrics,
-  type Machine,
-  type OverviewMetrics,
-} from "./live";
+import { liveHostHistory, type OverviewMetrics } from "./live";
 import { type HostService, type OperationRow, type Site, sites } from "./fixture";
 import { EvidenceStrip, Glyph, Page, ResourceChart, trendRows } from "./ui";
 import { SourceNote } from "./page-parts";
+import { hostSubtitle, resolveOverviewMetrics, usageWord } from "./host-shared";
 
-const ranges = ["1 hour", "6 hours", "24 hours", "7 days"] as const;
+// Lazy-load Recharts/d3/redux/immer so the Overview shell and hero metrics paint first.
+const LazyTrendChart = lazy(() =>
+  import("@/components/console/trend-chart").then((mod) => ({ default: mod.TrendChart })),
+);
 
-export function Range({ extra = false }: { extra?: boolean }) {
-  const [current, setCurrent] = useState("24 hours");
-  const items = extra ? [...ranges, "30 days" as const] : ranges;
+const TREND_SERIES = [
+  { key: "cpu", label: "CPU", color: "var(--cpu)" },
+  { key: "memory", label: "Memory", color: "var(--memory)" },
+  { key: "disk", label: "Disk", color: "var(--disk)" },
+] as const;
+
+function TrendLegend() {
   return (
-    <div className="seg" role="group" aria-label="Time range">
-      {items.map((item) => (
-        <button
-          key={item}
-          type="button"
-          aria-pressed={current === item}
-          onClick={() => setCurrent(item)}
-        >
-          {item}
-        </button>
+    <ul className="flex flex-wrap gap-4 text-xs text-muted-foreground" aria-label="Chart legend">
+      {TREND_SERIES.map((s) => (
+        <li key={s.key} className="flex items-center gap-1.5">
+          <span
+            className="size-2 rounded-full"
+            style={{ background: s.color }}
+            aria-hidden="true"
+          />
+          {s.label}
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
-const fixtureOverviewMetrics: OverviewMetrics = {
-  cpu: { value: "24", unit: "%", detail: "5-min average · 4 vCPU", width: "24%" },
-  memory: { value: "56", unit: "%", detail: "4.5 GiB of 8 GiB in use", width: "56%" },
-  disk: {
-    extra: "/var",
-    value: "71",
-    unit: "%",
-    detail: "113 GiB of 160 GiB · inodes 18%",
-    width: "71%",
-  },
-  uptime: {
-    value: "23",
-    unit: " days",
-    detail: "Booted 1 Oct 2026, 09:12 UTC",
-    kernel: "Kernel 6.12.0-55",
-  },
-};
-
 type DataSource = ReturnType<typeof useData>["source"];
-
-/**
- * W732 (QA-01): the host status chip. Only a live or sample source may claim a
- * connection; loading and unavailable sources say so.
- */
-export function hostSubtitle(
-  machine: ReturnType<typeof useData>["machine"],
-  source: ReturnType<typeof useData>["source"],
-) {
-  if (!machine) {
-    return isRealHost(source)
-      ? "Host status not observed"
-      : "Profile almalinux10-ols-lsphp84 · rev 3";
-  }
-  const os = `${machine.os.name ?? "Unknown OS"} ${machine.os.version ?? ""}`.trim();
-  return `${os} · SELinux ${machine.selinux ?? "not checked"} · ${clockSyncText(machine.clock)}`;
-}
 
 function hostStatus(source: DataSource) {
   if (source.kind === "loading") {
@@ -314,38 +274,6 @@ function OverviewRecentOps({
   );
 }
 
-const unobservedOverviewMetrics: OverviewMetrics = {
-  cpu: { value: "—", unit: "", detail: "Not observed in this snapshot", width: "0%" },
-  memory: { value: "—", unit: "", detail: "Not observed in this snapshot", width: "0%" },
-  disk: {
-    extra: "/var",
-    value: "—",
-    unit: "",
-    detail: "Not observed in this snapshot",
-    width: "0%",
-  },
-  uptime: {
-    value: "—",
-    unit: "",
-    detail: "Run rustiron-control --host-status",
-    kernel: "Not observed",
-  },
-};
-
-export function resolveOverviewMetrics(isLive: boolean, machine: Machine | null): OverviewMetrics {
-  if (machine) return liveOverviewMetrics(machine);
-  return isLive ? unobservedOverviewMetrics : fixtureOverviewMetrics;
-}
-
-/** W787 (v0.3 item 58): the plain-language word and tone for a usage percentage. */
-export function usageWord(value: string): { percent: number | null; word: string; tone: Tone } {
-  const percent = Number.parseFloat(value);
-  if (!Number.isFinite(percent)) return { percent: null, word: "Not observed", tone: "unknown" };
-  const tone = usageTone(percent);
-  const word = tone === "err" ? "High" : tone === "warn" ? "Busy" : "Normal";
-  return { percent, word, tone };
-}
-
 function UsageTile({
   label,
   icon,
@@ -413,10 +341,11 @@ function overviewAnswer(
 
 function overviewFindings(
   isLive: boolean,
-  data: ReturnType<typeof useData>,
+  observation: ReturnType<typeof useData>["observation"],
+  machine: ReturnType<typeof useData>["machine"],
 ): DiagnosisFinding[] | null {
   if (!isLive) return fixtureFindings;
-  return data.observation ? liveFindings(data.observation, data.machine) : null;
+  return observation ? liveFindings(observation, machine) : null;
 }
 
 function overviewChartText(isLive: boolean, hasHistory: boolean) {
@@ -431,17 +360,69 @@ function overviewChartText(isLive: boolean, hasHistory: boolean) {
   return { chartSubtitle, chartLabel };
 }
 
+function OverviewHistoryPanel({
+  isLive,
+  history,
+  rows,
+  chartSubtitle,
+  chartLabel,
+}: {
+  isLive: boolean;
+  history: ReturnType<typeof liveHostHistory>;
+  rows: ReturnType<typeof trendRows>;
+  chartSubtitle: string;
+  chartLabel: string;
+}) {
+  return (
+    <section className="panel" aria-labelledby="hist-title">
+      <div className="panel-head">
+        <div>
+          <h2 id="hist-title">Resource history</h2>
+          <p className="cap">{chartSubtitle}</p>
+        </div>
+        <Link className="btn quiet sm" to="/host/metrics">
+          View as table
+        </Link>
+      </div>
+      {isLive && !history ? (
+        <ResourceChart live history={null} label={chartLabel} />
+      ) : (
+        <>
+          <Suspense fallback={<div style={{ height: 220 }} aria-hidden="true" />}>
+            <LazyTrendChart rows={rows} label={chartLabel} />
+          </Suspense>
+          <TrendLegend />
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Overview() {
   const data = useData();
   const isLive = isRealHost(data.source);
-  const metrics = resolveOverviewMetrics(isLive, data.machine);
-  const history = data.machine ? liveHostHistory(data.machine) : null;
-  const summaryServices = overviewServices(isLive, data.services);
-  const siteCounts = overviewSiteCounts(isLive, data.sites);
+  const metrics = useMemo(
+    () => resolveOverviewMetrics(isLive, data.machine),
+    [isLive, data.machine],
+  );
+  const history = useMemo(
+    () => (data.machine ? liveHostHistory(data.machine) : null),
+    [data.machine],
+  );
+  const findings = useMemo(
+    () => overviewFindings(isLive, data.observation, data.machine),
+    [isLive, data.observation, data.machine],
+  );
+  const rows = useMemo(() => (isLive && !history ? [] : trendRows(history)), [isLive, history]);
+  const summaryServices = useMemo(
+    () => overviewServices(isLive, data.services),
+    [isLive, data.services],
+  );
+  const siteCounts = useMemo(() => overviewSiteCounts(isLive, data.sites), [isLive, data.sites]);
   const answer =
     data.source.kind === "loading"
       ? { tone: "unknown" as const, text: "Checking this server…" }
-      : overviewAnswer(isLive, overviewFindings(isLive, data));
+      : overviewAnswer(isLive, findings);
   const { chartSubtitle, chartLabel } = overviewChartText(isLive, history !== null);
 
   return (
@@ -494,26 +475,14 @@ export function Overview() {
       </MotionBeat>
       <MotionBeat beat={3}>
         <div className="aside-grid">
-          <section className="panel" aria-labelledby="hist-title">
-            <div className="panel-head">
-              <div>
-                <h2 id="hist-title">Resource history</h2>
-                <p className="cap">{chartSubtitle}</p>
-              </div>
-              <Link className="btn quiet sm" to="/host/metrics">
-                View as table
-              </Link>
-            </div>
-            {isLive && !history ? (
-              <ResourceChart live history={null} label={chartLabel} />
-            ) : (
-              <>
-                <TrendChart rows={trendRows(history)} label={chartLabel} />
-                <TrendLegend />
-              </>
-            )}
-          </section>
-          <OverviewFindingsPanel />
+          <OverviewHistoryPanel
+            isLive={isLive}
+            history={history}
+            rows={rows}
+            chartSubtitle={chartSubtitle}
+            chartLabel={chartLabel}
+          />
+          <OverviewFindingsPanel findings={findings ?? []} />
         </div>
       </MotionBeat>
       <MotionBeat beat={4}>

@@ -464,7 +464,7 @@ and translucency. Its preservation does not require a second design direction.
 **Contrast.** Target WCAG 2.2 AA: at least 4.5:1 for normal text, 3:1 for large
 text, and 3:1 for required non-text boundaries and focus indicators against
 adjacent colors. Check all actual states and composited surfaces, not just token
-pairs. The source document refers to `scripts/check_docs.py`; run it in the
+pairs. The source document refers to `rustiron-host check-docs`; run it in the
 repository alongside the DESIGN.md linter and browser accessibility checks.
 Do not claim implementation accessibility based on token contrast alone.
 

@@ -10,7 +10,7 @@
 //!    now, the key matches), and moved to `/etc/rustiron-tls/<account>/<sha>/`.
 
 use std::{
-    io::Write,
+    io::{Read, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
@@ -402,32 +402,51 @@ fn served_leaf_fingerprint(listener: &str, hostname: &Hostname) -> Result<String
 
 /// Creates `<webroot>/.well-known/acme-challenge/`, owned by `rustiron-acme`,
 /// mode 0755. An existing part must be a real folder of that owner.
+const DIR_NOFOLLOW: rustix::fs::OFlags = rustix::fs::OFlags::RDONLY
+    .union(rustix::fs::OFlags::DIRECTORY)
+    .union(rustix::fs::OFlags::NOFOLLOW)
+    .union(rustix::fs::OFlags::CLOEXEC);
+
 fn ensure_webroot(webroot: &Path, uid: u32) -> Result<(), ExecutorError> {
-    use std::os::unix::fs::MetadataExt;
-    let mut path = webroot.to_path_buf();
-    for part in ["", ".well-known", "acme-challenge"] {
-        if !part.is_empty() {
-            path.push(part);
+    use rustix::fs::{Mode, fchmod, fchown, fstat, mkdirat, open, openat};
+    let parent = webroot.parent().ok_or_else(|| failed("webroot parent"))?;
+    let root_name = webroot
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| failed("webroot name"))?;
+    let mut dir_fd =
+        open(parent, DIR_NOFOLLOW, Mode::empty()).map_err(|_| failed("webroot unreadable"))?;
+    let mut path = parent.to_path_buf();
+    for part in [root_name, ".well-known", "acme-challenge"] {
+        path.push(part);
+        match openat(&dir_fd, part, DIR_NOFOLLOW, Mode::empty()) {
+            Ok(fd) => {
+                let st = fstat(&fd).map_err(|_| failed("webroot unreadable"))?;
+                if st.st_uid != uid {
+                    return Err(failed("webroot is not a rustiron-acme folder"));
+                }
+                dir_fd = fd;
+                continue;
+            }
+            Err(rustix::io::Errno::NOENT) => {}
+            Err(_) => return Err(failed("webroot is not a rustiron-acme folder")),
         }
-        match std::fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_dir() && meta.uid() == uid => continue,
-            Ok(_) => return Err(failed("webroot is not a rustiron-acme folder")),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(failed("webroot unreadable")),
-        }
-        std::fs::DirBuilder::new()
-            .mode(0o755)
-            .create(&path)
-            .map_err(|_| failed("webroot create"))?;
+        mkdirat(&dir_fd, part, Mode::from_raw_mode(0o755)).map_err(|_| failed("webroot create"))?;
+        let fd = openat(&dir_fd, part, DIR_NOFOLLOW, Mode::empty())
+            .map_err(|_| failed("webroot open"))?;
         // The helper runs with UMask=0077; OLS must traverse the folder.
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-            .map_err(|_| failed("webroot mode"))?;
-        std::os::unix::fs::chown(&path, Some(uid), Some(uid))
-            .map_err(|_| failed("webroot chown"))?;
+        fchmod(&fd, Mode::from_raw_mode(0o755)).map_err(|_| failed("webroot mode"))?;
+        fchown(
+            &fd,
+            Some(rustix::process::Uid::from_raw(uid)),
+            Some(rustix::process::Gid::from_raw(uid)),
+        )
+        .map_err(|_| failed("webroot chown"))?;
         provision::run(
             "/usr/sbin/restorecon",
             &["-F", "--", provision::path_str(&path)?],
         )?;
+        dir_fd = fd;
     }
     Ok(())
 }
@@ -435,24 +454,35 @@ fn ensure_webroot(webroot: &Path, uid: u32) -> Result<(), ExecutorError> {
 /// Writes a random token as `rustiron-acme` and requires the listener to
 /// answer it for the hostname, then removes it.
 fn challenge_check(job: &Issue<'_>, webroot: &Path, uid: u32) -> Result<(), ExecutorError> {
+    use rustix::fs::{AtFlags, Mode, OFlags, fchmod, fchown, open, openat, unlinkat};
     let token = format!("rustiron-check-{}", crate::ols::stage::random_hex()?);
-    let file = webroot.join(".well-known/acme-challenge").join(&token);
+    let challenge_dir = open(
+        webroot.join(".well-known/acme-challenge"),
+        DIR_NOFOLLOW,
+        Mode::empty(),
+    )
+    .map_err(|_| failed("challenge dir open"))?;
     let result = (|| {
-        let mut out = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o644)
-            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-            .open(&file)
-            .map_err(|_| failed("challenge token write"))?;
+        let fd = openat(
+            &challenge_dir,
+            token.as_str(),
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::from_raw_mode(0o644),
+        )
+        .map_err(|_| failed("challenge token write"))?;
+        // W462: the helper's UMask=0077 would leave the token unreadable to
+        // the OLS worker; fchmod/fchown on the open descriptor avoids TOCTOU.
+        fchmod(&fd, Mode::from_raw_mode(0o644)).map_err(|_| failed("challenge token mode"))?;
+        fchown(
+            &fd,
+            Some(rustix::process::Uid::from_raw(uid)),
+            Some(rustix::process::Gid::from_raw(uid)),
+        )
+        .map_err(|_| failed("challenge token chown"))?;
+        let mut out = std::fs::File::from(fd);
         out.write_all(token.as_bytes())
             .map_err(|_| failed("challenge token write"))?;
-        // W462: the helper's UMask=0077 would leave the token unreadable to
-        // the OLS worker.
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644))
-            .map_err(|_| failed("challenge token mode"))?;
-        std::os::unix::fs::chown(&file, Some(uid), Some(uid))
-            .map_err(|_| failed("challenge token chown"))?;
+        drop(out);
         let path = format!("/.well-known/acme-challenge/{token}");
         for name in std::iter::once(job.hostname).chain(job.alias) {
             let (status, body) = ols::get(job.listener, name.as_str(), &path)?;
@@ -462,7 +492,7 @@ fn challenge_check(job: &Issue<'_>, webroot: &Path, uid: u32) -> Result<(), Exec
         }
         Ok(())
     })();
-    let _ = std::fs::remove_file(&file);
+    let _ = unlinkat(&challenge_dir, token.as_str(), AtFlags::empty());
     result
 }
 
@@ -548,16 +578,31 @@ fn read_lineage(hostname: &Hostname) -> Result<(Vec<u8>, Vec<u8>), ExecutorError
     ))
     .map_err(|_| failed("certbot archive missing"))?;
     let read = |name: &str| -> Result<Vec<u8>, ExecutorError> {
+        use rustix::fs::{Mode, OFlags, open};
         let target = std::fs::canonicalize(live.join(name))
             .map_err(|_| failed("certbot lineage missing"))?;
         if target.parent() != Some(archive.as_path()) {
             return Err(failed("certbot lineage outside its archive"));
         }
-        let meta = std::fs::symlink_metadata(&target).map_err(|_| failed("lineage stat"))?;
+        let fd = open(
+            &target,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| failed("lineage read"))?;
+        let file = std::fs::File::from(fd);
+        let meta = file.metadata().map_err(|_| failed("lineage stat"))?;
         if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_PEM_BYTES {
             return Err(failed("lineage file"));
         }
-        std::fs::read(&target).map_err(|_| failed("lineage read"))
+        let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
+        file.take(MAX_PEM_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| failed("lineage read"))?;
+        if bytes.is_empty() || bytes.len() as u64 > MAX_PEM_BYTES {
+            return Err(failed("lineage file"));
+        }
+        Ok(bytes)
     };
     Ok((read("fullchain.pem")?, read("privkey.pem")?))
 }
@@ -595,11 +640,15 @@ fn install(
         return Ok((sha, not_after));
     }
     let stage = site.join(format!(".stage-{}", crate::ols::stage::random_hex()?));
+    // Keep staging directory root-only (0700) until key.pem is written, chowned,
+    // chmodded, verified, and labeled; widen to 0711 via fchmod right before rename.
     std::fs::DirBuilder::new()
-        .mode(0o711)
+        .mode(0o700)
         .create(&stage)
         .map_err(|_| failed("tls stage create"))?;
-    std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(0o711))
+    let stage_fd = rustix::fs::open(&stage, DIR_NOFOLLOW, rustix::fs::Mode::empty())
+        .map_err(|_| failed("tls stage open"))?;
+    rustix::fs::fchmod(&stage_fd, rustix::fs::Mode::from_raw_mode(0o700))
         .map_err(|_| failed("tls stage mode"))?;
     let caddy_gid = provision::read_etc("group").ok().and_then(|groups| {
         groups.lines().find_map(|line| {
@@ -611,35 +660,43 @@ fn install(
     });
     let result = (|| {
         let key_mode = if caddy_gid.is_some() { 0o640 } else { 0o600 };
+        let create_flags = rustix::fs::OFlags::WRONLY
+            | rustix::fs::OFlags::CREATE
+            | rustix::fs::OFlags::EXCL
+            | rustix::fs::OFlags::NOFOLLOW
+            | rustix::fs::OFlags::CLOEXEC;
         for (name, bytes, mode) in [("fullchain.pem", chain, 0o644), ("key.pem", key, key_mode)] {
-            let file_path = stage.join(name);
-            let mut out = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(mode)
-                .open(&file_path)
-                .map_err(|_| failed("tls stage write"))?;
-            out.write_all(bytes)
-                .map_err(|_| failed("tls stage write"))?;
-            out.sync_all().map_err(|_| failed("tls stage write"))?;
+            let fd = rustix::fs::openat(
+                &stage_fd,
+                name,
+                create_flags,
+                rustix::fs::Mode::from_raw_mode(mode),
+            )
+            .map_err(|_| failed("tls stage write"))?;
             if name == "key.pem"
                 && let Some(gid) = caddy_gid
             {
-                rustix::fs::chown(
-                    &file_path,
+                rustix::fs::fchown(
+                    &fd,
                     Some(rustix::process::Uid::from_raw(0)),
                     Some(rustix::process::Gid::from_raw(gid)),
                 )
                 .map_err(|_| failed("tls key group"))?;
             }
-            std::fs::set_permissions(&file_path, std::fs::Permissions::from_mode(mode))
+            rustix::fs::fchmod(&fd, rustix::fs::Mode::from_raw_mode(mode))
                 .map_err(|_| failed("tls stage mode"))?;
+            let mut out = std::fs::File::from(fd);
+            out.write_all(bytes)
+                .map_err(|_| failed("tls stage write"))?;
+            out.sync_all().map_err(|_| failed("tls stage write"))?;
         }
         let not_after = check(job, &stage)?;
         provision::run(
             "/usr/sbin/restorecon",
             &["-RF", "--", provision::path_str(&stage)?],
         )?;
+        rustix::fs::fchmod(&stage_fd, rustix::fs::Mode::from_raw_mode(0o711))
+            .map_err(|_| failed("tls stage mode"))?;
         std::fs::rename(&stage, &target).map_err(|_| failed("tls rename"))?;
         std::fs::File::open(&site)
             .and_then(|folder| folder.sync_all())

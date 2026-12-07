@@ -87,16 +87,13 @@ test("the new plan workflow validates bounded inputs, carries draft to review, a
   expect(
     (screen.getByRole("radio", { name: /Config activation/ }) as HTMLInputElement).checked,
   ).toBe(true);
-  const workers = screen.getByLabelText(/PHP worker limit/);
-  expect(workers.getAttribute("aria-invalid")).toBe("false");
-  fireEvent.change(workers, { target: { value: "24" } });
-  expect(workers.getAttribute("aria-invalid")).toBe("true");
-  expect(screen.getByText(/Must be an integer between 1 and 16/)).toBeTruthy();
-  fireEvent.change(workers, { target: { value: "8" } });
-  expect(workers.getAttribute("aria-invalid")).toBe("false");
-  expect(screen.queryByText(/Must be an integer between 1 and 16/)).toBeNull();
+  expect(screen.queryByLabelText(/PHP worker/)).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: /Site provision/ }));
-  expect(screen.queryByLabelText(/PHP worker limit/)).toBeNull();
+  const quota = screen.getByLabelText(/Disk quota/);
+  fireEvent.change(quota, { target: { value: "24" } });
+  expect(quota.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.change(quota, { target: { value: "2048" } });
+  expect(quota.getAttribute("aria-invalid")).toBe("false");
   expect(screen.getByLabelText("New site ID")).toBeTruthy();
 
   await act(() => router.navigate({ to: "/plans/new/review" }));
@@ -119,6 +116,26 @@ test("the new plan workflow validates bounded inputs, carries draft to review, a
   expect(
     (screen.getByRole("radio", { name: /Config activation/ }) as HTMLInputElement).checked,
   ).toBe(true);
+});
+
+test("a config activation names every served site and carries the page cache choice (item 181)", async () => {
+  sessionStorage.removeItem("ri-plan-draft-v1");
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/plans/new"] }),
+  });
+  render(<RouterProvider router={router} />);
+  fireEvent.change(await screen.findByLabelText("Page cache for this site"), {
+    target: { value: "on" },
+  });
+  await act(() => router.navigate({ to: "/plans/new/review" }));
+  await screen.findByText(/Check it, then sign on your computer/);
+  const command = document.querySelector("pre.signed-bytes")?.textContent ?? "";
+  const sites = [...command.matchAll(/--site-id '([^']+)'/g)].map((m) => m[1]);
+  expect(sites.length).toBeGreaterThan(1);
+  expect(sites).toEqual([...sites].sort());
+  expect(command).toMatch(/--page-cache-on '[^']+' --page-cache-recipe-digest 3665c57f/);
+  expect(command).not.toContain("PHP workers");
 });
 
 test("recovery keeps each evidence field separate and filters passing sites", async () => {

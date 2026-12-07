@@ -1,11 +1,12 @@
 // W890 (item 129): split from host-pages.tsx. Host metrics.
 import { AnswerLine, SimpleHeader, type Tone } from "@/components/console/simple";
 import { ListChecks, ChevronDown, Download, Info } from "lucide-react";
+import { useMemo } from "react";
 import { hostLabel, isRealHost, useData } from "./data";
 import { triggerCsvDownload } from "./live-coordinator";
 import { inodeUseText, hostHistoryCaption, liveHostHistory, type Machine } from "./live";
 import { Crumbs, Glyph, Page, ResourceChart, TableScroll } from "./ui";
-import { Range, resolveOverviewMetrics, usageWord } from "./host-overview";
+import { Range, resolveOverviewMetrics, usageWord } from "./host-shared";
 
 function InodeMeta({ disk }: { disk: Machine["disk"] | undefined }) {
   if (!disk) return null;
@@ -27,9 +28,12 @@ function exportMetricsCsv(hostId: string, history: ReturnType<typeof liveHostHis
 }
 
 /** W788 (v0.3 item 58): "How busy is the server?" with a word per resource. */
-function metricsAnswer(data: ReturnType<typeof useData>): { tone: Tone; text: string } {
-  if (data.source.kind === "loading") return { tone: "unknown", text: "Checking this server…" };
-  const metrics = resolveOverviewMetrics(isRealHost(data.source), data.machine);
+function metricsAnswer(
+  source: ReturnType<typeof useData>["source"],
+  machine: Machine | null,
+): { tone: Tone; text: string } {
+  if (source.kind === "loading") return { tone: "unknown", text: "Checking this server…" };
+  const metrics = resolveOverviewMetrics(isRealHost(source), machine);
   const parts = [
     ["CPU", usageWord(metrics.cpu.value)],
     ["memory", usageWord(metrics.memory.value)],
@@ -55,7 +59,14 @@ function metricsAnswer(data: ReturnType<typeof useData>): { tone: Tone; text: st
 export function HostMetrics() {
   const data = useData();
   const isLive = isRealHost(data.source);
-  const history = data.machine ? liveHostHistory(data.machine) : null;
+  const history = useMemo(
+    () => (data.machine ? liveHostHistory(data.machine) : null),
+    [data.machine],
+  );
+  const answer = useMemo(
+    () => metricsAnswer(data.source, data.machine),
+    [data.source, data.machine],
+  );
   const hostId = hostLabel(data.source);
   const diskPath = data.machine?.disk.path ?? "/var";
 
@@ -65,9 +76,7 @@ export function HostMetrics() {
       <div className="page-head">
         <SimpleHeader
           title="Host metrics"
-          answer={
-            <AnswerLine tone={metricsAnswer(data).tone}>{metricsAnswer(data).text}</AnswerLine>
-          }
+          answer={<AnswerLine tone={answer.tone}>{answer.text}</AnswerLine>}
         />
         <div className="head-actions">
           {isLive ? null : <Range extra />}
@@ -163,7 +172,7 @@ export function HostMetrics() {
         <details className="disclose">
           <summary>
             <Glyph icon={ListChecks} />
-            <span>Sample data table ({history.samples.length} observations)</span>
+            <span>Collected samples ({history.samples.length} observations)</span>
             <Glyph icon={ChevronDown} className="chev" />
           </summary>
           <div className="d-body">

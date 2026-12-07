@@ -554,8 +554,11 @@ pub(super) fn release_basis_holds(
         let now_i = now.get() as i64;
         if cap_site != site
             || cap_state != "succeeded"
+            || finished < 0
             || finished > now_i
-            || now_i - finished > APP_MIGRATION_CAPTURE_MAX_AGE_SECONDS as i64
+            || now_i
+                .checked_sub(finished)
+                .is_none_or(|age| age > APP_MIGRATION_CAPTURE_MAX_AGE_SECONDS as i64)
         {
             return Ok(false);
         }

@@ -174,7 +174,7 @@ function show(path: string) {
   render(<RouterProvider router={router} />);
 }
 
-function serve(role: "admin" | "viewer") {
+function serve(role: "admin" | "viewer", signIns = 1) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.endsWith("/api/backend/status")) {
@@ -194,17 +194,15 @@ function serve(role: "admin" | "viewer") {
       return url.endsWith("sign-ins")
         ? Response.json({
             keep_days: 90,
-            events: [
-              {
-                at: Math.floor(Date.now() / 1000) - 60,
-                kind: "password",
-                ok: false,
-                account: "owner@x.test",
-                address: "100.64.0.9",
-                by: "",
-                detail: "",
-              },
-            ],
+            events: Array.from({ length: signIns }, (_, i) => ({
+              at: Math.floor(Date.now() / 1000) - 60 - i,
+              kind: "password",
+              ok: false,
+              account: "owner@x.test",
+              address: "100.64.0.9",
+              by: "",
+              detail: "",
+            })),
           })
         : Response.json({
             available: true,
@@ -238,6 +236,14 @@ describe("the Activity page", () => {
     expect(await screen.findByText(/owner@x.test · from 100.64.0.9/)).toBeTruthy();
     expect(screen.getByText("Agent session started (read-only tools)")).toBeTruthy();
     expect(screen.getByText(/Failed sign-ins in the last day/)).toBeTruthy();
+  });
+
+  it("shows a long history in pages, like the other lists (item 181)", async () => {
+    serve("admin", 120);
+    show("/activity");
+    expect(await screen.findByText("Showing 1–50 of 121 events")).toBeTruthy();
+    expect(screen.getAllByText(/owner@x.test · from 100.64.0.9/)).toHaveLength(50);
+    expect(screen.getByRole("navigation", { name: "events pages" })).toBeTruthy();
   });
 
   it("shows a Viewer the changes only, with a note", async () => {

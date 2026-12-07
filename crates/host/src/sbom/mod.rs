@@ -92,12 +92,14 @@ fn generate(repo: &Path, destination: &Path) -> io::Result<()> {
     let document = inputs.generate(repo)?;
     // The on-disk format uses one space of indentation and a final newline.
     output::write_file(destination, |file| {
+        let mut buffered = io::BufWriter::with_capacity(64 * 1024, file);
         let mut serializer =
-            Serializer::with_formatter(&mut *file, PrettyFormatter::with_indent(b" "));
+            Serializer::with_formatter(&mut buffered, PrettyFormatter::with_indent(b" "));
         document
             .serialize(&mut serializer)
             .map_err(io::Error::other)?;
-        file.write_all(b"\n")
+        buffered.write_all(b"\n")?;
+        buffered.flush()
     })
 }
 
@@ -114,8 +116,12 @@ fn load_document(path: &Path) -> io::Result<Value> {
 }
 
 fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
 }

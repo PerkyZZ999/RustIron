@@ -78,23 +78,23 @@ See [W008 evidence](../validation/S02-W008/README.md).
 W009 now adds [closed typed fixture plan/grant records](FIXTURE-APPROVAL.md) before canonical digest use, with intrinsic semantics and pure binding checks.
 
 [W341](../validation/S10-W341/README.md) adds two site plan schema 2 vectors with the nested `quota_limits` object.
-Python encodes them independently, and the [vector check](../../scripts/check_canonical_vectors.py) requires printable ASCII member names at every depth.
+An independent encoder recomputes them, and the [vector check](../../crates/host/src/fixture_checks/canonical/mod.rs) requires printable ASCII member names at every depth.
 The byte rules and the digest framing do not change.
 Generic CanonicalObject remains a byte helper, never a validated plan or authority.
 
 [W372](../validation/S10-W372/README.md) adds two `site_readopt` plan schema 1 vectors, one for each form, and their grants (`readopt-plan-vectors.json`).
 The site form has the nested `quota_limits` and `allocation_floor` objects. The generation form has a sorted `site_ids` list and a grant with `targets`.
-Python encodes both independently, and the [vector check](../../scripts/check_canonical_vectors.py) also checks the fixed effects, the epoch rule and the grant scope.
+An independent encoder recomputes both, and the [vector check](../../crates/host/src/fixture_checks/canonical/mod.rs) also checks the fixed effects, the epoch rule and the grant scope.
 The byte rules and the digest framing do not change.
 
 [W386](../validation/S10-W386/README.md) adds two standing capture schema 3 vectors (`standing-capture-vectors.json`, [D-035](../decisions/D-035-scheduled-capture.md)): a daily series for two sites and a compressed series for one site.
 Python writes them with the standard library only ([generator](../validation/S10-W386/make_standing_vectors.py)).
-The [vector check](../../scripts/check_canonical_vectors.py) recomputes the canonical bytes, the plan digest, the grant SHA-256, the schedule bounds, and each derived run identity.
+The [vector check](../../crates/host/src/fixture_checks/canonical/mod.rs) recomputes the canonical bytes, the plan digest, the grant SHA-256, the schedule bounds, and each derived run identity.
 The run identity uses its own hash domain, `rustiron/standing-capture-run/v1`. The plan digest framing does not change.
 
 [W392](../validation/S10-W392/README.md) ([D-042](../decisions/D-042-host-receipt-key.md)) signs receipts. The signed bytes are the canonical receipt body, the same bytes as `body_sha256`, with no added framing. The SSHSIG namespace `rustiron-receipt-v1` separates the domain from plan signatures (`rustiron-plan-v1`).
 Three vectors (`receipt-signature-vectors.json`: a capture body, a probe body, and a body with one added member) come from a [generator](../validation/S10-W392/make_receipt_vectors.py) with its own Ed25519 code and no OpenSSH or Rust code.
-The executor test signs each body with OpenSSH and gets the same signature byte for byte. The [vector check](../../scripts/check_canonical_vectors.py) recomputes the bytes and the digest and verifies each signature with `ssh-keygen -Y verify`. It also refuses a tampered body, the wrong key, and the plan namespace.
+The executor test signs each body with OpenSSH and gets the same signature byte for byte. The [vector check](../../crates/host/src/fixture_checks/canonical/mod.rs) recomputes the bytes and the digest and verifies each signature with `ssh-keygen -Y verify`. It also refuses a tampered body, the wrong key, and the plan namespace.
 The plan digest framing does not change.
 
 [W396](../validation/S10-W396/README.md) ([D-045](../decisions/D-045-signed-admission-bytes.md)) keeps the admitted bytes. Journal v19 stores the canonical plan and grant of each admission once by plain SHA-256, up to 8,192 bytes for each object, with the issuer and the signer-policy epoch.

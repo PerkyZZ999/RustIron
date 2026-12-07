@@ -79,7 +79,8 @@ const reads = paths.filter(
 
 describe("Console API route policy (W712)", () => {
   it("lists every API route once, each in exactly one access class", () => {
-    expect(paths.length).toBe(27);
+    expect(paths.length).toBe(28);
+    expect(paths).toContain("/api/host/update-check");
     expect(reads.length).toBe(
       paths.length - SELF_CHECKED.length - WRITES.length - PRIVATE_READS.length,
     );
@@ -114,5 +115,29 @@ describe("Console API route policy (W712)", () => {
 
   it("leaves the account routes and the public status to their own checks", async () => {
     for (const path of SELF_CHECKED) expect(await call(path)).toBe(200);
+  });
+
+  it("emits Strict-Transport-Security on API routes when hsts is enabled", async () => {
+    const hstsRoutes = consoleApiRoutes(
+      {
+        auth: sessions(),
+        readOnly: stub(),
+        write: stub(),
+        mail: stub(),
+        hostLogs: () => new Response("hostLogs"),
+        agentSessions: () => new Response("agentSessions"),
+      },
+      { production: true, hsts: true },
+    );
+    const statusRes = await hstsRoutes["/api/accounts/status"](
+      new Request("https://console.example.test/api/accounts/status"),
+    );
+    expect(statusRes.headers.get("strict-transport-security")).toContain("max-age=31536000");
+    const obsRes = await hstsRoutes["/api/observation"](
+      new Request("https://console.example.test/api/observation", {
+        headers: { "x-role": "viewer" },
+      }),
+    );
+    expect(obsRes.headers.get("strict-transport-security")).toContain("max-age=31536000");
   });
 });

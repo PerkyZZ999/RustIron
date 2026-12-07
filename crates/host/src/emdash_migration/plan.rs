@@ -286,6 +286,9 @@ fn rewrite(items: &mut [Item], routes: &Routes, source: &str, target: &str) -> u
     let mut count = 0;
     for item in items {
         for field in [&mut item.body, &mut item.excerpt] {
+            if !field.contains(source) {
+                continue;
+            }
             for (from, to) in &patterns {
                 let found = field.matches(from).count();
                 if found > 0 {

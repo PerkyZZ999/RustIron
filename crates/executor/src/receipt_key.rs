@@ -175,9 +175,12 @@ fn sign_with(
 }
 
 /// `ssh-keygen -Y sign -f KEY -n rustiron-receipt-v1` with the bytes on
-/// stdin and the armored signature on stdout. The key path is not secret;
-/// the key itself is never in argv, a log, or this process.
+/// stdin and the armored signature on stdout. Uses non-blocking `poll` over
+/// both pipes under `SIGN_TIMEOUT` so arbitrary input sizes never deadlock.
 fn run_signer(private: &Path, bytes: &[u8]) -> Result<String, ExecutorError> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use rustix::fs::{OFlags, fcntl_setfl};
+
     let unavailable = ExecutorError::Unavailable;
     let mut child = Command::new(SIGNER)
         .args(["-Y", "sign", "-f"])
@@ -189,33 +192,98 @@ fn run_signer(private: &Path, bytes: &[u8]) -> Result<String, ExecutorError> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| unavailable)?;
-    let written = child
-        .stdin
-        .take()
-        .ok_or(unavailable)
-        .and_then(|mut stdin| stdin.write_all(bytes).map_err(|_| unavailable));
-    let finished = wait(&mut child, Instant::now() + SIGN_TIMEOUT);
-    written.and(finished)?;
-    let mut armored = String::new();
-    child
-        .stdout
-        .take()
-        .ok_or(unavailable)?
-        .take(MAX_SIGNATURE_BYTES + 1)
-        .read_to_string(&mut armored)
-        .map_err(|_| unavailable)?;
-    if armored.len() as u64 > MAX_SIGNATURE_BYTES {
-        return Err(unavailable);
+    let deadline = Instant::now() + SIGN_TIMEOUT;
+    let outcome = (|| -> Result<String, ExecutorError> {
+        let mut stdin = child.stdin.take();
+        let mut stdout = child.stdout.take();
+        if let Some(ref s) = stdin {
+            fcntl_setfl(s, OFlags::NONBLOCK).map_err(|_| unavailable)?;
+        }
+        if let Some(ref s) = stdout {
+            fcntl_setfl(s, OFlags::NONBLOCK).map_err(|_| unavailable)?;
+        }
+        let mut written = 0_usize;
+        if bytes.is_empty() {
+            stdin = None;
+        }
+        let mut out_bytes = Vec::new();
+        let mut chunk = [0_u8; 4096];
+        while stdin.is_some() || stdout.is_some() {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|d| !d.is_zero())
+                .ok_or(unavailable)?;
+            let timeout = Timespec::try_from(remaining).map_err(|_| unavailable)?;
+            let mut fds = Vec::with_capacity(2);
+            if let Some(ref s) = stdin {
+                fds.push(PollFd::new(s, PollFlags::OUT));
+            }
+            if let Some(ref s) = stdout {
+                fds.push(PollFd::new(s, PollFlags::IN));
+            }
+            match poll(&mut fds, Some(&timeout)) {
+                Ok(0) => return Err(unavailable),
+                Ok(_) => {}
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(_) => return Err(unavailable),
+            }
+            if let Some(ref mut s) = stdin {
+                match s.write(&bytes[written..]) {
+                    Ok(0) => return Err(unavailable),
+                    Ok(n) => {
+                        written += n;
+                        if written >= bytes.len() {
+                            stdin = None;
+                        }
+                    }
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                        ) => {}
+                    Err(_) => return Err(unavailable),
+                }
+            }
+            if let Some(ref mut s) = stdout {
+                loop {
+                    match s.read(&mut chunk) {
+                        Ok(0) => {
+                            stdout = None;
+                            break;
+                        }
+                        Ok(n) => {
+                            out_bytes.extend_from_slice(&chunk[..n]);
+                            if out_bytes.len() as u64 > MAX_SIGNATURE_BYTES {
+                                return Err(unavailable);
+                            }
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                        Err(_) => return Err(unavailable),
+                    }
+                }
+            }
+        }
+        wait(&mut child, deadline)?;
+        String::from_utf8(out_bytes).map_err(|_| unavailable)
+    })();
+    if outcome.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    Ok(armored)
+    outcome
 }
 
 fn wait(child: &mut Child, deadline: Instant) -> Result<(), ExecutorError> {
+    let mut poll_ms = 2_u64;
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(_)) => return Err(ExecutorError::Unavailable),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(20);
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();

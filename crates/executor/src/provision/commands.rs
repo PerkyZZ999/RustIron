@@ -255,6 +255,27 @@ pub(crate) fn spawn(
     spawn_with(program, args, capture, input, &[0])
 }
 
+struct ChildGuard(Option<std::process::Child>);
+
+impl ChildGuard {
+    fn as_mut(&mut self) -> Option<&mut std::process::Child> {
+        self.0.as_mut()
+    }
+
+    fn disarm(&mut self) {
+        let _ = self.0.take();
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 pub(super) fn spawn_with(
     program: &str,
     args: &[&str],
@@ -268,42 +289,55 @@ pub(super) fn spawn_with(
     } else {
         Stdio::null()
     };
-    let mut child = Command::new(program)
-        .args(args)
-        .env_clear()
-        .env("PATH", "/usr/sbin:/usr/bin")
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(stdout)
-        // Tool diagnostics go to the service journal for review, except the
-        // database client, whose errors can quote SQL text that carries a secret.
-        .stderr(if program == MARIADB {
-            Stdio::null()
-        } else {
-            Stdio::inherit()
-        })
-        .spawn()
-        .map_err(|_| ExecutorError::Unavailable)?;
+    let mut guard = ChildGuard(Some(
+        Command::new(program)
+            .args(args)
+            .env_clear()
+            .env("PATH", "/usr/sbin:/usr/bin")
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(stdout)
+            // Tool diagnostics go to the service journal for review, except the
+            // database client, whose errors can quote SQL text that carries a secret.
+            .stderr(if program == MARIADB {
+                Stdio::null()
+            } else {
+                Stdio::inherit()
+            })
+            .spawn()
+            .map_err(|_| ExecutorError::Unavailable)?,
+    ));
     let deadline = Instant::now() + COMMAND_TIMEOUT;
     // Read output on a helper thread so the deadline still applies if the
     // tool hangs with its stdout open.
-    let reader = child.stdout.take().map(|out| {
-        thread::spawn(move || {
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut std::io::Read::take(out, 1 << 20), &mut text)
-                .map(|_| text)
-        })
-    });
+    let reader = match guard.as_mut().and_then(|c| c.stdout.take()) {
+        Some(out) => Some(
+            thread::Builder::new()
+                .name("cmd-stdout".into())
+                .spawn(move || {
+                    let mut text = String::new();
+                    std::io::Read::read_to_string(&mut std::io::Read::take(out, 1 << 20), &mut text)
+                        .map(|_| text)
+                })
+                .map_err(|_| ExecutorError::Unavailable)?,
+        ),
+        None => None,
+    };
     // Feed stdin on its own thread too: a tool may emit output before it has
     // consumed all input (tar listing), so a blocking write here deadlocks.
     // Secrets travel only on stdin, never in argv or the environment.
-    let writer = match (input, child.stdin.take()) {
+    let writer = match (input, guard.as_mut().and_then(|c| c.stdin.take())) {
         (Some(bytes), Some(mut stdin)) => {
             let bytes = bytes.to_vec();
-            Some(thread::spawn(move || stdin.write_all(&bytes)))
+            Some(
+                thread::Builder::new()
+                    .name("cmd-stdin".into())
+                    .spawn(move || stdin.write_all(&bytes))
+                    .map_err(|_| ExecutorError::Unavailable)?,
+            )
         }
         _ => None,
     };
@@ -315,9 +349,14 @@ pub(super) fn spawn_with(
             .ok_or(ExecutorError::StepFailed),
         None => Ok(String::new()),
     };
+    let mut poll_ms = 2_u64;
     loop {
+        let Some(child) = guard.as_mut() else {
+            return Err(ExecutorError::StepFailed);
+        };
         match child.try_wait() {
             Ok(Some(status)) if status.code().is_some_and(|code| success.contains(&code)) => {
+                guard.disarm();
                 let fed = writer.is_none_or(|handle| handle.join().is_ok_and(|r| r.is_ok()));
                 let text = collect(reader)?;
                 return if fed {
@@ -326,11 +365,28 @@ pub(super) fn spawn_with(
                     Err(ExecutorError::StepFailed)
                 };
             }
-            Ok(Some(_)) => return Err(command_failed(command_label(program, args))),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            Ok(Some(_)) => {
+                guard.disarm();
+                if let Some(handle) = writer {
+                    let _ = handle.join();
+                }
+                if let Some(handle) = reader {
+                    let _ = handle.join();
+                }
+                return Err(command_failed(command_label(program, args)));
+            }
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(20);
+            }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                drop(guard);
+                if let Some(handle) = writer {
+                    let _ = handle.join();
+                }
+                if let Some(handle) = reader {
+                    let _ = handle.join();
+                }
                 return Err(command_failed("command deadline"));
             }
         }
@@ -389,25 +445,39 @@ pub(crate) fn run_streaming(
     stdout: Option<std::fs::File>,
 ) -> Result<(), ExecutorError> {
     check_program(program)?;
-    let mut child = Command::new(program)
-        .args(args)
-        .env_clear()
-        .env("PATH", "/usr/sbin:/usr/bin")
-        .envs(envs.iter().copied())
-        .stdin(stdin.map_or_else(Stdio::null, Stdio::from))
-        .stdout(stdout.map_or_else(Stdio::null, Stdio::from))
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| ExecutorError::Unavailable)?;
+    let mut guard = ChildGuard(Some(
+        Command::new(program)
+            .args(args)
+            .env_clear()
+            .env("PATH", "/usr/sbin:/usr/bin")
+            .envs(envs.iter().copied())
+            .stdin(stdin.map_or_else(Stdio::null, Stdio::from))
+            .stdout(stdout.map_or_else(Stdio::null, Stdio::from))
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| ExecutorError::Unavailable)?,
+    ));
     let deadline = Instant::now() + DUMP_TIMEOUT;
+    let mut poll_ms = 5_u64;
     loop {
+        let Some(child) = guard.as_mut() else {
+            return Err(ExecutorError::StepFailed);
+        };
         match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(_)) => return Err(command_failed(command_name(program))),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
+            Ok(Some(status)) if status.success() => {
+                guard.disarm();
+                return Ok(());
+            }
+            Ok(Some(_)) => {
+                guard.disarm();
+                return Err(command_failed(command_name(program)));
+            }
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(100);
+            }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                drop(guard);
                 return Err(command_failed("command deadline"));
             }
         }

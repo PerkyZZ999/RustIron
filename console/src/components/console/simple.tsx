@@ -3,7 +3,6 @@
  * the answer line, health tiles that open the details drawer, a quiet
  * disclosure for technical facts, and a short attention list.
  */
-import { Link } from "@/components/console/link";
 import {
   ChevronDown,
   CircleCheck,
@@ -14,7 +13,6 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { AnimatedIcon } from "@/components/console/motion-kit";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 
@@ -70,55 +68,6 @@ export function SimpleHeader({
       </div>
       {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
     </header>
-  );
-}
-
-/**
- * A health tile: one big value, a word, and a meter or line. The whole tile
- * links to its details; its icon plays on hover.
- */
-export function HealthTile({
-  label,
-  icon,
-  value,
-  word,
-  wordTone = "ok",
-  children,
-  to,
-  hash,
-}: {
-  label: string;
-  icon: Parameters<typeof AnimatedIcon>[0]["icon"];
-  value: ReactNode;
-  word: string;
-  wordTone?: Tone;
-  children?: ReactNode;
-  to: string;
-  hash?: string;
-}) {
-  return (
-    <Link
-      to={to}
-      hash={hash}
-      data-anim-group
-      className="group flex w-full flex-col gap-3 rounded-panel border border-border bg-surface p-5 text-start no-underline matte-surface transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-border-strong/70 hover:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-    >
-      <span className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
-        <span className="flex items-center gap-2">
-          <AnimatedIcon
-            icon={icon}
-            size={18}
-            className="text-muted-foreground group-hover:text-foreground"
-          />
-          {label}
-        </span>
-        <span className={cn("text-xs font-medium", toneText[wordTone])}>{word}</span>
-      </span>
-      <span className="text-[30px] font-semibold leading-9 tracking-[-0.02em] text-foreground">
-        {value}
-      </span>
-      {children}
-    </Link>
   );
 }
 

@@ -94,18 +94,18 @@ pub(crate) fn insert(
     operation_id: &Id,
     facts: &ProxyFacts,
 ) -> Result<(), JournalError> {
+    let mut stmt = c
+        .prepare("INSERT INTO proxy_routes VALUES(?1,?2,?3,?4,?5)")
+        .map_err(storage::unavailable)?;
     for (kind, routes) in KINDS.into_iter().zip([&facts.routes, &facts.websockets]) {
         for (position, route) in routes.iter().enumerate() {
-            c.execute(
-                "INSERT INTO proxy_routes VALUES(?1,?2,?3,?4,?5)",
-                params![
-                    operation_id.as_str(),
-                    kind,
-                    position,
-                    route.prefix,
-                    i64::from(route.port)
-                ],
-            )
+            stmt.execute(params![
+                operation_id.as_str(),
+                kind,
+                position,
+                route.prefix,
+                i64::from(route.port)
+            ])
             .map_err(storage::unavailable)?;
         }
     }
@@ -154,7 +154,7 @@ pub(crate) fn facts(
             [operation_id.as_str()],
             |row| row.get(0),
         )
-        .unwrap_or(false);
+        .map_err(storage::unavailable)?;
     let ok = if is_split_app {
         facts.is_valid_app_split()
     } else {

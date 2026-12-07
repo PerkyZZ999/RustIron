@@ -673,21 +673,25 @@ pub fn validate_caddyfile_with(binary: &Path, caddyfile: &Path) -> Result<(), Ex
         .spawn()
         .map_err(|_| ExecutorError::Unavailable)?;
     let deadline = Instant::now() + VALIDATE_TIMEOUT;
+    let mut poll_ms = 5_u64;
     loop {
-        match child.try_wait().map_err(|_| ExecutorError::StepFailed)? {
-            Some(status) => {
+        match child.try_wait() {
+            Ok(Some(status)) => {
                 return if status.success() {
                     Ok(())
                 } else {
                     Err(ExecutorError::StepFailed)
                 };
             }
-            None if Instant::now() >= deadline => {
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(50);
+            }
+            _ => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(ExecutorError::StepFailed);
             }
-            None => std::thread::sleep(Duration::from_millis(50)),
         }
     }
 }

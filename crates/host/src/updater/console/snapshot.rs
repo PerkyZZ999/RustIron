@@ -40,8 +40,18 @@ const SKIP_DIRS: &[&str] = &[
     "__pycache__",
 ];
 const SKIP_SUFFIXES: &[&str] = &[".sqlite", ".sqlite-wal", ".sqlite-shm", ".secret", ".log"];
+const MAX_DEPTH: usize = 128;
 
 pub(super) fn validate_incoming(path: &Path) -> io::Result<()> {
+    validate_incoming_depth(path, 0)
+}
+
+fn validate_incoming_depth(path: &Path, depth: usize) -> io::Result<()> {
+    if depth > MAX_DEPTH {
+        return Err(io::Error::other(
+            "Console archive exceeds directory depth limit",
+        ));
+    }
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
     for entry in std::fs::read_dir(path)? {
         let entry = entry?;
@@ -57,7 +67,7 @@ pub(super) fn validate_incoming(path: &Path) -> io::Result<()> {
             )));
         }
         if directory {
-            validate_incoming(&entry.path())?;
+            validate_incoming_depth(&entry.path(), depth + 1)?;
         } else if !kind.is_file() {
             return Err(io::Error::other(
                 "Console archive must contain regular files and directories",
@@ -80,26 +90,34 @@ pub(super) fn pack(
         OFlags::CREATE | OFlags::EXCL | OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::RUSR | Mode::WUSR,
     )?);
-    write(&mut file, source, owner)?;
-    fs::fchmod(&file, Mode::RUSR)?;
-    file.sync_all()?;
-    fs::fsync(parent)?;
-    io::Seek::rewind(&mut file)?;
-    sha256(file)
+    let result = (|| -> io::Result<String> {
+        write(&mut file, source, owner)?;
+        fs::fchmod(&file, Mode::RUSR)?;
+        file.sync_all()?;
+        fs::fsync(&parent)?;
+        io::Seek::rewind(&mut file)?;
+        sha256(file)
+    })();
+    if result.is_err() {
+        let _ = fs::unlinkat(&parent, name, AtFlags::empty());
+    }
+    result
 }
 
 fn write(output: &mut File, source: &OwnedFd, owner: u32) -> io::Result<()> {
+    let buffered = io::BufWriter::with_capacity(64 * 1024, output);
     let writer = GzBuilder::new()
         .mtime(0)
-        .write(output, Compression::default());
+        .write(buffered, Compression::default());
     let mut snapshot = Snapshot {
         archive: tar::Builder::new(writer),
         owner,
         entries: 0,
         size: 0,
     };
-    snapshot.walk(source, "")?;
-    snapshot.archive.into_inner()?.finish()?;
+    snapshot.walk(source, "", 0)?;
+    let mut buffered = snapshot.archive.into_inner()?.finish()?;
+    io::Write::flush(&mut buffered)?;
     Ok(())
 }
 
@@ -115,14 +133,19 @@ pub(in crate::updater) fn write_release(output: &mut File, source: &Path) -> io:
 }
 
 struct Snapshot<'a> {
-    archive: tar::Builder<GzEncoder<&'a mut File>>,
+    archive: tar::Builder<GzEncoder<io::BufWriter<&'a mut File>>>,
     owner: u32,
     entries: usize,
     size: u64,
 }
 
 impl Snapshot<'_> {
-    fn walk(&mut self, directory: &OwnedFd, prefix: &str) -> io::Result<()> {
+    fn walk(&mut self, directory: &OwnedFd, prefix: &str, depth: usize) -> io::Result<()> {
+        if depth > MAX_DEPTH {
+            return Err(io::Error::other(
+                "Console source exceeds directory depth limit",
+            ));
+        }
         let mut names = Vec::new();
         for entry in Dir::read_from(directory)? {
             let name = entry?.file_name().to_owned();
@@ -137,12 +160,18 @@ impl Snapshot<'_> {
         }
         names.sort_unstable();
         for name in names {
-            self.add(directory, &name, prefix)?;
+            self.add(directory, &name, prefix, depth)?;
         }
         Ok(())
     }
 
-    fn add(&mut self, directory: &OwnedFd, name: &CString, prefix: &str) -> io::Result<()> {
+    fn add(
+        &mut self,
+        directory: &OwnedFd,
+        name: &CString,
+        prefix: &str,
+        depth: usize,
+    ) -> io::Result<()> {
         let leaf = name.to_str().map_err(io::Error::other)?;
         let metadata = fs::statat(directory, name.as_c_str(), AtFlags::SYMLINK_NOFOLLOW)?;
         let kind = FileType::from_raw_mode(metadata.st_mode);
@@ -154,7 +183,7 @@ impl Snapshot<'_> {
         if kind == FileType::Directory {
             let child = fs::openat(directory, name.as_c_str(), DIRECTORY, Mode::empty())?;
             checked_owner(&child, self.owner)?;
-            return self.walk(&child, &format!("{path}/"));
+            return self.walk(&child, &format!("{path}/"), depth + 1);
         }
 
         if kind != FileType::RegularFile {

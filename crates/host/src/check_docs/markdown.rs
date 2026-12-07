@@ -60,6 +60,7 @@ impl<'a> Markdown<'a> {
             }
         }
 
+        let mut self_anchors: Option<HashSet<String>> = None;
         let mut count = 0;
         for capture in LINKS.captures_iter(&content) {
             let target = capture[1].trim().trim_matches(['<', '>']);
@@ -77,8 +78,8 @@ impl<'a> Markdown<'a> {
                     continue;
                 }
                 count += 1;
-                (!self.has_anchor(path, &fragment)?)
-                    .then(|| format!("missing anchor #{raw_fragment}"))
+                let anchors = self_anchors.get_or_insert_with(|| collect_anchors(&content));
+                (!anchors.contains(&fragment)).then(|| format!("missing anchor #{raw_fragment}"))
             } else {
                 let decoded = percent_decode_str(raw_path).decode_utf8_lossy();
                 let relative = LINE_SUFFIX.replace(&decoded, "$1");

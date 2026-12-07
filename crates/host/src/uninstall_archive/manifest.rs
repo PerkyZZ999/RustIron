@@ -14,9 +14,11 @@ struct Entry {
     digest: Option<String>,
 }
 
+const MAX_DEPTH: usize = 128;
+
 pub(super) fn index(directory: &OwnedFd) -> io::Result<(Vec<u8>, Vec<u8>)> {
     let mut entries = Vec::new();
-    walk(directory, &PathBuf::new(), &mut entries)?;
+    walk(directory, &PathBuf::new(), 0, &mut entries)?;
     entries.sort_unstable_by(|left, right| left.path.cmp(&right.path));
 
     let mut manifest = String::new();
@@ -61,8 +63,14 @@ pub(super) fn index(directory: &OwnedFd) -> io::Result<(Vec<u8>, Vec<u8>)> {
 fn walk(
     directory: &OwnedFd,
     relative: &std::path::Path,
+    depth: usize,
     entries: &mut Vec<Entry>,
 ) -> io::Result<()> {
+    if depth > MAX_DEPTH {
+        return Err(io::Error::other(
+            "uninstall archive exceeds directory depth limit",
+        ));
+    }
     let parent = fs::fstat(directory)?;
     for entry in fs::Dir::read_from(directory)? {
         let entry = entry?;
@@ -90,7 +98,7 @@ fn walk(
             FileType::Directory => {
                 let child = fs::openat(directory, name, DIRECTORY, Mode::empty())?;
                 verify_identity(&fs::fstat(&child)?, &stat)?;
-                walk(&child, &path, entries)?;
+                walk(&child, &path, depth + 1, entries)?;
                 verify_identity(&fs::fstat(&child)?, &stat)?;
                 ("dir", None)
             }

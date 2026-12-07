@@ -3,6 +3,8 @@
 # journal; the coordinator user adds unprivileged host status and one resource
 # sample. Replaces the observation file atomically. Installed by
 # rustiron-host install-wizard and run by rustiron-console-observe.timer.
+# Item 169: at most every 6 h (1 h after a failure) it also runs the signed
+# updater check and writes update-check.json beside the observation.
 #   rustiron-console-observe /var/lib/rustiron-console/observe/observation.json
 set -eu
 OUT=${1:?absolute observation path}
@@ -50,3 +52,38 @@ runuser -u "$OWNER" -- "$CTRL" \
 chown "$OWNER:$OWNER" "$OUT.tmp"
 chmod 0640 "$OUT.tmp"
 mv -f "$OUT.tmp" "$OUT"
+
+# Item 169: the signed release check for the Updates page. Errors never fail the feed.
+HOST=/usr/libexec/rustiron/rustiron-host
+SIGNERS=/etc/rustiron/release-allowed-signers
+CHECK=$DIR/update-check.json
+check_due() {
+    [ -f "$CHECK" ] || return 0
+    if grep -q '"rustiron-update-check/1"' "$CHECK"; then
+        [ -n "$(find "$CHECK" -mmin +360)" ]
+    else
+        [ -n "$(find "$CHECK" -mmin +60)" ]
+    fi
+}
+check_failed() {
+    printf '{"schema":"rustiron-update-check-failure/1","reason":"%s"}\n' "$1" > "$CHECK.tmp"
+}
+if check_due; then
+    if [ ! -x "$HOST" ]; then
+        check_failed no_updater
+    elif [ ! -f "$SIGNERS" ]; then
+        check_failed no_release_signers
+    else
+        SIGNER=$("$HOST" updater status --json 2>/dev/null \
+            | sed -n 's/^ *"signer_id": "\([A-Za-z0-9._@-]*\)",\{0,1\}$/\1/p' | head -n 1)
+        if [ -z "$SIGNER" ]; then
+            check_failed no_release_signer
+        elif ! timeout 120 "$HOST" updater check --json \
+            --release-signers "$SIGNERS" --release-signer-id "$SIGNER" > "$CHECK.tmp" 2>/dev/null; then
+            check_failed check_refused
+        fi
+    fi
+    chown "$OWNER:$OWNER" "$CHECK.tmp"
+    chmod 0640 "$CHECK.tmp"
+    mv -f "$CHECK.tmp" "$CHECK"
+fi

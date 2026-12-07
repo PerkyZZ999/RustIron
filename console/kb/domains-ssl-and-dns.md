@@ -26,8 +26,16 @@ sudo systemctl status certbot-renew.timer
 Use Add Domain (/domains/new) to generate a canonical sorted .zone file and dns-zone-import command, and use Domains -\> \[Hostname\] -\> DNS records to stage A, AAAA, CNAME, MX, TXT, CAA, SRV, and NS updates with automatic mail-record protection.
 
 ```sh title="Import a canonical DNS zone or apply compare-and-set record edits" where="Workstation (operator)"
-rustiron plan create dns-zone-import --zone example.com --zone-file ./example.com.zone --out-dir ./plans/zone-import
-rustiron plan create dns-change --zone example.com --operations ./dns-ops.json --out-dir ./plans/dns-edit
+rustiron plan create dns-zone-import \
+  --plan-id <plan_id> --host-id <host_id> --host-epoch <epoch> \
+  --profile-digest <sha256> --requester <requester> \
+  --zone example.com --zone-file ./example.com.zone \
+  --valid-from <unix> --expires-at <unix> > ./zone-plan.json
+rustiron plan create dns-change \
+  --plan-id <plan_id> --host-id <host_id> --host-epoch <epoch> \
+  --profile-digest <sha256> --requester <requester> \
+  --zone example.com --operations-file ./dns-ops.json \
+  --valid-from <unix> --expires-at <unix> > ./dns-plan.json
 ```
 
 ## Hosting the Console on a custom HTTPS domain {#console-https-origin}

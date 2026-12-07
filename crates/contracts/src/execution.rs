@@ -221,7 +221,7 @@ pub struct EvidenceQuery {
 ///
 /// W392 (D-040 item 6): the executor states whether the host receipt key
 /// signed the canonical body. A signature is checked for shape only here;
-/// `scripts/check_receipt.py` verifies it offline with the public key the
+/// `rustiron-host check-receipt` verifies it offline with the public key the
 /// operator recorded. A receipt from an older executor states neither.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "WireEvidenceReceipt")]

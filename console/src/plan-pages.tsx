@@ -1,4 +1,5 @@
 // W890 (item 129): split from plan-workflow.tsx. The new-plan and review pages.
+import { useFillKnown } from "./known-facts";
 import { Button } from "@/components/ui/button";
 import { useNavigate } from "@tanstack/react-router";
 import { Link } from "@/components/console/link";
@@ -14,8 +15,8 @@ import { ActionInputs, PlanSteps, validateDraft } from "./plan-fields";
 
 export function PlanNew() {
   const { draft, patchDraft, meta, siteId, hostname } = usePlanMeta();
-  const { workersErr, quotaErr } = validateDraft(draft);
-  const hasValidationError = Boolean(workersErr || quotaErr);
+  const { quotaErr } = validateDraft(draft);
+  const hasValidationError = Boolean(quotaErr);
 
   return (
     <Page live>
@@ -60,13 +61,7 @@ export function PlanNew() {
               ))}
             </div>
           </fieldset>
-          <ActionInputs
-            draft={draft}
-            siteId={siteId}
-            patch={patchDraft}
-            workersErr={workersErr}
-            quotaErr={quotaErr}
-          />
+          <ActionInputs draft={draft} siteId={siteId} patch={patchDraft} quotaErr={quotaErr} />
           <div className="row end">
             <Link className="btn" to="/operations">
               Cancel
@@ -110,7 +105,8 @@ export function PlanNew() {
 export function PlanReview() {
   const navigate = useNavigate();
   const { resetDraft, meta, hostId } = usePlanMeta();
-  const signCmd = `${meta.cliCommand}\n${REVIEW_AND_SIGN_STEPS}`;
+  const fill = useFillKnown();
+  const signCmd = fill(`${meta.cliCommand}\n${REVIEW_AND_SIGN_STEPS}`);
 
   return (
     <Page live>

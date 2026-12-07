@@ -12,8 +12,9 @@ import { fixtureSupportComponents } from "./platform-fixtures";
 
 // W635 (H-17): never fabricate valid TLS certificates when journal summaries do not observe certs.
 export function liveDomains(sites: Site[], observation: Observation): DomainRecord[] {
+  const byId = new Map(observation.sites.map((s) => [s.site_id, s]));
   return sites.map((site) => {
-    const raw = observation.sites.find((s) => s.site_id === site.id);
+    const raw = byId.get(site.id);
     const ejected = raw?.ejected ?? false;
     return {
       hostname: site.domain,
@@ -236,22 +237,27 @@ export function liveApps(observation: Observation): AppRecord[] {
 
 const migrationOpKinds = new Set(["site_import", "import_scrub", "site_clone", "clone_scrub"]);
 
+function migrationImportState(state: string): "ok" | "fail" | "unknown" {
+  if (state === "succeeded") return "ok";
+  if (state === "failed" || state === "needs_attention") return "fail";
+  return "unknown";
+}
+
 function mapLiveMigrationOp(
   op: Observation["operations"][number],
-  sites: Observation["sites"],
+  siteById: ReadonlyMap<string, ObservedSite>,
 ): MigrationRecord {
   const targetId = op.site_id ?? op.resource_id;
-  const site = sites.find((s) => s.site_id === op.site_id);
-  const ok = op.state === "succeeded";
-  const failed = op.state === "failed" || op.state === "needs_attention";
+  const site = op.site_id ? siteById.get(op.site_id) : undefined;
+  const importState = migrationImportState(op.state);
   return {
     id: op.operation_id,
     kind: "CyberPanel WordPress",
     source: `${op.kind} (${targetId})`,
     targetHostname: site?.hostname ?? targetId,
-    dryRunState: failed ? "fail" : "ok",
+    dryRunState: importState === "fail" ? "fail" : "ok",
     dryRunLabel: op.kind,
-    importState: ok ? "ok" : failed ? "fail" : "unknown",
+    importState,
     importLabel: op.state,
     scrubLabel: op.kind === "import_scrub" ? "Scrubbed" : "Check host journal",
     recorded: "Observed",
@@ -263,9 +269,10 @@ function mapLiveMigrationOp(
 
 /** Derives real migration/import/clone/EmDash records from a live host observation without mock rows. */
 export function liveMigrations(observation: Observation): MigrationRecord[] {
+  const siteById = new Map(observation.sites.map((s) => [s.site_id, s]));
   const opRows = observation.operations
     .filter((op) => migrationOpKinds.has(op.kind))
-    .map((op) => mapLiveMigrationOp(op, observation.sites));
+    .map((op) => mapLiveMigrationOp(op, siteById));
   const emdashRows: MigrationRecord[] = liveApps(observation)
     .filter((app) => app.kind === "EmDash CMS")
     .map((app) => ({
@@ -284,7 +291,7 @@ export function liveMigrations(observation: Observation): MigrationRecord[] {
         { name: `Runtime ${app.runtimeProfile}`, source: "observed" },
         { name: `Active release ${app.currentRelease}`, source: "observed" },
       ],
-      note: "Observed EmDash 1.6.0 workload on this host. Run rustiron-host wordpress-to-emdash offline for new WXR plans.",
+      note: "Observed EmDash 1.6.0 workload on this host. For a new WXR plan, run rustiron-host wordpress-to-emdash plan offline on the workstation.",
     }));
   return [...emdashRows, ...opRows];
 }

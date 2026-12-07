@@ -242,6 +242,8 @@ type RecordSets = Vec<((String, String), String)>;
 /// Canonical lines grouped by owner and type, in order of first appearance.
 fn record_sets(text: &str) -> io::Result<RecordSets> {
     let mut sets: RecordSets = Vec::new();
+    let mut positions: std::collections::HashMap<(String, String), usize> =
+        std::collections::HashMap::new();
     for line in canonical(text)?.lines() {
         let fields: Vec<&str> = line.splitn(5, ' ').collect();
         if fields.len() != 5 || fields[2] != "IN" {
@@ -249,13 +251,16 @@ fn record_sets(text: &str) -> io::Result<RecordSets> {
             return Err(io::Error::other(format!("not a record line: {shown}")));
         }
         let key = (fields[0].to_owned(), fields[3].to_owned());
-        let lines = match sets.iter().position(|(found, _)| *found == key) {
-            Some(index) => &mut sets[index].1,
+        let index = match positions.get(&key) {
+            Some(&index) => index,
             None => {
+                let index = sets.len();
+                positions.insert(key.clone(), index);
                 sets.push((key, String::new()));
-                &mut sets.last_mut().expect("just pushed").1
+                index
             }
         };
+        let lines = &mut sets[index].1;
         lines.push_str(line);
         lines.push('\n');
     }

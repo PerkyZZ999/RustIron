@@ -4,7 +4,7 @@
 //! draft is removed once its plan has expired.
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -81,13 +81,21 @@ impl DraftInbox {
             .create(true)
             .truncate(true)
             .mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
             .open(&temporary)
             .map_err(|_| ErrorCode::DependencyUnavailable)?;
-        file.write_all(&bytes)
+        if file
+            .write_all(&bytes)
             .and_then(|()| file.sync_all())
-            .map_err(|_| ErrorCode::DependencyUnavailable)?;
-        fs::rename(&temporary, self.dir.join(format!("{draft_id}.json")))
-            .map_err(|_| ErrorCode::DependencyUnavailable)?;
+            .is_err()
+        {
+            let _ = fs::remove_file(&temporary);
+            return Err(ErrorCode::DependencyUnavailable);
+        }
+        if fs::rename(&temporary, self.dir.join(format!("{draft_id}.json"))).is_err() {
+            let _ = fs::remove_file(&temporary);
+            return Err(ErrorCode::DependencyUnavailable);
+        }
         Ok((draft_id, PutOutcome::Kept))
     }
 
@@ -127,11 +135,21 @@ impl DraftInbox {
 /// A draft file whose name, plan, and digest agree; anything else is skipped.
 fn read_draft(path: &Path) -> Option<Draft> {
     let name = path.file_name()?.to_str()?.strip_suffix(".json")?;
-    let meta = fs::symlink_metadata(path).ok()?;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
         return None;
     }
-    let draft: Draft = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).ok()?);
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return None;
+    }
+    let draft: Draft = serde_json::from_slice(&bytes).ok()?;
     let (digest, expires_at) = check_draft_plan(draft.plan.as_bytes()).ok()?;
     (digest == name && draft.draft_id == name && draft.expires_at == expires_at).then_some(draft)
 }

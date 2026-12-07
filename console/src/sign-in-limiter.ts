@@ -34,9 +34,19 @@ function retryAfter(oldest: number | undefined, now: number, windowMs: number): 
 function failureLog(maxKeys: number) {
   const entries = new Map<string, number[]>();
   return {
-    get: (key: string) => entries.get(key) ?? [],
-    push(key: string, at: number) {
+    getPruned(key: string, now: number, windowMs: number): number[] {
+      const list = entries.get(key);
+      if (!list) return [];
+      prune(list, now, windowMs);
+      if (list.length === 0) {
+        entries.delete(key);
+        return [];
+      }
+      return list;
+    },
+    push(key: string, at: number, windowMs: number) {
       const list = entries.get(key) ?? [];
+      prune(list, at, windowMs);
       list.push(at);
       entries.delete(key);
       entries.set(key, list);
@@ -53,27 +63,32 @@ export function createSignInLimiter(limits: Limits = SIGN_IN_LIMITS) {
   const addresses = failureLog(limits.maxKeys);
   const accounts = failureLog(limits.maxKeys);
   const global: number[] = [];
+  // Tracks concurrent in-flight credential checks so parallel bursts cannot
+  // slip past perAddress/global limits while Argon2id hashing runs.
+  const inFlightByAddress = new Map<string, number>();
+  let globalInFlight = 0;
 
   return {
     /** `tunnel`: a loopback peer with no proxy header, which the global breaker never stops. */
     check(address: string, account: string | null, tunnel: boolean, now: number): SignInVerdict {
       const all = prune(global, now, limits.windowMs);
-      if (!tunnel && all.length >= limits.global) {
+      if (!tunnel && all.length + globalInFlight >= limits.global) {
         return {
           kind: "refuse",
           reason: "global",
           retryAfterSeconds: retryAfter(all[0], now, limits.windowMs),
         };
       }
-      const fromAddress = prune(addresses.get(address), now, limits.windowMs);
-      if (fromAddress.length >= limits.perAddress) {
+      const fromAddress = addresses.getPruned(address, now, limits.windowMs);
+      const activeFromAddress = inFlightByAddress.get(address) ?? 0;
+      if (fromAddress.length + activeFromAddress >= limits.perAddress) {
         return {
           kind: "refuse",
           reason: "address",
           retryAfterSeconds: retryAfter(fromAddress[0], now, limits.windowMs),
         };
       }
-      const forAccount = account ? prune(accounts.get(account), now, limits.accountWindowMs) : [];
+      const forAccount = account ? accounts.getPruned(account, now, limits.accountWindowMs) : [];
       const delayMs =
         forAccount.length === 0
           ? 0
@@ -84,15 +99,31 @@ export function createSignInLimiter(limits: Limits = SIGN_IN_LIMITS) {
       return { kind: "allow", delayMs };
     },
 
+    /** Reserves one in-flight slot until the returned release callback runs. */
+    enter(address: string, tunnel: boolean): () => void {
+      inFlightByAddress.set(address, (inFlightByAddress.get(address) ?? 0) + 1);
+      if (!tunnel) globalInFlight += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const next = (inFlightByAddress.get(address) ?? 1) - 1;
+        if (next <= 0) inFlightByAddress.delete(address);
+        else inFlightByAddress.set(address, next);
+        if (!tunnel) globalInFlight = Math.max(0, globalInFlight - 1);
+      };
+    },
+
     record(address: string, account: string | null, failed: boolean, now: number) {
       if (!failed) {
         addresses.clear(address);
         if (account) accounts.clear(account);
         return;
       }
+      prune(global, now, limits.windowMs);
       global.push(now);
-      addresses.push(address, now);
-      if (account) accounts.push(account, now);
+      addresses.push(address, now, limits.windowMs);
+      if (account) accounts.push(account, now, limits.accountWindowMs);
     },
   };
 }
@@ -100,20 +131,22 @@ export function createSignInLimiter(limits: Limits = SIGN_IN_LIMITS) {
 function isLoopback(address: string | null): boolean {
   if (!address) return false;
   const v4 = address.startsWith("::ffff:") ? address.slice(7) : address;
-  return v4 === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(v4);
+  return v4 === "::1" || (isIP(v4) === 4 && v4.startsWith("127."));
 }
 
 /**
  * The address a request comes from. Caddy, on loopback, replaces any client
  * `X-Forwarded-For` with the real one, so its last entry is trusted only from a
- * loopback peer; any other peer is its own address.
+ * loopback peer when `trustForwarded` is enabled; any other peer is its own address.
  */
 export function clientAddress(
   headers: Headers,
   peer: string | null,
+  trustForwarded = true,
 ): { address: string; tunnel: boolean } {
-  const forwarded = headers.get("x-forwarded-for");
   if (!isLoopback(peer)) return { address: peer ?? "unknown", tunnel: false };
+  if (!trustForwarded) return { address: peer ?? "127.0.0.1", tunnel: true };
+  const forwarded = headers.get("x-forwarded-for");
   if (forwarded === null) return { address: peer ?? "127.0.0.1", tunnel: true };
   const last = forwarded.split(",").pop()?.trim() ?? "";
   return { address: isIP(last) ? last : (peer ?? "127.0.0.1"), tunnel: false };

@@ -5,6 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
+autotests = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [dependencies]
 clap.workspace = true
@@ -16,7 +21,7 @@ percent-encoding = "=2.3.2"
 regex = { version = "=1.13.2", default-features = false, features = ["perf", "std", "unicode-case", "unicode-perl"] }
 roxmltree = "=0.21.2"
 rustix.workspace = true
-rusqlite = { workspace = true, features = ["backup"] }
+rusqlite.workspace = true
 rustiron-contracts.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -54,39 +54,74 @@ pub fn serve_helper(
         atomic::{AtomicUsize, Ordering},
         mpsc,
     };
+    struct Slot(Arc<AtomicUsize>);
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
     let reading = Arc::new(AtomicUsize::new(0));
     let (queue, requests) =
-        mpsc::sync_channel::<(UnixStream, Result<Vec<u8>, ExecutorError>)>(max_reads.max(1));
+        mpsc::sync_channel::<(UnixStream, Result<Vec<u8>, ExecutorError>, Slot)>(max_reads.max(1));
     std::thread::scope(|scope| {
         scope.spawn(move || {
-            for (stream, bytes) in requests {
+            for (stream, bytes, _slot) in requests {
                 helper.answer(stream, bytes);
             }
         });
         let result = loop {
-            let Ok((mut stream, _)) = listener.accept() else {
-                break Err(ExecutorError::Unavailable);
+            let mut stream = match listener.accept() {
+                Ok((stream, _)) => stream,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::Interrupted
+                            | std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error)
+                    if matches!(
+                        error.raw_os_error(),
+                        Some(code)
+                            if code == rustix::io::Errno::MFILE.raw_os_error()
+                                || code == rustix::io::Errno::NFILE.raw_os_error()
+                    ) =>
+                {
+                    std::thread::sleep(Duration::from_millis(25));
+                    continue;
+                }
+                Err(_) => break Err(ExecutorError::Unavailable),
             };
             let taken = reading
-                .fetch_add(1, Ordering::AcqRel)
-                .checked_add(1)
-                .is_some_and(|now| now <= max_reads);
-            if !taken {
-                reading.fetch_sub(1, Ordering::AcqRel);
-            }
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                    (n < max_reads).then_some(n + 1)
+                })
+                .is_ok();
             if !taken {
                 let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
                 let _ = stream.write_all(b"EXECUTOR_DEPENDENCY_UNAVAILABLE\n");
                 continue;
             }
-            let (slot, queue) = (Arc::clone(&reading), queue.clone());
-            let spawned = std::thread::Builder::new().spawn(move || {
-                let bytes = read_request(&mut stream);
-                slot.fetch_sub(1, Ordering::AcqRel);
-                let _ = queue.send((stream, bytes));
-            });
+            let slot = Slot(Arc::clone(&reading));
+            let queue = queue.clone();
+            let spawned = std::thread::Builder::new()
+                .name("helper-read".into())
+                .spawn(move || {
+                    let bytes = read_request(&mut stream);
+                    if let Err(mpsc::TrySendError::Full((mut s, _, _))) =
+                        queue.try_send((stream, bytes, slot))
+                    {
+                        let _ = s.set_write_timeout(Some(Duration::from_millis(100)));
+                        let _ = s.write_all(b"EXECUTOR_DEPENDENCY_UNAVAILABLE\n");
+                    }
+                });
             if spawned.is_err() {
-                reading.fetch_sub(1, Ordering::AcqRel);
+                // `slot` was moved into closure (dropped on spawn error); refuse cleanly.
+                continue;
             }
         };
         drop(queue);
@@ -171,17 +206,43 @@ pub fn request(socket: &Path, request: &AdminRequest) -> Result<Reply, ExecutorE
         | AdminStep::SiteCredentialRotate => RUN_TIMEOUT,
         _ => TIMEOUT,
     };
-    stream.set_read_timeout(Some(wait)).map_err(unavailable)?;
+    stream
+        .set_write_timeout(Some(TIMEOUT))
+        .map_err(unavailable)?;
     stream.write_all(&request.encode()).map_err(unavailable)?;
     stream
         .shutdown(std::net::Shutdown::Write)
         .map_err(unavailable)?;
-    let mut reply = String::new();
-    stream
-        .take(MAX_ADMIN_REPLY_BYTES as u64 + 1)
-        .read_to_string(&mut reply)
-        .map_err(unavailable)?;
+    let reply = read_bounded_reply(&mut stream, MAX_ADMIN_REPLY_BYTES + 1, wait)?;
     parse_reply(&reply)
+}
+
+/// Reads a bounded UTF-8 reply from `stream` under one cumulative `timeout`,
+/// handling `EINTR` without resetting the overall deadline.
+pub(super) fn read_bounded_reply(
+    stream: &mut UnixStream,
+    limit: usize,
+    timeout: Duration,
+) -> Result<String, ExecutorError> {
+    let unavailable = |_| ExecutorError::Unavailable;
+    let deadline = std::time::Instant::now() + timeout;
+    let mut bytes = Vec::with_capacity(limit.min(1024));
+    let mut chunk = [0_u8; 1024];
+    while bytes.len() < limit {
+        let left = deadline
+            .checked_duration_since(std::time::Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or(ExecutorError::Unavailable)?;
+        stream.set_read_timeout(Some(left)).map_err(unavailable)?;
+        let want = (limit - bytes.len()).min(chunk.len());
+        match stream.read(&mut chunk[..want]) {
+            Ok(0) => break,
+            Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(ExecutorError::Unavailable),
+        }
+    }
+    String::from_utf8(bytes).map_err(|_| ExecutorError::Unavailable)
 }
 
 /// `ok\n` is success, `ok <payload>\n` success with a payload, a known

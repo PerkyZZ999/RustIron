@@ -515,25 +515,95 @@ function recordedExtras(item: Observation["operations"][number], action: string)
   };
 }
 
-function journalExtras(observation: Observation, id: string, action: string): JournalExtras {
+function requesterLabel(observation: Observation, id: string): string {
+  const named = signedRequester(observation, id);
+  return named ? `${named} (signed plan)` : "Not in this observation";
+}
+
+function findOperationMatch(
+  observation: Observation,
+  id: string,
+): { row: OperationRow; extras: JournalExtras } | null {
   const capture = observation.captures.find((item) => item.operation_id === id);
-  if (capture) return captureExtras(capture);
+  if (capture) {
+    return {
+      row: {
+        id: capture.operation_id,
+        action: "Backup capture",
+        ...outcome(capture.state, captureFailure(capture)),
+        resources: capture.site_id,
+        requester: requesterLabel(observation, id),
+        started: utc(capture.started_at),
+        duration: duration(capture.started_at, capture.finished_at),
+        linked: true,
+      },
+      extras: captureExtras(capture),
+    };
+  }
   const probe = observation.probes.find((item) => item.operation_id === id);
-  if (probe) return probeExtras(probe);
+  if (probe) {
+    return {
+      row: {
+        id: probe.operation_id,
+        action: "Restore probe",
+        ...outcome(probe.state, "Failed · probe did not pass"),
+        resources: `${probe.site_id} · sandbox`,
+        requester: requesterLabel(observation, id),
+        started: utc(probe.started_at),
+        duration: duration(probe.started_at, probe.finished_at),
+        linked: true,
+      },
+      extras: probeExtras(probe),
+    };
+  }
   const readoption = observation.readoptions?.find((item) => item.operation_id === id);
-  if (readoption) return readoptionExtras(readoption);
+  if (readoption) {
+    return {
+      row: readoptionRow(readoption, requesterLabel(observation, id)),
+      extras: readoptionExtras(readoption),
+    };
+  }
   const provision = observation.sites.find((item) => item.operation_id === id);
-  if (provision) return provisionExtras(provision);
+  if (provision) {
+    return {
+      row: {
+        id: provision.operation_id,
+        action: provision.state === "adopted" ? "Site re-adoption" : "Site provision",
+        ...outcome(provision.state),
+        resources: provision.site_id,
+        requester: requesterLabel(observation, id),
+        started: "—",
+        duration: "—",
+        linked: true,
+      },
+      extras: provisionExtras(provision),
+    };
+  }
   const recorded = observation.operations.find((item) => item.operation_id === id);
-  if (recorded) return recordedExtras(recorded, action);
-  return { siteId: null, ...noTimes(), marks: null, extraFacts: [], observed: [] };
+  if (recorded) {
+    const action = operationActions[recorded.kind] ?? "Config activation";
+    return {
+      row: {
+        id: recorded.operation_id,
+        action,
+        ...outcome(recorded.state),
+        resources: operationResources(recorded),
+        requester: requesterLabel(observation, id),
+        started: "—",
+        duration: "—",
+        linked: true,
+      },
+      extras: recordedExtras(recorded, action),
+    };
+  }
+  return null;
 }
 
 /** Journal facts for one operation id. Null when that id is not in the observation. */
 export function liveOperation(observation: Observation, id: string): LiveOperation | null {
-  const row = liveOperations(observation).find((item) => item.id === id);
-  if (!row) return null;
-  const extras = journalExtras(observation, id, row.action);
+  const match = findOperationMatch(observation, id);
+  if (!match) return null;
+  const { row, extras } = match;
   const hostname = hostnameOf(observation, extras.siteId);
   return {
     id: row.id,
@@ -555,10 +625,4 @@ export function liveOperation(observation: Observation, id: string): LiveOperati
     unknown: [...omittedFromObservation, ...extras.unknown],
     notice: extras.notice ?? null,
   };
-}
-
-export function fieldedProbe(observation: Observation, siteId: string) {
-  return observation.probes
-    .filter((item) => item.site_id === siteId && item.fields && Object.keys(item.fields).length > 0)
-    .at(-1);
 }

@@ -217,6 +217,28 @@ pub(crate) enum RunFailure {
     TimedOut,
 }
 
+/// Kills and reaps a child process if dropped before normal exit.
+struct ChildGuard(Option<std::process::Child>);
+
+impl ChildGuard {
+    fn as_mut(&mut self) -> Option<&mut std::process::Child> {
+        self.0.as_mut()
+    }
+
+    fn disarm(&mut self) {
+        let _ = self.0.take();
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 /// Runs one fixed program with fixed arguments, an empty environment, no
 /// stdin, and no stderr, bounded in time and output (W786, W837).
 pub(crate) fn run_bounded(
@@ -232,32 +254,46 @@ pub(crate) fn run_bounded(
     if !program.is_absolute() || !program.is_file() {
         return Err(RunFailure::NotAvailable);
     }
-    let mut child = Command::new(program)
-        .args(args)
-        .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| RunFailure::NotAvailable)?;
-    let stdout = child.stdout.take().ok_or(RunFailure::Failed)?;
+    let mut guard = ChildGuard(Some(
+        Command::new(program)
+            .args(args)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| RunFailure::NotAvailable)?,
+    ));
+    let stdout = guard
+        .as_mut()
+        .and_then(|child| child.stdout.take())
+        .ok_or(RunFailure::Failed)?;
     // Dropping the pipe after `max + 1` bytes stops a program that writes more.
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let read = stdout.take(max + 1).read_to_end(&mut bytes);
-        read.map(|_| bytes)
-    });
+    let reader = std::thread::Builder::new()
+        .name("mcp-run-reader".into())
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            let read = stdout.take(max + 1).read_to_end(&mut bytes);
+            read.map(|_| bytes)
+        })
+        .map_err(|_| RunFailure::Failed)?;
     let started = Instant::now();
+    let mut poll_ms = 2_u64;
     let status = loop {
+        let Some(child) = guard.as_mut() else {
+            return Err(RunFailure::Failed);
+        };
         if let Some(status) = child.try_wait().map_err(|_| RunFailure::Failed)? {
+            guard.disarm();
             break status;
         }
         if started.elapsed() > timeout {
-            let _ = child.kill();
-            let _ = child.wait();
+            drop(guard);
+            let _ = reader.join();
             return Err(RunFailure::TimedOut);
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(poll_ms));
+        poll_ms = (poll_ms * 2).min(50);
     };
     let mut bytes = reader
         .join()
@@ -280,7 +316,12 @@ pub(super) fn evidence_view(mut wire: Value) -> Value {
     if let Some(receipt) = wire["data"]["value"].get("receipt")
         && let Ok(bytes) = serde_json::to_vec(receipt)
     {
-        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut hex = String::with_capacity(bytes.len() * 2);
+        for byte in bytes {
+            hex.push(HEX[(byte >> 4) as usize] as char);
+            hex.push(HEX[(byte & 0x0f) as usize] as char);
+        }
         wire["data"]["value"]["receipt_json_hex"] = Value::String(hex);
     }
     wire

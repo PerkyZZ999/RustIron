@@ -1,5 +1,6 @@
 // W632 (P29 Slice 12): Interactive Backup Now, Backup Schedule Creator,
 // Guided Site Restore Wizard, CyberPanel Import Wizard, and WordPress -> EmDash CMS Wizard.
+import { useFillKnown } from "./known-facts";
 import { Link } from "@/components/console/link";
 import {
   ArrowLeftRight,
@@ -96,7 +97,8 @@ export function BackupRestoreActionsPanel() {
   const [consistency, setConsistency] = useState<"marker" | "frozen">("marker");
   const [snapshotId, setSnapshotId] = useState("");
   const resolvedSite = resolveBackupSite(siteId, sites);
-  const cmd = buildBackupCmd(tab, resolvedSite || "<site_id>", consistency, snapshotId);
+  const fill = useFillKnown();
+  const cmd = fill(buildBackupCmd(tab, resolvedSite || "<site_id>", consistency, snapshotId));
 
   return (
     <section className="panel stack" aria-labelledby="bk-act-t">

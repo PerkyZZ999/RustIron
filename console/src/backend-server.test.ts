@@ -1,6 +1,7 @@
 // W612 (P29 Slice 4 / CP04): Unit & Unix-socket integration tests for the D-090
 // read-only Console backend adapter, coordinator IPC framing, and live app mapping.
 import { afterEach, describe, expect, it, test } from "bun:test";
+import { brotliCompressSync } from "node:zlib";
 import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
@@ -341,6 +342,31 @@ describe("backend-server (D-090 loopback hardening)", () => {
     expect(gzReq("gzip;q=0, br").headers.get("content-encoding")).toBeNull();
     expect(gzReq("identity").headers.get("content-encoding")).toBeNull();
 
+    // Brotli sidecar is preferred over gzip, ETag yields 304, and HEAD omits body bytes.
+    await writeFile(join(dir, "chunk-abc123.js.br"), brotliCompressSync("console.log('ok');"));
+    const brRes = gzReq("br, gzip");
+    expect(brRes.headers.get("content-encoding")).toBe("br");
+    const brEtag = brRes.headers.get("etag") ?? "";
+    expect(brEtag).toContain("-br");
+    const notMod = handler(
+      makeReq("/chunk-abc123.js", "GET", {
+        host: "console.example.test",
+        "accept-encoding": "br, gzip",
+        "if-none-match": brEtag,
+      }),
+    );
+    expect(notMod.status).toBe(304);
+    expect(await notMod.text()).toBe("");
+    const headRes = handler(
+      makeReq("/chunk-abc123.js", "HEAD", {
+        host: "console.example.test",
+        "accept-encoding": "br, gzip",
+      }),
+    );
+    expect(headRes.status).toBe(200);
+    expect(Number(headRes.headers.get("content-length"))).toBeGreaterThan(0);
+    expect(await headRes.text()).toBe("");
+
     // Symlink and path traversal never leak files outside dist/. W719: a
     // top-level asset that is not a regular dist file is 404, not the app.
     const symlinkRes = handler(makeReq("/leak.txt", "GET", { host: "console.example.test" }));
@@ -428,6 +454,11 @@ describe("backend-server (D-090 loopback hardening)", () => {
 
     const badSiteRes = await api.coordinatorSiteInspect(makeReq("/api/coordinator/sites/bad%3Bid"));
     expect(badSiteRes.status).toBe(400);
+
+    const malformedPct = await api.coordinatorSiteInspect(
+      makeReq("/api/coordinator/sites/%E0%A4%A"),
+    );
+    expect(malformedPct.status).toBe(400);
 
     const badLimit = await api.coordinatorSites(makeReq("/api/coordinator/sites?limit=999"));
     expect(badLimit.status).toBe(400);

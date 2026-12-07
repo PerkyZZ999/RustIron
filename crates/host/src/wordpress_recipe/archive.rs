@@ -68,7 +68,8 @@ pub(super) fn publish(
 }
 
 fn write_recipe(file: &mut File, manifest: &str, components: &[Prepared<'_>]) -> io::Result<()> {
-    let mut tar = tar::Builder::new(file);
+    let buffered = io::BufWriter::with_capacity(64 * 1024, file);
+    let mut tar = tar::Builder::new(buffered);
     member(&mut tar, "manifest", manifest.as_bytes())?;
     for component in components {
         let kind = component.kind.as_str();
@@ -82,7 +83,11 @@ fn write_recipe(file: &mut File, manifest: &str, components: &[Prepared<'_>]) ->
             member(&mut tar, &format!("{kind}/{slug}/{path}"), bytes)?;
         }
     }
-    let file = tar.into_inner()?;
+    let mut buffered = tar.into_inner()?;
+    buffered.flush()?;
+    let file = buffered
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)?;
     // Preserve the prior tool's USTAR record padding after the end markers.
     let size = file.stream_position()?.next_multiple_of(TAR_RECORD);
     if size > MAX_RECIPE as u64 {

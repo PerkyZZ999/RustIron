@@ -1,7 +1,7 @@
 // One data source for every screen: the live read-only observation when the
 // server has one, otherwise the mockup fixture. Screens never mix the two
 // silently; the shell labels which one is showing and how old it is.
-import { consoleRequest } from "./console-request";
+import { AUTH_REQUIRED_EVENT, consoleRequest } from "./console-request";
 import {
   createContext,
   type ReactNode,
@@ -120,7 +120,8 @@ export function useData() {
 
 type Reply =
   | { kind: "fixture" }
-  | { kind: "live"; observation: Observation; observedAt: number }
+  | { kind: "unchanged" }
+  | { kind: "live"; observation: Observation; observedAt: number; etag: string | null }
   | { kind: "unavailable"; reason: string; notEnrolled?: true };
 
 /** W347: the executor answered EXECUTOR_NOT_ENROLLED; there is no journal to show. */
@@ -148,16 +149,12 @@ export function unavailableReason(status: number | null, code: string | null): s
   return code ? `The server answered ${status} (${code})` : `The server answered ${status}`;
 }
 
-async function loadFromEndpoint(endpoint: string): Promise<Reply> {
-  const reply = await consoleRequest<{
+function parseObservationBody(raw: unknown, etag: string | null): Reply {
+  const body = (raw ?? {}) as {
     source?: string;
     observed_at?: number;
     observation?: unknown;
-  } | null>(endpoint);
-  if (!reply.ok) {
-    return { kind: "unavailable", reason: unavailableReason(reply.status, reply.code) };
-  }
-  const body = reply.data ?? {};
+  };
   if (body.source === "fixture") return { kind: "fixture" };
   if (isExecutorRefusal(body.observation)) return notEnrolled;
   if (typeof body.observed_at !== "number" || !isObservation(body.observation)) {
@@ -166,22 +163,78 @@ async function loadFromEndpoint(endpoint: string): Promise<Reply> {
       reason: "The server sent an observation this Console does not recognise",
     };
   }
-  return { kind: "live", observation: body.observation, observedAt: body.observed_at };
+  return { kind: "live", observation: body.observation, observedAt: body.observed_at, etag };
 }
 
-async function load(backend: BackendStatus | null): Promise<Reply> {
-  const obsReply = await loadFromEndpoint("/api/observation");
-  if (obsReply.kind === "live") return obsReply;
-  if (backend?.coordinator_configured) {
-    return loadFromEndpoint("/api/coordinator/live");
+function handleErrorReply(status: number, raw: unknown): Reply {
+  const errBody = (raw ?? {}) as { error?: unknown };
+  const code = typeof errBody.error === "string" ? errBody.error : null;
+  if (status === 401 && code === "AUTH_REQUIRED" && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
   }
-  return obsReply;
+  return { kind: "unavailable", reason: unavailableReason(status, code) };
+}
+
+async function loadFromEndpoint(endpoint: string, ifNoneMatch?: string | null): Promise<Reply> {
+  const headers: Record<string, string> = {};
+  if (ifNoneMatch) headers["if-none-match"] = ifNoneMatch;
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers,
+    });
+  } catch {
+    return { kind: "unavailable", reason: unavailableReason(null, null) };
+  }
+  if (res.status === 304) return { kind: "unchanged" };
+  const raw: unknown = await res.json().catch(() => null);
+  if (!res.ok) return handleErrorReply(res.status, raw);
+  return parseObservationBody(raw, res.headers?.get("etag") ?? null);
 }
 
 async function loadBackendStatus(): Promise<BackendStatus | null> {
   const reply = await consoleRequest<Partial<BackendStatus> | null>("/api/backend/status");
   if (!reply.ok || reply.data?.schema !== "rustiron-console-backend/1") return null;
   return reply.data as BackendStatus;
+}
+
+async function fetchLiveCycle(ifNoneMatch: string | null): Promise<{
+  backend: BackendStatus | null;
+  reply: Reply;
+}> {
+  const [backend, obsReply] = await Promise.all([
+    loadBackendStatus(),
+    loadFromEndpoint("/api/observation", ifNoneMatch),
+  ]);
+  if (obsReply.kind === "live" || obsReply.kind === "unchanged") {
+    return { backend, reply: obsReply };
+  }
+  if (backend?.coordinator_configured) {
+    return { backend, reply: await loadFromEndpoint("/api/coordinator/live") };
+  }
+  return { backend, reply: obsReply };
+}
+
+function unavailableData(
+  reply: Extract<Reply, { kind: "unavailable" }>,
+  backend: BackendStatus | null,
+): Data {
+  return {
+    source: { ...reply },
+    sites: [],
+    operations: [],
+    recovery: [],
+    siteSnapshots: {},
+    services: [],
+    machine: null,
+    observation: null,
+    backend,
+    refreshing: false,
+    refresh: noopRefresh,
+  };
 }
 
 function toData(
@@ -210,6 +263,39 @@ function toData(
   };
 }
 
+type LastLive = { observation: Observation; observedAt: number; etag: string | null };
+
+function updateStaleFlag(prev: Data, observedAt: number, backend: BackendStatus | null): Data {
+  const nextStale = Date.now() - observedAt > STALE_MS;
+  if (prev.source.kind !== "live" || prev.source.stale === nextStale) return prev;
+  return { ...prev, source: { ...prev.source, stale: nextStale }, backend };
+}
+
+function applyReplyData(
+  reply: Exclude<Reply, { kind: "unchanged" }>,
+  last: LastLive | null,
+  backend: BackendStatus | null,
+): { nextLast: LastLive | null; nextData: Data } {
+  if (reply.kind === "fixture") {
+    return { nextLast: null, nextData: { ...fixture, backend } };
+  }
+  if (reply.kind === "live") {
+    return {
+      nextLast: reply,
+      nextData: toData(reply.observation, reply.observedAt, Date.now(), backend),
+    };
+  }
+  if (last && !reply.notEnrolled) {
+    // Keep the last observation visible, marked stale, rather than blanking.
+    return {
+      nextLast: last,
+      nextData: toData(last.observation, last.observedAt, Number.POSITIVE_INFINITY, backend),
+    };
+  }
+  // Not enrolled is a definite executor answer: an older journal view is not kept.
+  return { nextLast: null, nextData: unavailableData(reply, backend) };
+}
+
 export function DataProvider({ children }: { children: ReactNode }) {
   // W736 (QA-05): nothing is known before the first reply; the sample data
   // appears only when the server says the Console runs on it.
@@ -218,46 +304,43 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const apply = useRef(noopRefresh);
   useEffect(() => {
     let active = true;
-    let last: { observation: Observation; observedAt: number } | null = null;
+    let seq = 0;
+    let last: LastLive | null = null;
     async function refresh(manual = false): Promise<boolean> {
       if (manual && active) setRefreshing(true);
-      const backend = await loadBackendStatus();
-      const reply = await load(backend);
-      if (!active) return false;
+      const token = ++seq;
+      const { backend, reply } = await fetchLiveCycle(last?.etag ?? null);
+      if (!active || token !== seq) return false;
       setRefreshing(false);
-      if (reply.kind === "fixture") setData({ ...fixture, backend });
-      else if (reply.kind === "live") {
-        last = reply;
-        setData(toData(reply.observation, reply.observedAt, Date.now(), backend));
-      } else if (last && !reply.notEnrolled) {
-        // Keep the last observation visible, marked stale, rather than blanking.
-        setData(toData(last.observation, last.observedAt, Number.POSITIVE_INFINITY, backend));
-      } else {
-        // Not enrolled is a definite executor answer: an older journal view is not kept.
-        last = null;
-        setData({
-          source: { ...reply },
-          sites: [],
-          operations: [],
-          recovery: [],
-          siteSnapshots: {},
-          services: [],
-          machine: null,
-          observation: null,
-          backend,
-          refreshing: false,
-          refresh: noopRefresh,
-        });
+      if (reply.kind === "unchanged") {
+        const snapshot = last;
+        if (snapshot) setData((prev) => updateStaleFlag(prev, snapshot.observedAt, backend));
+        return true;
       }
+      const applied = applyReplyData(reply, last, backend);
+      last = applied.nextLast;
+      setData(applied.nextData);
       return reply.kind !== "unavailable";
     }
     apply.current = () => refresh(true);
     void refresh(false);
-    const timer = setInterval(() => void refresh(false), POLL_MS);
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void refresh(false);
+    }, POLL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refresh(false);
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
     return () => {
       active = false;
       apply.current = noopRefresh;
       clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
     };
   }, []);
   const refresh = useCallback(() => apply.current(), []);

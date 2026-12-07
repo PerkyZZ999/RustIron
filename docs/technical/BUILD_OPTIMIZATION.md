@@ -96,9 +96,8 @@ Isolated impact on clean builds (vs `debug = 2`):
 
 ### 2. Integration test consolidation via `autotests = false`
 
-Six workspace crates (`contracts`, `core`, `control`, `cli`, `journal`, and `executor`) now set `autotests = false` and declare one `[[test]] name = "integration"` harness (`tests/integration.rs`).
+All seven workspace crates (`contracts`, `core`, `control`, `cli`, `journal`, `executor`, and `host`) set `autotests = false` and declare one `[[test]] name = "integration"` harness (`tests/integration.rs`).
 `crates/executor/Cargo.toml` keeps `product_profile` as a separate `[[test]]` target for product-profile gates.
-`crates/host` stays unchanged to avoid merge conflicts with active v0.5 host-port work.
 All existing test files remain at their original paths, preserving `include_str!` paths, documentation links, and export allowlists.
 In `crates/journal/tests` and `crates/executor/tests`, `mod support;` now compiles once at the `integration.rs` root instead of 31 separate times.
 `crates/executor/tests/admission.rs` updates its subprocess `--exact` filter to `admission::power_loss::w214_power_loss_child`.
@@ -243,7 +242,7 @@ Strategy by workflow:
 
 1. **Frequent local development:** Use Cargo incremental compilation without `sccache`.
 2. **Clean local builds:** A clean dev build without `sccache` takes `15.7 s` (`16.0 s` at `-j 8`). Avoid dedicating 10 GiB of cache storage to save 3 s on infrequent clean builds.
-3. **Production and reproducible builds:** `scripts/release/repro_build.py` clears `RUSTC_WRAPPER` and sets `CARGO_INCREMENTAL=0`.
+3. **Production and reproducible builds:** `rustiron-build repro build` (`crates/build`) clears `RUSTC_WRAPPER` and sets `CARGO_INCREMENTAL=0`.
 4. **CI/CD builds:** Cache `~/.cargo/registry`, `~/.cargo/git/db`, and `target/` with `CARGO_INCREMENTAL=0`.
 5. **Multiple agents in separate worktrees:** Give each worktree its own `target/` directory with `jobs = 8` to prevent Cargo lock contention. Do not rely on `sccache` across worktrees because path-sensitive keys yield 0% hits.
 

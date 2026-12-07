@@ -39,10 +39,9 @@ const HostAlertsPage = lazyPage(loadOpsViews, "HostAlertsPage");
 const HostFirewallPage = lazyPage(loadOpsViews, "HostFirewallPage");
 const SiteMaintenancePage = lazyPage(loadOpsViews, "SiteMaintenancePage");
 
-const loadHostPages = () => import("./host-pages");
-const HostMetrics = lazyPage(loadHostPages, "HostMetrics");
-const HostServices = lazyPage(loadHostPages, "HostServices");
-const Overview = lazyPage(loadHostPages, "Overview");
+const HostMetrics = lazyPage(() => import("./host-metrics"), "HostMetrics");
+const HostServices = lazyPage(() => import("./host-services"), "HostServices");
+const Overview = lazyPage(() => import("./host-overview"), "Overview");
 
 const loadSitePages = () => import("./site-pages");
 const SiteConfiguration = lazyPage(loadSitePages, "SiteConfiguration");
@@ -65,9 +64,9 @@ const loadSettingsPages = () => import("./settings-pages");
 const SettingsPage = lazyPage(loadSettingsPages, "SettingsPage");
 const StatesPage = lazyPage(loadSettingsPages, "StatesPage");
 
-const loadPlanWorkflow = () => import("./plan-workflow");
-const PlanNew = lazyPage(loadPlanWorkflow, "PlanNew");
-const PlanReview = lazyPage(loadPlanWorkflow, "PlanReview");
+const loadPlanPages = () => import("./plan-pages");
+const PlanNew = lazyPage(loadPlanPages, "PlanNew");
+const PlanReview = lazyPage(loadPlanPages, "PlanReview");
 const PlanSubmit = lazyPage(() => import("./plan-submit"), "PlanSubmit");
 const AgentDraftPage = lazyPage(() => import("./agent-drafts"), "AgentDraftPage");
 const ActivityPage = lazyPage(() => import("./activity-page"), "ActivityPage");

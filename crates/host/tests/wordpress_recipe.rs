@@ -177,3 +177,37 @@ fn verifies_plugin_checksums_and_refuses_a_zip_symlink_without_publication() {
     let files = recipe_members(&fs::read(out.join("recipe.tar")).unwrap());
     assert_eq!(files["plugin/sample/path/readme.txt"], readme);
 }
+
+#[test]
+fn accepts_a_plugin_file_that_matches_one_digest_of_a_list() {
+    let work = Fixture::new();
+    let readme = b"fixture plugin\n";
+    write_zip(
+        &work.0.join("plugin.zip"),
+        &[("sample/readme.txt", readme.as_slice())],
+        false,
+    );
+    let other = hex(&Sha256::digest(b"another tag\n"));
+    let args = ["--plugin", "sample", "1.2", "plugin.zip", "plugin.json"];
+    let run = |out: &str, digests: serde_json::Value| {
+        let checksums = json!({
+            "plugin": "sample",
+            "version": "1.2",
+            "source": ["https://plugins.svn.wordpress.org/sample/tags/1.2/"],
+            "files": {"readme.txt": {"md5": [], "sha256": digests}},
+        });
+        work.write("plugin.json", serde_json::to_vec(&checksums).unwrap());
+        work.folder(out);
+        work.command(out, &args)
+    };
+    let report = run("one", json!([other, hex(&Sha256::digest(readme))]));
+    assert!(report.status.success(), "{report:?}");
+    for (out, digests) in [
+        ("none", json!([other])),
+        ("empty", json!([])),
+        ("number", json!(7)),
+    ] {
+        assert_eq!(run(out, digests).status.code(), Some(1), "{out}");
+        assert_eq!(work.0.join(out).read_dir().unwrap().count(), 0);
+    }
+}

@@ -23,80 +23,48 @@ pub(crate) fn describe(bytes: &[u8]) -> Option<Description> {
     Some((verb, digest, lines))
 }
 
-/// W865 (item 107): tries each plan type in the order the verbs were added; the first
-/// that decodes describes the bytes. A describer that fails returns `None` for the
-/// whole plan, as before.
+#[derive(serde::Deserialize)]
+struct PlanHeader<'a> {
+    schema_version: u16,
+    #[serde(borrow)]
+    verb: std::borrow::Cow<'a, str>,
+}
+
+/// W865 (item 107): dispatches directly by `(verb, schema_version)` so inspecting
+/// any closed plan performs one targeted decode instead of up to 24 trial parses.
 fn describe_body(bytes: &[u8]) -> Option<Description> {
-    if let Ok(plan) = SiteClonePlan::decode(bytes) {
-        return describe_site_clone(plan);
+    let header: PlanHeader<'_> = serde_json::from_slice(bytes).ok()?;
+    match (header.verb.as_ref(), header.schema_version) {
+        ("site_clone", _) => describe_site_clone(SiteClonePlan::decode(bytes).ok()?),
+        ("site_provision", _) => describe_site(SitePlan::decode(bytes).ok()?),
+        ("site_import", _) => describe_import(ImportPlan::decode(bytes).ok()?),
+        ("certificate_issue", _) => describe_certificate(CertificatePlan::decode(bytes).ok()?),
+        ("clone_scrub", _) => describe_clone_scrub(CloneScrubPlan::decode(bytes).ok()?),
+        ("site_restore", _) => describe_restore(RestorePlan::decode(bytes).ok()?),
+        ("dns_change", _) => describe_dns_change(DnsChangePlan::decode(bytes).ok()?),
+        ("proxy_site_provision", _) => describe_proxy(ProxyPlan::decode(bytes).ok()?),
+        ("app_provision", _) => describe_app_provision(AppProvisionPlan::decode(bytes).ok()?),
+        ("app_deploy", _) => describe_app_deploy(AppDeployPlan::decode(bytes).ok()?),
+        ("app_lifecycle", _) => describe_app_lifecycle(AppLifecyclePlan::decode(bytes).ok()?),
+        ("site_credential_rotate", _) => {
+            describe_credential_rotate(CredentialRotatePlan::decode(bytes).ok()?)
+        }
+        ("dns_zone_import", _) => describe_dns_import(DnsImportPlan::decode(bytes).ok()?),
+        ("site_quota", _) => describe_quota(QuotaPlan::decode(bytes).ok()?),
+        ("site_delete", _) => describe_delete(DeletePlan::decode(bytes).ok()?),
+        ("site_retire", _) => describe_retire(RetirePlan::decode(bytes).ok()?),
+        ("site_update", _) => describe_site_update(SiteUpdatePlan::decode(bytes).ok()?),
+        ("import_scrub", _) => describe_scrub(ScrubPlan::decode(bytes).ok()?),
+        ("config_activate", _) => describe_ols(OlsPlan::decode(bytes).ok()?),
+        ("site_eject", _) => describe_eject(EjectPlan::decode(bytes).ok()?),
+        ("site_readopt", _) => describe_readopt(ReadoptPlan::decode(bytes).ok()?),
+        ("backup_capture", 1) => describe_capture(CapturePlan::decode(bytes).ok()?),
+        ("restore_probe", 1) => describe_probe(ProbePlan::decode(bytes).ok()?),
+        ("backup_capture" | "restore_probe", 2) => {
+            describe_product_backup(ProductBackupPlan::decode(bytes).ok()?)
+        }
+        _ => None,
     }
-    if let Ok(plan) = SitePlan::decode(bytes) {
-        return describe_site(plan);
-    }
-    if let Ok(plan) = ImportPlan::decode(bytes) {
-        return describe_import(plan);
-    }
-    if let Ok(plan) = CertificatePlan::decode(bytes) {
-        return describe_certificate(plan);
-    }
-    if let Ok(plan) = CloneScrubPlan::decode(bytes) {
-        return describe_clone_scrub(plan);
-    }
-    if let Ok(plan) = RestorePlan::decode(bytes) {
-        return describe_restore(plan);
-    }
-    if let Ok(plan) = DnsChangePlan::decode(bytes) {
-        return describe_dns_change(plan);
-    }
-    if let Ok(plan) = ProxyPlan::decode(bytes) {
-        return describe_proxy(plan);
-    }
-    if let Ok(plan) = AppProvisionPlan::decode(bytes) {
-        return describe_app_provision(plan);
-    }
-    if let Ok(plan) = AppDeployPlan::decode(bytes) {
-        return describe_app_deploy(plan);
-    }
-    if let Ok(plan) = AppLifecyclePlan::decode(bytes) {
-        return describe_app_lifecycle(plan);
-    }
-    if let Ok(plan) = CredentialRotatePlan::decode(bytes) {
-        return describe_credential_rotate(plan);
-    }
-    if let Ok(plan) = DnsImportPlan::decode(bytes) {
-        return describe_dns_import(plan);
-    }
-    if let Ok(plan) = QuotaPlan::decode(bytes) {
-        return describe_quota(plan);
-    }
-    if let Ok(plan) = DeletePlan::decode(bytes) {
-        return describe_delete(plan);
-    }
-    if let Ok(plan) = RetirePlan::decode(bytes) {
-        return describe_retire(plan);
-    }
-    if let Ok(plan) = SiteUpdatePlan::decode(bytes) {
-        return describe_site_update(plan);
-    }
-    if let Ok(plan) = ScrubPlan::decode(bytes) {
-        return describe_scrub(plan);
-    }
-    if let Ok(plan) = OlsPlan::decode(bytes) {
-        return describe_ols(plan);
-    }
-    if let Ok(plan) = EjectPlan::decode(bytes) {
-        return describe_eject(plan);
-    }
-    if let Ok(plan) = ReadoptPlan::decode(bytes) {
-        return describe_readopt(plan);
-    }
-    if let Ok(plan) = CapturePlan::decode(bytes) {
-        return describe_capture(plan);
-    }
-    if let Ok(plan) = ProbePlan::decode(bytes) {
-        return describe_probe(plan);
-    }
-    describe_product_backup(ProductBackupPlan::decode(bytes).ok()?)
 }
 
 fn describe_site_clone(plan: SiteClonePlan) -> Option<Description> {

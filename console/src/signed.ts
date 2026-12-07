@@ -74,11 +74,27 @@ function signerOf(facts: Record<string, unknown>) {
   return verified && isId(issuer) && isId(epoch) ? { issuer, signerPolicyEpoch: epoch } : null;
 }
 
+const admissionIndexCache = new WeakMap<Observation, Map<string, Record<string, unknown>>>();
+const requesterCache = new WeakMap<Observation, Map<string, string | null>>();
+
+function admissionIndex(observation: Observation): Map<string, Record<string, unknown>> {
+  const existing = admissionIndexCache.get(observation);
+  if (existing) return existing;
+  const map = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(observation.admissions)) {
+    for (const raw of observation.admissions) {
+      const entry = record(raw);
+      if (entry && typeof entry.operation_id === "string" && !map.has(entry.operation_id)) {
+        map.set(entry.operation_id, entry);
+      }
+    }
+  }
+  admissionIndexCache.set(observation, map);
+  return map;
+}
+
 function admissionOf(observation: Observation, operationId: string) {
-  if (!Array.isArray(observation.admissions)) return null;
-  return (
-    observation.admissions.map(record).find((item) => item?.operation_id === operationId) ?? null
-  );
+  return admissionIndex(observation).get(operationId) ?? null;
 }
 
 /**
@@ -122,14 +138,24 @@ export function signedBytes(observation: Observation, operationId: string): Sign
  * The text is the recorded signed plan; the signed panel checks its digests.
  */
 export function signedRequester(observation: Observation, operationId: string): string | null {
-  const signed = signedBytes(observation, operationId);
-  if (signed.state !== "recorded" || signed.plan.text === null) return null;
-  try {
-    const { requester } = (record(JSON.parse(signed.plan.text)) ?? {}) as { requester?: unknown };
-    return isId(requester) ? requester : null;
-  } catch {
-    return null;
+  let cache = requesterCache.get(observation);
+  if (!cache) {
+    cache = new Map();
+    requesterCache.set(observation, cache);
   }
+  if (cache.has(operationId)) return cache.get(operationId) ?? null;
+  const signed = signedBytes(observation, operationId);
+  let result: string | null = null;
+  if (signed.state === "recorded" && signed.plan.text !== null) {
+    try {
+      const { requester } = (record(JSON.parse(signed.plan.text)) ?? {}) as { requester?: unknown };
+      result = isId(requester) ? requester : null;
+    } catch {
+      result = null;
+    }
+  }
+  cache.set(operationId, result);
+  return result;
 }
 
 export type ObjectCheck =
@@ -157,16 +183,18 @@ async function digestHex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
  * the length, the plain SHA-256, and the intent digest (with the plan domain
  * framing for a plan). Any difference is a mismatch.
  */
+const utf8Encoder = new TextEncoder();
+const PLAN_DOMAIN_PREFIX = utf8Encoder.encode(`${PLAN_DOMAIN}\0`);
+
 export async function checkObject(object: SignedObject): Promise<ObjectCheck> {
   if (object.text === null) return { state: "not_kept" };
-  const bytes = new TextEncoder().encode(object.text);
+  const bytes = utf8Encoder.encode(object.text);
   const plain = await digestHex(bytes);
   let digest = plain;
   if (object.part === "plan") {
-    const prefix = new TextEncoder().encode(PLAN_DOMAIN);
-    const framed = new Uint8Array(prefix.length + 1 + bytes.length);
-    framed.set(prefix, 0);
-    framed.set(bytes, prefix.length + 1);
+    const framed = new Uint8Array(PLAN_DOMAIN_PREFIX.length + bytes.length);
+    framed.set(PLAN_DOMAIN_PREFIX, 0);
+    framed.set(bytes, PLAN_DOMAIN_PREFIX.length);
     digest = await digestHex(framed);
   }
   const differs: ("length" | "sha256" | "digest")[] = [];

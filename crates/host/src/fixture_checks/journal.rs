@@ -2,12 +2,14 @@ use std::{
     io::{self, Read, Write},
     path::Path,
     process::{Child, ChildStdout, Command, ExitCode, Stdio},
-    thread,
     time::{Duration, Instant},
 };
 
 use clap::Args;
-use rustix::fs::{OFlags, fcntl_setfl};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    fs::{OFlags, fcntl_setfl},
+};
 use serde_json::{Value, json};
 
 use super::{Options, contains, execute, expect_output, output_file, read_output, require};
@@ -130,12 +132,24 @@ fn ready(pipe: &mut ChildStdout) -> io::Result<()> {
     let mut remaining = signal.as_mut_slice();
     let deadline = Instant::now() + READY_TIMEOUT;
     fcntl_setfl(&*pipe, OFlags::NONBLOCK)?;
-    while !remaining.is_empty() && Instant::now() < deadline {
+    while !remaining.is_empty() {
+        let Some(left) = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+        else {
+            break;
+        };
         match pipe.read(remaining) {
             Ok(0) => break,
             Ok(read) => remaining = &mut remaining[read..],
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(10));
+                let timeout = Timespec::try_from(left).map_err(io::Error::other)?;
+                let mut fds = [PollFd::new(&*pipe, PollFlags::IN)];
+                match poll(&mut fds, Some(&timeout)) {
+                    Ok(0) => break,
+                    Ok(_) | Err(rustix::io::Errno::INTR) => (),
+                    Err(error) => return Err(error.into()),
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
             Err(error) => return Err(error),

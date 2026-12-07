@@ -32,8 +32,10 @@ mod observation;
 mod ols_generation;
 
 // Items moved into the phase modules keep their old paths.
+pub(crate) use certificates::certificate_finding_str;
 #[cfg(test)]
-use observation::{capture_observation_fields, provision_step_name};
+use observation::capture_observation_fields;
+pub(crate) use observation::provision_step_name;
 mod ols_reconcile;
 mod product_backup;
 mod readopt;
@@ -795,14 +797,6 @@ impl Executor {
         self.journal
             .owned_sites(rustiron_contracts::MAX_INVENTORY_SITES + 1)
             .map_err(Into::into)
-    }
-
-    /// D-104 (W779): the closed host summary from the read-only observation.
-    pub fn host_summary(&self) -> Result<rustiron_contracts::summary::HostSummary, ExecutorError> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs());
-        crate::host_summary::project(&Self::observe(&self.anchor)?, now)
     }
 
     /// Self-attested receipt for a finished probe or capture, signed by the

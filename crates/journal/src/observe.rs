@@ -4,7 +4,7 @@
 
 use rusqlite::Connection;
 use rustiron_contracts::{Id, approval::AuthorityUsage};
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use crate::{JournalError, storage};
 
@@ -257,16 +257,62 @@ pub struct ObservedCertificate {
     pub ejected: bool,
 }
 
-/// Opens the journal read-only without a lease and reads every record.
-/// Identity, schema and integrity are validated exactly as for the writer.
+/// Opens the journal read-only without a lease and reads every record inside
+/// one consistent read-only transaction.
 pub(crate) fn observe(
     directory: &Path,
     uid: u32,
     host: &Id,
     epoch: &Id,
 ) -> Result<Observation, JournalError> {
-    let c = storage::open_read_only(directory, uid, host, epoch)?;
-    read(&c)
+    storage::with_read_only(directory, uid, host, epoch, read)
+}
+
+/// Opens the journal read-only once and reads both the full observation and
+/// durable authority usage inside one consistent snapshot transaction.
+pub(crate) fn observe_with_authority_usage(
+    directory: &Path,
+    uid: u32,
+    host: &Id,
+    epoch: &Id,
+    window_seconds: i64,
+    now_unix: i64,
+) -> Result<(Observation, AuthorityUsage), JournalError> {
+    storage::with_read_only(directory, uid, host, epoch, |c| {
+        let seen = read(c)?;
+        let anchor_time = seen.last_time.max(now_unix);
+        let window_start = anchor_time.saturating_sub(window_seconds);
+        let usage = authority_usage(c, window_start)?;
+        Ok((seen, usage))
+    })
+}
+
+/// Compact read of the fields needed by `Executor::host_summary` directly from
+/// an already-open journal connection (no extra DB open, no `admissions` scan).
+pub(crate) fn read_host_summary_inputs(c: &Connection) -> Result<Observation, JournalError> {
+    let u = storage::unavailable;
+    let last_time = c
+        .query_row(
+            "SELECT last_time FROM metadata WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(u)?;
+    let operations = read_operations(c)?;
+    let provisions = read_provisions(c)?;
+    let captures = read_captures(c)?;
+    let probes = read_probes(c)?;
+    let certificates = crate::certificate::observed(c)?;
+    Ok(Observation {
+        last_time,
+        operations,
+        provisions,
+        captures,
+        probes,
+        readoptions: Vec::new(),
+        admissions: Vec::new(),
+        certificates,
+    })
 }
 
 fn observed_days(days: Option<i64>) -> rusqlite::Result<Option<u32>> {
@@ -292,19 +338,6 @@ fn observed_count(count: Option<i64>) -> rusqlite::Result<Option<u64>> {
 /// Every page-cache change (W368 opt-in, W370 opt-out) as one row source.
 const PAGE_CACHE_CHANGES: &str = "SELECT operation_id, site_id, 1 AS opt_in FROM page_cache_optins \
      UNION ALL SELECT operation_id, site_id, 0 FROM page_cache_optouts";
-
-/// W575: the comma-separated ports of a proxy site, as SQLite joined them.
-fn proxy_ports(text: Option<String>) -> rusqlite::Result<Vec<u16>> {
-    let Some(text) = text else {
-        return Ok(Vec::new());
-    };
-    text.split(',')
-        .map(|port| {
-            port.parse::<u16>()
-                .map_err(|_| rusqlite::Error::InvalidQuery)
-        })
-        .collect()
-}
 
 fn read(c: &Connection) -> Result<Observation, JournalError> {
     let u = storage::unavailable;
@@ -372,69 +405,169 @@ fn read_operations(c: &Connection) -> Result<Vec<ObservedOperation>, JournalErro
 }
 
 /// W880 (item 119): the observed `provisions` rows, in journal order.
+/// Auxiliary per-provision facts are loaded in single linear passes rather than
+/// correlated subqueries so cost scales linearly with history.
 fn read_provisions(c: &Connection) -> Result<Vec<ObservedProvision>, JournalError> {
     let u = storage::unavailable;
+    // 1. Provision steps summary per operation_id.
+    struct StepStats {
+        done: i64,
+        recorded: i64,
+        failed: Option<i64>,
+        dir_resource: Option<String>,
+    }
+    let mut step_stats: HashMap<String, StepStats> = HashMap::new();
+    {
+        let mut stmt = c
+            .prepare(
+                "SELECT operation_id, position, state, resource \
+                 FROM provision_steps ORDER BY operation_id, position",
+            )
+            .map_err(u)?;
+        let mut rows = stmt.query([]).map_err(u)?;
+        while let Some(row) = rows.next().map_err(u)? {
+            let op_id: String = row.get(0).map_err(u)?;
+            let pos: i64 = row.get(1).map_err(u)?;
+            let state = row
+                .get_ref(2)
+                .map_err(storage::unavailable)?
+                .as_str()
+                .map_err(storage::unavailable)?;
+            let entry = step_stats.entry(op_id).or_insert(StepStats {
+                done: 0,
+                recorded: 0,
+                failed: None,
+                dir_resource: None,
+            });
+            entry.recorded += 1;
+            if state == "done" {
+                entry.done += 1;
+            } else if state == "failed" && entry.failed.is_none() {
+                entry.failed = Some(pos);
+            }
+            if pos == 1 {
+                entry.dir_resource = Some(row.get(3).map_err(u)?);
+            }
+        }
+    }
+    // 2. Latest succeeded page-cache state and recipe per site_id.
+    let mut latest_page_cache: HashMap<String, (bool, String)> = HashMap::new();
+    {
+        let mut stmt = c
+            .prepare(
+                &"SELECT x.site_id, x.opt_in, COALESCE(r.recipe,'litespeed_cache_793_v1') \
+                  FROM ({PAGE_CACHE_CHANGES}) x \
+                  JOIN operations o ON o.operation_id=x.operation_id \
+                  LEFT JOIN page_cache_recipes r ON r.operation_id=x.operation_id \
+                  WHERE o.state='succeeded' ORDER BY o.rowid ASC"
+                    .replace("{PAGE_CACHE_CHANGES}", PAGE_CACHE_CHANGES),
+            )
+            .map_err(u)?;
+        let mut rows = stmt.query([]).map_err(u)?;
+        while let Some(row) = rows.next().map_err(u)? {
+            let site_id: String = row.get(0).map_err(u)?;
+            let opt_in = row.get::<_, i64>(1).map_err(u)? == 1;
+            let recipe: String = row.get(2).map_err(u)?;
+            latest_page_cache.insert(site_id, (opt_in, recipe));
+        }
+    }
+    // 3. Newest done quota change per site_id.
+    let mut latest_quota: HashMap<String, (u64, u64)> = HashMap::new();
+    {
+        let mut stmt = c
+            .prepare(
+                "SELECT site_id, block_hard_kib, inode_hard \
+                 FROM quota_changes WHERE state='done' ORDER BY rowid ASC",
+            )
+            .map_err(u)?;
+        let mut rows = stmt.query([]).map_err(u)?;
+        while let Some(row) = rows.next().map_err(u)? {
+            let site_id: String = row.get(0).map_err(u)?;
+            let kib = observed_count(Some(row.get::<_, i64>(1).map_err(u)?))
+                .map_err(u)?
+                .unwrap_or_default();
+            let inodes = observed_count(Some(row.get::<_, i64>(2).map_err(u)?))
+                .map_err(u)?
+                .unwrap_or_default();
+            latest_quota.insert(site_id, (kib, inodes));
+        }
+    }
+    // 4. Distinct sorted proxy ports per operation_id.
+    let mut proxy_by_op: HashMap<String, Vec<u16>> = HashMap::new();
+    {
+        let mut stmt = c
+            .prepare(
+                "SELECT DISTINCT operation_id, port FROM proxy_routes ORDER BY operation_id, port",
+            )
+            .map_err(u)?;
+        let mut rows = stmt.query([]).map_err(u)?;
+        while let Some(row) = rows.next().map_err(u)? {
+            let op_id: String = row.get(0).map_err(u)?;
+            let port =
+                u16::try_from(row.get::<_, i64>(1).map_err(u)?).map_err(storage::unavailable)?;
+            proxy_by_op.entry(op_id).or_default().push(port);
+        }
+    }
+    // 5. Newest done app release per site_id.
+    let mut latest_app_release: HashMap<String, String> = HashMap::new();
+    {
+        let mut stmt = c
+            .prepare(
+                "SELECT site_id, release_id FROM app_releases WHERE state='done' ORDER BY rowid ASC",
+            )
+            .map_err(u)?;
+        let mut rows = stmt.query([]).map_err(u)?;
+        while let Some(row) = rows.next().map_err(u)? {
+            let site_id: String = row.get(0).map_err(u)?;
+            let release_id: String = row.get(1).map_err(u)?;
+            latest_app_release.insert(site_id, release_id);
+        }
+    }
     let mut statement = c
         .prepare(
-            "SELECT p.operation_id,p.site_id,p.hostname,p.state,\
-             (SELECT count(*) FROM provision_steps s WHERE s.operation_id=p.operation_id AND s.state='done'),\
-             (SELECT count(*) FROM provision_steps s WHERE s.operation_id=p.operation_id), \
-             (SELECT s.position FROM provision_steps s WHERE s.operation_id=p.operation_id AND s.state='failed' ORDER BY s.position LIMIT 1), \
-             (SELECT x.opt_in FROM ({PAGE_CACHE_CHANGES}) x JOIN operations o ON o.operation_id=x.operation_id \
-              WHERE x.site_id=p.site_id AND o.state='succeeded' ORDER BY o.rowid DESC LIMIT 1), \
-             (SELECT s.resource FROM provision_steps s WHERE s.operation_id=p.operation_id AND s.position=1), \
-             a.quota_kib, a.quota_inodes, \
-             (SELECT COALESCE(r.recipe,'litespeed_cache_793_v1') FROM ({PAGE_CACHE_CHANGES}) x JOIN operations o ON o.operation_id=x.operation_id \
-              LEFT JOIN page_cache_recipes r ON r.operation_id=x.operation_id \
-              WHERE x.site_id=p.site_id AND o.state='succeeded' ORDER BY o.rowid DESC LIMIT 1), \
-             (SELECT q.block_hard_kib FROM quota_changes q WHERE q.site_id=p.site_id AND q.state='done' ORDER BY q.rowid DESC LIMIT 1), \
-             (SELECT q.inode_hard FROM quota_changes q WHERE q.site_id=p.site_id AND q.state='done' ORDER BY q.rowid DESC LIMIT 1), \
-             (SELECT group_concat(port) FROM (SELECT DISTINCT r.port FROM proxy_routes r WHERE r.operation_id=p.operation_id ORDER BY r.port)), \
-             ia.hostname, \
-             ap.runtime, \
-             (SELECT ar.release_id FROM app_releases ar WHERE ar.site_id=p.site_id AND ar.state='done' ORDER BY ar.rowid DESC LIMIT 1) \
+            "SELECT p.operation_id,p.site_id,p.hostname,p.state,a.quota_kib,a.quota_inodes,ia.hostname,ap.runtime \
              FROM provisions p LEFT JOIN provision_adoptions a ON a.operation_id=p.operation_id \
              LEFT JOIN import_aliases ia ON ia.operation_id=p.operation_id AND ia.released=0 \
              LEFT JOIN apps ap ON ap.operation_id=p.operation_id \
-             ORDER BY p.rowid"
-                .replace("{PAGE_CACHE_CHANGES}", PAGE_CACHE_CHANGES)
-                .as_str(),
+             ORDER BY p.rowid",
         )
         .map_err(u)?;
     let provisions = statement
         .query_map([], |r| {
-            let adopted_quota = match (r.get::<_, Option<i64>>(9)?, r.get::<_, Option<i64>>(10)?) {
+            let operation_id: String = r.get(0)?;
+            let site_id: String = r.get(1)?;
+            let adopted_quota = match (r.get::<_, Option<i64>>(4)?, r.get::<_, Option<i64>>(5)?) {
                 (Some(kib), Some(inodes)) => Some((
                     observed_count(Some(kib))?.unwrap_or_default(),
                     observed_count(Some(inodes))?.unwrap_or_default(),
                 )),
                 _ => None,
             };
-            // W534 (D-088): the newest done signed quota change.
-            let changed_quota = match (r.get::<_, Option<i64>>(12)?, r.get::<_, Option<i64>>(13)?) {
-                (Some(kib), Some(inodes)) => Some((
-                    observed_count(Some(kib))?.unwrap_or_default(),
-                    observed_count(Some(inodes))?.unwrap_or_default(),
-                )),
-                _ => None,
+            let stats = step_stats.remove(&operation_id);
+            let (page_cache, page_cache_recipe) = match latest_page_cache.get(&site_id) {
+                Some((opt_in, recipe)) => (Some(*opt_in), Some(recipe.clone())),
+                None => (None, None),
             };
+            let changed_quota = latest_quota.get(&site_id).copied();
+            let proxy_ports = proxy_by_op.remove(&operation_id).unwrap_or_default();
+            let app_active_release = latest_app_release.get(&site_id).cloned();
             Ok(ObservedProvision {
-                operation_id: r.get(0)?,
-                site_id: r.get(1)?,
+                operation_id,
+                site_id,
                 hostname: r.get(2)?,
                 state: r.get(3)?,
-                steps_done: r.get(4)?,
-                steps_recorded: r.get(5)?,
-                failed_step: r.get(6)?,
-                page_cache: r.get::<_, Option<i64>>(7)?.map(|opt_in| opt_in == 1),
-                page_cache_recipe: r.get(11)?,
-                directories_resource: r.get(8)?,
+                steps_done: stats.as_ref().map_or(0, |s| s.done),
+                steps_recorded: stats.as_ref().map_or(0, |s| s.recorded),
+                failed_step: stats.as_ref().and_then(|s| s.failed),
+                page_cache,
+                page_cache_recipe,
+                directories_resource: stats.and_then(|s| s.dir_resource),
                 adopted_quota,
                 changed_quota,
-                proxy_ports: proxy_ports(r.get(14)?)?,
-                alias_hostname: r.get(15)?,
-                app_runtime: r.get(16)?,
-                app_active_release: r.get(17)?,
+                proxy_ports,
+                alias_hostname: r.get(6)?,
+                app_runtime: r.get(7)?,
+                app_active_release,
             })
         })
         .map_err(u)?
@@ -450,8 +583,7 @@ fn read_captures(c: &Connection) -> Result<Vec<ObservedCapture>, JournalError> {
         .prepare(
             "SELECT c.operation_id,c.site_id,c.state,c.snapshot_id,c.started_at,c.finished_at,m.method,r.retention_days,e.files,e.bytes,x.manifest_sha256,x.entries,x.regular_bytes,x.truncated,\
              k.label,k.reason,f.held,n.snapshot_id,z.code,l.before_days,l.after_days,l.objects,\
-             (SELECT min(retain_until) FROM capture_object_retention o WHERE o.operation_id=c.operation_id),\
-             (SELECT max(retain_until) FROM capture_object_retention o WHERE o.operation_id=c.operation_id) \
+             cor.earliest,cor.latest \
              FROM captures c LEFT JOIN capture_methods m USING(operation_id) \
              LEFT JOIN capture_retention r USING(operation_id) \
              LEFT JOIN capture_extent e USING(operation_id) \
@@ -460,7 +592,10 @@ fn read_captures(c: &Connection) -> Result<Vec<ObservedCapture>, JournalError> {
              LEFT JOIN capture_freeze f ON f.operation_id=c.operation_id \
              LEFT JOIN capture_unclaimed n ON n.operation_id=c.operation_id \
              LEFT JOIN capture_refusals z ON z.operation_id=c.operation_id \
-             LEFT JOIN capture_lock_checks l ON l.operation_id=c.operation_id ORDER BY c.rowid",
+             LEFT JOIN capture_lock_checks l ON l.operation_id=c.operation_id \
+             LEFT JOIN (SELECT operation_id, min(retain_until) AS earliest, max(retain_until) AS latest \
+                        FROM capture_object_retention GROUP BY operation_id) cor ON cor.operation_id=c.operation_id \
+             ORDER BY c.rowid",
         )
         .map_err(u)?;
     let captures = statement
@@ -587,27 +722,17 @@ pub(crate) fn authority_usage(
     window_start: i64,
 ) -> Result<AuthorityUsage, JournalError> {
     let u = storage::unavailable;
-    let total_admissions: i64 = c
+    let total_admissions = storage::admission_count(c)?;
+    let (total_ols_reloads, recent_ols_reloads): (i64, i64) = c
         .query_row(
-            &format!("SELECT count(*) FROM ({}) i", crate::signed::INTENTS),
-            [],
-            |row| row.get(0),
-        )
-        .map_err(u)?;
-    let total_ols_reloads: i64 = c
-        .query_row("SELECT count(*) FROM operations", [], |row| row.get(0))
-        .map_err(u)?;
-    let recent_ols_reloads: i64 = c
-        .query_row(
-            "SELECT count(*) FROM operations WHERE expires_at > ?1",
+            "SELECT count(*), COALESCE(sum(expires_at > ?1), 0) FROM operations",
             [window_start],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(u)?;
-    let recent_admissions: i64 = c
+    let other_recent_admissions: i64 = c
         .query_row(
             "SELECT \
-             (SELECT count(*) FROM operations WHERE expires_at > ?1) + \
              (SELECT count(*) FROM provisions WHERE state<>'adopted' AND expires_at > ?1) + \
              (SELECT count(*) FROM captures WHERE started_at >= ?1) + \
              (SELECT count(*) FROM restore_probes WHERE started_at >= ?1) + \
@@ -629,18 +754,21 @@ pub(crate) fn authority_usage(
             |row| row.get(0),
         )
         .map_err(u)?;
+    let recent_admissions = recent_ols_reloads
+        .checked_add(other_recent_admissions)
+        .ok_or(JournalError::Unavailable)?;
     let served_sites: i64 = c
         .query_row(
             "SELECT count(*) FROM provisions p WHERE p.state IN ('succeeded','adopted') \
-             AND NOT EXISTS (SELECT 1 FROM ejections e JOIN operations o ON o.operation_id=e.operation_id \
-             WHERE e.site_id=p.site_id AND o.state='succeeded')",
+             AND p.site_id NOT IN (SELECT e.site_id FROM ejections e JOIN operations o ON o.operation_id=e.operation_id \
+             WHERE o.state='succeeded')",
             [],
             |row| row.get(0),
         )
         .map_err(u)?;
     let as_u64 = |v: i64| u64::try_from(v).map_err(storage::unavailable);
     Ok(AuthorityUsage {
-        total_admissions: as_u64(total_admissions)?,
+        total_admissions,
         total_ols_reloads: as_u64(total_ols_reloads)?,
         recent_admissions: as_u64(recent_admissions)?,
         recent_ols_reloads: as_u64(recent_ols_reloads)?,
@@ -655,8 +783,9 @@ pub(crate) fn observe_authority_usage(
     epoch: &Id,
     window_start: i64,
 ) -> Result<AuthorityUsage, JournalError> {
-    let c = storage::open_read_only(directory, uid, host, epoch)?;
-    authority_usage(&c, window_start)
+    storage::with_read_only(directory, uid, host, epoch, |c| {
+        authority_usage(c, window_start)
+    })
 }
 
 fn admissions(c: &Connection) -> Result<Vec<ObservedAdmission>, JournalError> {

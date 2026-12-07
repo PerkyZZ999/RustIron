@@ -6,7 +6,7 @@ Their bundled 3.54.0 is overridden by their supported linked-library hook and an
 The host library remains unchanged.
 
 ```sh
-python3 scripts/prepare_sqlite.py --fetch
+cargo run --locked -q -p rustiron-build -- sqlite prepare --fetch
 rust-tc check
 rust-tc quick
 rust-tc doctor
@@ -16,18 +16,19 @@ Only --fetch permits downloading a missing archive.
 Normal gates verify the existing cache and fail with setup instructions if input is absent.
 There is no network download during ordinary Cargo compilation or feature checks.
 
-W145 adds an optional local native reproducibility check:
+W145 adds an optional local native reproducibility check. Since W998 the `rustiron-build` crate runs it; it links no SQLite, so it builds before the cache exists:
 
 ```sh
-systemd-run --user --wait --pipe -p MemoryMax=8G -p MemorySwapMax=0 --working-directory=$PWD /usr/bin/python3 scripts/release/sqlite_repro.py build target/repro-native-new
-python3 scripts/release/sqlite_repro.py check target/repro-native-new
+cargo build --locked -q -p rustiron-build
+systemd-run --user --wait --pipe -p MemoryMax=8G -p MemorySwapMax=0 --working-directory=$PWD $PWD/target/debug/rustiron-build sqlite repro build target/repro-native-new
+target/debug/rustiron-build sqlite repro check target/repro-native-new
 ```
 
 The `build` output path must not exist.
 The command compiles the cached, hash-verified archive twice into independent `a` and `b` directories.
 It does not fetch or reuse the normal compiled cache.
 
-`prepare(fetch, dest)` supports these explicit destinations while its CLI/default path stays the same.
+The `prepare` step takes these explicit destinations while its command and default path stay the same.
 Each output receives the existing pin and artifact checks.
 Comparison rechecks both outputs, then compares all three artifact hashes.
 

@@ -3,6 +3,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use rustiron_contracts::{Id, Timestamp, approval::Sha256Digest, local};
 use std::{
     fs::{self, File, OpenOptions},
+    io::Read,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::Path,
     sync::LazyLock,
@@ -174,18 +175,30 @@ pub(crate) fn unavailable<T>(_: T) -> JournalError {
     JournalError::Unavailable
 }
 
+static NATIVE_SQLITE_OK: LazyLock<bool> = LazyLock::new(|| {
+    let Ok(c) = Connection::open_in_memory() else {
+        return false;
+    };
+    let Ok(source) = c.query_row("SELECT sqlite_source_id()", [], |r| r.get::<_, String>(0)) else {
+        return false;
+    };
+    rusqlite::version() == "3.54.1"
+        && source
+            == "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
+});
+
+static SORTED_SCHEMA: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock::new(|| {
+    let mut expected = SCHEMA.to_vec();
+    expected.sort_unstable_by_key(|(name, _)| *name);
+    expected
+});
+
 fn native() -> Result<(), JournalError> {
-    let c = Connection::open_in_memory().map_err(unavailable)?;
-    let source: String = c
-        .query_row("SELECT sqlite_source_id()", [], |r| r.get(0))
-        .map_err(unavailable)?;
-    if rusqlite::version() != "3.54.1"
-        || source
-            != "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
-    {
-        return Err(JournalError::Unavailable);
+    if *NATIVE_SQLITE_OK {
+        Ok(())
+    } else {
+        Err(JournalError::Unavailable)
     }
-    Ok(())
 }
 
 fn check_parent(directory: &Path, uid: u32) -> Result<(), JournalError> {
@@ -193,8 +206,7 @@ fn check_parent(directory: &Path, uid: u32) -> Result<(), JournalError> {
     local::check_parent(&directory.join(DATABASE), uid).map_err(|_| JournalError::AccessDenied)
 }
 
-fn check_file(path: &Path, uid: u32) -> Result<(), JournalError> {
-    let metadata = fs::symlink_metadata(path).map_err(unavailable)?;
+fn check_metadata(metadata: &fs::Metadata, uid: u32) -> Result<(), JournalError> {
     if !metadata.is_file()
         || metadata.uid() != uid
         || metadata.mode() & 0o7777 != 0o600
@@ -206,6 +218,11 @@ fn check_file(path: &Path, uid: u32) -> Result<(), JournalError> {
         return Err(JournalError::Unavailable);
     }
     Ok(())
+}
+
+fn check_file(path: &Path, uid: u32) -> Result<(), JournalError> {
+    let metadata = fs::symlink_metadata(path).map_err(unavailable)?;
+    check_metadata(&metadata, uid)
 }
 
 fn lease(directory: &Path, create: bool, uid: u32) -> Result<File, JournalError> {
@@ -222,6 +239,8 @@ fn lease(directory: &Path, create: bool, uid: u32) -> Result<File, JournalError>
         .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
         .open(&path)
         .map_err(|_| JournalError::AccessDenied)?;
+    let metadata = file.metadata().map_err(unavailable)?;
+    check_metadata(&metadata, uid)?;
     rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
         .map_err(|_| JournalError::AccessDenied)?;
     Ok(file)
@@ -246,21 +265,91 @@ pub(crate) fn initialize_files(directory: &Path, uid: u32) -> Result<File, Journ
     Ok(lease)
 }
 
-pub(crate) fn open_files(directory: &Path, uid: u32) -> Result<File, JournalError> {
-    check_parent(directory, uid)?;
-    check_file(&directory.join(DATABASE), uid)?;
+fn check_sidecars(directory: &Path, uid: u32) -> Result<(), JournalError> {
     for name in [
         "fixture-journal.sqlite-journal",
         "fixture-journal.sqlite-wal",
         "fixture-journal.sqlite-shm",
     ] {
         match fs::symlink_metadata(directory.join(name)) {
-            Ok(_) => check_file(&directory.join(name), uid)?,
+            Ok(metadata) => check_metadata(&metadata, uid)?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(unavailable(error)),
         }
     }
-    lease(directory, false, uid)
+    Ok(())
+}
+
+pub(crate) fn open_files(directory: &Path, uid: u32) -> Result<File, JournalError> {
+    check_parent(directory, uid)?;
+    // Take the exclusive lease before inspecting sidecars so a concurrent writer
+    // unlinking `-journal` cannot turn contention into a false `Unavailable`.
+    let lock = lease(directory, false, uid)?;
+    check_file(&directory.join(DATABASE), uid)?;
+    check_sidecars(directory, uid)?;
+    Ok(lock)
+}
+
+/// Applies safe pre-read PRAGMAs before any query touches schema or pages.
+fn harden_pre_read(c: &Connection) -> Result<(), JournalError> {
+    c.busy_timeout(Duration::from_millis(250))
+        .map_err(unavailable)?;
+    for (name, value) in [
+        ("trusted_schema", "OFF"),
+        ("cell_size_check", "ON"),
+        ("temp_store", "MEMORY"),
+    ] {
+        c.pragma_update(None, name, value).map_err(unavailable)?;
+    }
+    let trusted: i64 = c
+        .pragma_query_value(None, "trusted_schema", |row| row.get(0))
+        .map_err(unavailable)?;
+    if trusted != 0 {
+        return Err(JournalError::Unavailable);
+    }
+    Ok(())
+}
+
+/// Refuses a database whose SQLite header marks WAL format (bytes 18..20 == 2)
+/// so an RW open never touches a `-shm` sidecar on a tampered file.
+fn refuse_wal_header(path: &Path) -> Result<(), JournalError> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+        .open(path)
+        .map_err(unavailable)?;
+    let mut header = [0_u8; 20];
+    let mut filled = 0;
+    while filled < header.len() {
+        match file.read(&mut header[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(unavailable(error)),
+        }
+    }
+    if filled == header.len() && (header[18] == 2 || header[19] == 2) {
+        return Err(JournalError::Unavailable);
+    }
+    Ok(())
+}
+
+fn open_read_only_raw(directory: &Path, uid: u32) -> Result<Connection, JournalError> {
+    check_parent(directory, uid)?;
+    check_file(&directory.join(DATABASE), uid)?;
+    check_sidecars(directory, uid)?;
+    let c =
+        Connection::open_with_flags(directory.join(DATABASE), flags(true)).map_err(unavailable)?;
+    harden_pre_read(&c)?;
+    c.pragma_update(None, "query_only", "ON")
+        .map_err(unavailable)?;
+    let query_only: i64 = c
+        .pragma_query_value(None, "query_only", |row| row.get(0))
+        .map_err(unavailable)?;
+    if query_only != 1 {
+        return Err(JournalError::Unavailable);
+    }
+    Ok(c)
 }
 
 /// Read-only open for display: the same ownership, schema and integrity checks
@@ -271,18 +360,28 @@ pub(crate) fn open_read_only(
     host: &Id,
     epoch: &Id,
 ) -> Result<Connection, JournalError> {
-    check_parent(directory, uid)?;
-    check_file(&directory.join(DATABASE), uid)?;
-    let c =
-        Connection::open_with_flags(directory.join(DATABASE), flags(true)).map_err(unavailable)?;
-    c.busy_timeout(Duration::from_millis(250))
-        .map_err(unavailable)?;
-    c.pragma_update(None, "query_only", "ON")
-        .map_err(unavailable)?;
-    c.pragma_update(None, "trusted_schema", "OFF")
-        .map_err(unavailable)?;
-    validate(&c, host, epoch)?;
+    let mut c = open_read_only_raw(directory, uid)?;
+    let tx = c.transaction().map_err(unavailable)?;
+    validate(&tx, host, epoch)?;
+    tx.commit().map_err(unavailable)?;
     Ok(c)
+}
+
+/// Opens the journal read-only and runs `validate` plus `read` inside one
+/// consistent read-only transaction so concurrent writes cannot tear snapshots.
+pub(crate) fn with_read_only<T>(
+    directory: &Path,
+    uid: u32,
+    host: &Id,
+    epoch: &Id,
+    read: impl FnOnce(&Connection) -> Result<T, JournalError>,
+) -> Result<T, JournalError> {
+    let mut c = open_read_only_raw(directory, uid)?;
+    let tx = c.transaction().map_err(unavailable)?;
+    validate(&tx, host, epoch)?;
+    let out = read(&tx)?;
+    tx.commit().map_err(unavailable)?;
+    Ok(out)
 }
 
 fn flags(read_only: bool) -> OpenFlags {
@@ -290,17 +389,17 @@ fn flags(read_only: bool) -> OpenFlags {
         OpenFlags::SQLITE_OPEN_READ_ONLY
     } else {
         OpenFlags::SQLITE_OPEN_READ_WRITE
-    }) | OpenFlags::SQLITE_OPEN_NOFOLLOW
+    }) | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        | OpenFlags::SQLITE_OPEN_NOFOLLOW
 }
 
 fn configure(c: &Connection) -> Result<(), JournalError> {
-    c.busy_timeout(Duration::from_millis(250))
-        .map_err(unavailable)?;
+    harden_pre_read(c)?;
     for (name, value) in [
         ("journal_mode", "DELETE"),
         ("synchronous", "EXTRA"),
         ("foreign_keys", "ON"),
-        ("trusted_schema", "OFF"),
+        ("secure_delete", "ON"),
         ("page_size", "4096"),
         ("max_page_count", "4096"),
     ] {
@@ -358,17 +457,26 @@ pub(crate) fn initialize(
 
 pub(crate) fn open(directory: &Path, host: &Id, epoch: &Id) -> Result<Connection, JournalError> {
     let path = directory.join(DATABASE);
+    refuse_wal_header(&path)?;
     // A hot rollback journal (writer killed mid-transaction, W214) can only
     // be rolled back by a read-write connection; `open_files` already held
-    // it to the database's owner/mode/link checks. SQLite rolls it back on
-    // the first read below, before validation and before any write of ours.
-    if !directory.join(format!("{DATABASE}-journal")).exists() {
-        let probe = Connection::open_with_flags(&path, flags(true)).map_err(unavailable)?;
-        validate(&probe, host, epoch)?;
-        drop(probe);
+    // it to the database's owner/mode/link checks. When no hot journal exists,
+    // keep `query_only = ON` until validation passes so corrupt or newer-schema
+    // databases are never modified, without validating the entire DB twice.
+    let hot_journal = directory.join(format!("{DATABASE}-journal")).exists();
+    let mut c = Connection::open_with_flags(path, flags(false)).map_err(unavailable)?;
+    harden_pre_read(&c)?;
+    if !hot_journal {
+        c.pragma_update(None, "query_only", "ON")
+            .map_err(unavailable)?;
     }
-    let c = Connection::open_with_flags(path, flags(false)).map_err(unavailable)?;
-    validate(&c, host, epoch)?;
+    let tx = c.transaction().map_err(unavailable)?;
+    validate(&tx, host, epoch)?;
+    tx.commit().map_err(unavailable)?;
+    if !hot_journal {
+        c.pragma_update(None, "query_only", "OFF")
+            .map_err(unavailable)?;
+    }
     configure(&c)?;
     Ok(c)
 }
@@ -379,7 +487,9 @@ pub(crate) fn open(directory: &Path, host: &Id, epoch: &Id) -> Result<Connection
 /// commit the migration.
 pub(crate) fn migrate(directory: &Path, host: &Id, epoch: &Id) -> Result<Connection, JournalError> {
     let path = directory.join(DATABASE);
+    refuse_wal_header(&path)?;
     let mut c = Connection::open_with_flags(&path, flags(false)).map_err(unavailable)?;
+    harden_pre_read(&c)?;
     let version: i64 = c
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(unavailable)?;
@@ -497,27 +607,43 @@ fn validate_version(
     if get("application_id")? != APPLICATION_ID || get("user_version")? != version {
         return Err(JournalError::Unavailable);
     }
-    let count: i64 = c
-        .query_row(
-            "SELECT count(*) FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'",
-            [],
-            |row| row.get(0),
+    let owned_sorted: Vec<(&str, &str)>;
+    let expected: &[(&str, &str)] = if version == SCHEMA_VERSION && schema.len() == SCHEMA.len() {
+        &SORTED_SCHEMA
+    } else {
+        let mut sorted = schema.to_vec();
+        sorted.sort_unstable_by_key(|(name, _)| *name);
+        owned_sorted = sorted;
+        &owned_sorted
+    };
+    let mut master = c
+        .prepare(
+            "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY name",
         )
         .map_err(unavailable)?;
-    if count != schema.len() as i64 {
-        return Err(JournalError::Unavailable);
-    }
-    for (name, sql) in schema {
-        let actual: String = c
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE name=?1",
-                [name],
-                |row| row.get(0),
-            )
+    let mut rows = master.query([]).map_err(unavailable)?;
+    let mut matched = 0;
+    while let Some(row) = rows.next().map_err(unavailable)? {
+        let Some((want_name, want_sql)) = expected.get(matched) else {
+            return Err(JournalError::Unavailable);
+        };
+        let actual_name = row
+            .get_ref(0)
+            .map_err(unavailable)?
+            .as_str()
             .map_err(unavailable)?;
-        if actual != *sql {
+        let actual_sql = row
+            .get_ref(1)
+            .map_err(unavailable)?
+            .as_str()
+            .map_err(unavailable)?;
+        if actual_name != *want_name || actual_sql != *want_sql {
             return Err(JournalError::Unavailable);
         }
+        matched += 1;
+    }
+    if matched != expected.len() {
+        return Err(JournalError::Unavailable);
     }
     let check: String = c
         .query_row("PRAGMA quick_check", [], |row| row.get(0))
@@ -602,7 +728,7 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<Operation> {
         1 => Ok(true),
         _ => Err(rusqlite::Error::InvalidQuery),
     };
-    let state = match row.get::<_, String>(15)?.as_str() {
+    let state = match row.get_ref(15)?.as_str()? {
         "intent" => RecordedState::Intent,
         "succeeded" => RecordedState::Succeeded,
         "untouched" => RecordedState::Untouched,

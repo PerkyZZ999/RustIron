@@ -1,4 +1,5 @@
 import { cpSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import tailwind from "bun-plugin-tailwind";
 
 if (existsSync("./dist")) {
@@ -57,7 +58,21 @@ for (const output of result.outputs) {
     process.exit(1);
   }
   // W683: the Console is reached over SSH tunnels without a compressing proxy.
-  writeFileSync(`${output.path}.gz`, Bun.gzipSync(text, { level: 9 }));
+  // Pre-compress both Brotli and gzip, keeping a sidecar only when strictly smaller.
+  const rawBytes = Buffer.from(text, "utf8");
+  const gz = Bun.gzipSync(rawBytes, { level: 9 });
+  if (gz.byteLength < rawBytes.byteLength) {
+    writeFileSync(`${output.path}.gz`, gz);
+  }
+  const br = brotliCompressSync(rawBytes, {
+    params: {
+      [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+      [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+    },
+  });
+  if (br.byteLength < rawBytes.byteLength) {
+    writeFileSync(`${output.path}.br`, br);
+  }
 }
 
 if (existsSync("./public")) {

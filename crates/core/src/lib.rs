@@ -62,10 +62,7 @@ impl InventoryStore {
         let lock = storage::acquire(directory)?;
         let connection = storage::open(directory)?;
         let meta = read_meta(&connection)?;
-        let records = read_sites(&connection, MAX_INVENTORY_SITES + 1, 0)?;
-        if records.len() > MAX_INVENTORY_SITES || (meta.report.is_none() && !records.is_empty()) {
-            return Err(ErrorCode::DependencyUnavailable);
-        }
+        validate_sites(&connection, meta.report.is_some())?;
         Ok(Self {
             connection,
             _lock: lock,
@@ -108,17 +105,19 @@ impl InventoryStore {
         transaction
             .execute("DELETE FROM sites", [])
             .map_err(unavailable)?;
-        for site in &snapshot.sites {
-            transaction
-                .execute(
-                    "INSERT INTO sites(site_id,name,generation) VALUES(?1,?2,?3)",
-                    params![
+        {
+            let mut insert = transaction
+                .prepare("INSERT INTO sites(site_id,name,generation) VALUES(?1,?2,?3)")
+                .map_err(unavailable)?;
+            for site in &snapshot.sites {
+                insert
+                    .execute(params![
                         site.site_id.as_str(),
                         site.name.as_str(),
                         site.configuration_generation.as_ref().map(Id::as_str)
-                    ],
-                )
-                .map_err(unavailable)?;
+                    ])
+                    .map_err(unavailable)?;
+            }
         }
         transaction.execute("UPDATE inventory_meta SET revision=?1,reported_at=?2,source='operator_report',has_snapshot=1 WHERE singleton=1",params![revision,i64::try_from(snapshot.report.reported_at.get()).map_err(unavailable)?]).map_err(unavailable)?;
         transaction.commit().map_err(unavailable)
@@ -172,9 +171,9 @@ impl InventoryStore {
             .optional()
             .map_err(unavailable)?
             .ok_or(ErrorCode::NotFound)?;
-        let site = decode_site(raw)?;
-        let configuration_generation = match &site.configuration_generation {
-            Some(value) => generation_label(value.clone(), report.reported_at),
+        let mut site = decode_site(raw)?;
+        let configuration_generation = match site.configuration_generation.take() {
+            Some(value) => generation_label(value, report.reported_at),
             None => Observation::Unknown {
                 reason: UnknownReason::NotChecked,
             },
@@ -275,16 +274,40 @@ fn decode_site((id, name, generation): RawSite) -> Result<ReportedSite, ErrorCod
             .map_err(unavailable)?,
     })
 }
+fn validate_sites(connection: &Connection, has_report: bool) -> Result<(), ErrorCode> {
+    let mut statement = connection
+        .prepare(
+            "SELECT site_id,name,generation FROM sites ORDER BY site_id COLLATE BINARY LIMIT ?1",
+        )
+        .map_err(unavailable)?;
+    let mut rows = statement
+        .query([MAX_INVENTORY_SITES + 1])
+        .map_err(unavailable)?;
+    let mut count = 0_usize;
+    while let Some(row) = rows.next().map_err(unavailable)? {
+        count += 1;
+        if count > MAX_INVENTORY_SITES || !has_report {
+            return Err(ErrorCode::DependencyUnavailable);
+        }
+        decode_site(raw_site(row).map_err(unavailable)?)?;
+    }
+    Ok(())
+}
+
 fn read_sites(
     connection: &Connection,
     limit: usize,
     offset: usize,
 ) -> Result<Vec<ReportedSite>, ErrorCode> {
-    let mut statement=connection.prepare("SELECT site_id,name,generation FROM sites ORDER BY site_id COLLATE BINARY LIMIT ?1 OFFSET ?2").map_err(unavailable)?;
-    let raw = statement
-        .query_map(params![limit, offset], raw_site)
-        .map_err(unavailable)?
-        .collect::<rusqlite::Result<Vec<_>>>()
+    let mut statement = connection
+        .prepare("SELECT site_id,name,generation FROM sites ORDER BY site_id COLLATE BINARY LIMIT ?1 OFFSET ?2")
         .map_err(unavailable)?;
-    raw.into_iter().map(decode_site).collect()
+    let mut rows = statement
+        .query(params![limit, offset])
+        .map_err(unavailable)?;
+    let mut sites = Vec::with_capacity(limit.min(MAX_INVENTORY_SITES));
+    while let Some(row) = rows.next().map_err(unavailable)? {
+        sites.push(decode_site(raw_site(row).map_err(unavailable)?)?);
+    }
+    Ok(sites)
 }

@@ -21,7 +21,7 @@ import {
 import { buildProductBackupCaptureCmd, buildProductRestoreProbeCmd } from "./cli-commands";
 import { Link } from "@/components/console/link";
 import { Download, CircleX } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { BackupRestoreActionsPanel } from "./backup-migration-wizards";
 import { isRealHost, useData } from "./data";
 import { RecoveryTabs } from "./platform-subviews";
@@ -42,10 +42,18 @@ function ReceiptCell({ receipt, live }: { receipt: string | null; live: boolean 
 
 /** W790 (v0.3 item 60): "Am I protected?" counted from each site's evidence fields. */
 function RecoveryAnswer({ data }: { data: ReturnType<typeof useData> }) {
+  const recorded = useMemo(() => {
+    const byId = new Map(data.sites.map((s) => [s.id, s]));
+    const matched: Site[] = [];
+    for (const row of data.recovery) {
+      const site = byId.get(row.siteId);
+      if (site) matched.push(site);
+    }
+    return matched;
+  }, [data.recovery, data.sites]);
   if (data.source.kind === "loading") {
     return <AnswerLine tone="unknown">Checking this server…</AnswerLine>;
   }
-  const recorded = data.recovery.flatMap((row) => data.sites.filter((s) => s.id === row.siteId));
   if (recorded.length === 0)
     return <AnswerLine tone="unknown">No backups recorded yet.</AnswerLine>;
   const proven = recorded.filter((s) => s.marks.every((m) => m === "pass")).length;
@@ -185,19 +193,30 @@ function RecoveryList() {
   const [sort, setSort] = useState<"weakest" | "name">("weakest");
   const selection = useSelection();
   const data = useData();
-  const all: RecoveryEntry[] = data.recovery.flatMap((row) => {
-    const site = data.sites.find((candidate) => candidate.id === row.siteId);
-    return site ? [{ row, site }] : [];
-  });
-  const attention = all.filter(({ site }) => weakness(site) > 0).length;
-  const rows = all
-    .filter(({ row, site }) => matches(query, site.domain, row.snapshot ?? "", row.receipt ?? ""))
-    .filter(({ site }) => recoveryFilterMatch(site, filter))
-    .sort((a, b) =>
-      sort === "name"
-        ? a.site.domain.localeCompare(b.site.domain)
-        : weakness(b.site) - weakness(a.site) || a.site.domain.localeCompare(b.site.domain),
-    );
+  const all = useMemo<RecoveryEntry[]>(() => {
+    const byId = new Map(data.sites.map((s) => [s.id, s]));
+    const out: RecoveryEntry[] = [];
+    for (const row of data.recovery) {
+      const site = byId.get(row.siteId);
+      if (site) out.push({ row, site });
+    }
+    return out;
+  }, [data.recovery, data.sites]);
+  const attention = useMemo(() => all.filter(({ site }) => weakness(site) > 0).length, [all]);
+  const rows = useMemo(
+    () =>
+      all
+        .filter(({ row, site }) =>
+          matches(query, site.domain, row.snapshot ?? "", row.receipt ?? ""),
+        )
+        .filter(({ site }) => recoveryFilterMatch(site, filter))
+        .sort((a, b) =>
+          sort === "name"
+            ? a.site.domain.localeCompare(b.site.domain)
+            : weakness(b.site) - weakness(a.site) || a.site.domain.localeCompare(b.site.domain),
+        ),
+    [all, query, filter, sort],
+  );
   const paged = usePaged(rows, `${query}|${filter}|${sort}|${all.length}`);
   const bulk = all.length > 1;
   return (

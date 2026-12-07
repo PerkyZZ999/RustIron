@@ -205,6 +205,7 @@ fn decode<T: DeserializeOwned + Serialize>(
     if interpreted != original {
         return Err(ApprovalError::InvalidMessage);
     }
-    // Hash the complete original object only after typed/semantic validation.
-    Ok((record, CanonicalObject::decode(input)?))
+    // Hash the complete original object only after typed/semantic validation,
+    // reusing the already-validated `Value` instead of re-parsing `input`.
+    Ok((record, CanonicalObject::from_validated_value(&original)?))
 }

@@ -138,6 +138,7 @@ pub(crate) fn run_backup(account: &str) -> ExitCode {
         return ExitCode::from(2);
     };
     let ok = Command::new("/usr/bin/python3")
+        .env_clear()
         .args(["-I", "-c", SQLITE_BACKUP_PY, data_s, out_s])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -159,6 +160,7 @@ pub(crate) fn run_marker(account: &str) -> ExitCode {
         return ExitCode::from(2);
     };
     let ok = Command::new("/usr/bin/python3")
+        .env_clear()
         .args(["-I", "-c", SQLITE_MARKER_PY, data_s])
         .stdin(Stdio::null())
         .stdout(Stdio::inherit())

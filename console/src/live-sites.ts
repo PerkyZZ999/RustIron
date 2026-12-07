@@ -1,14 +1,75 @@
 // W856 (item 83): the Sites view rows from the observation: status, quotas, page cache, adoption, journal, and HTTP facts.
-import type { Site, SiteJournal } from "./fixture";
-import { type Observation, type RecordedQuota } from "./live-model";
-import { captureFailure, latestMarks, outcome, utc } from "./live-format";
+import type { Mark, Site, SiteJournal } from "./fixture";
+import {
+  type Observation,
+  type Readoption,
+  type RecordedQuota,
+  evidenceFields,
+} from "./live-model";
+import { captureFailure, mark, outcome, utc } from "./live-format";
 
 export type ObservedSite = Observation["sites"][number];
 
+type SiteIndexes = {
+  latestCapture: Map<string, Observation["captures"][number]>;
+  latestProbe: Map<string, Observation["probes"][number]>;
+  latestFieldedProbe: Map<string, Observation["probes"][number]>;
+  latestPageCacheOp: Map<string, Observation["operations"][number]>;
+  adoption: Map<string, Readoption>;
+};
+
+function indexProbes(probes: Observation["probes"]) {
+  const latestProbe = new Map<string, Observation["probes"][number]>();
+  const latestFieldedProbe = new Map<string, Observation["probes"][number]>();
+  for (const item of probes) {
+    latestProbe.set(item.site_id, item);
+    if (item.fields && Object.keys(item.fields).length > 0) {
+      latestFieldedProbe.set(item.site_id, item);
+    }
+  }
+  return { latestProbe, latestFieldedProbe };
+}
+
+function indexPageCacheOps(operations: Observation["operations"]) {
+  const map = new Map<string, Observation["operations"][number]>();
+  for (const item of operations) {
+    if (item.site_id && (item.kind === "page_cache_opt_in" || item.kind === "page_cache_opt_out")) {
+      map.set(item.site_id, item);
+    }
+  }
+  return map;
+}
+
+function indexSiteAdoptions(readoptions: Readoption[] | undefined) {
+  const map = new Map<string, Readoption>();
+  for (const item of readoptions ?? []) {
+    if (
+      item.form === "site" &&
+      item.site_id &&
+      item.state === "adopted" &&
+      !map.has(item.site_id)
+    ) {
+      map.set(item.site_id, item);
+    }
+  }
+  return map;
+}
+
+function buildSiteIndexes(observation: Observation): SiteIndexes {
+  const latestCapture = new Map<string, Observation["captures"][number]>();
+  for (const item of observation.captures) latestCapture.set(item.site_id, item);
+  return {
+    latestCapture,
+    ...indexProbes(observation.probes),
+    latestPageCacheOp: indexPageCacheOps(observation.operations),
+    adoption: indexSiteAdoptions(observation.readoptions),
+  };
+}
+
 /** The newest capture or probe for a site, else its provision. */
-function lastActivity(observation: Observation, site: ObservedSite): [string, string, string] {
-  const capture = observation.captures.filter((item) => item.site_id === site.site_id).at(-1);
-  const probe = observation.probes.filter((item) => item.site_id === site.site_id).at(-1);
+function lastActivity(indexes: SiteIndexes, site: ObservedSite): [string, string, string] {
+  const capture = indexes.latestCapture.get(site.site_id);
+  const probe = indexes.latestProbe.get(site.site_id);
   const newest = [
     // W382: the outcome words of the operations page, so a settled capture
     // names its unclaimed snapshot here too.
@@ -128,14 +189,8 @@ export function quotaLimitText(quota: RecordedQuota | undefined): string {
 const quotaUsageText =
   "Not in this observation. The site export (export SITE) reads live usage with repquota.";
 
-function pageCacheText(observation: Observation, site: ObservedSite): string {
-  const latest = observation.operations
-    .filter(
-      (item) =>
-        item.site_id === site.site_id &&
-        (item.kind === "page_cache_opt_in" || item.kind === "page_cache_opt_out"),
-    )
-    .at(-1);
+function pageCacheText(indexes: SiteIndexes, site: ObservedSite): string {
+  const latest = indexes.latestPageCacheOp.get(site.site_id);
   const pending =
     latest && latest.state !== "succeeded"
       ? ` · latest change ${latest.operation_id} is ${latest.state}`
@@ -149,11 +204,9 @@ function pageCacheText(observation: Observation, site: ObservedSite): string {
   return `Not opted in (no change recorded)${pending}`;
 }
 
-function siteAdoption(observation: Observation, site: ObservedSite): SiteJournal["adoption"] {
+function siteAdoption(indexes: SiteIndexes, site: ObservedSite): SiteJournal["adoption"] {
   if (site.state !== "adopted") return null;
-  const record = (observation.readoptions ?? []).find(
-    (item) => item.form === "site" && item.site_id === site.site_id && item.state === "adopted",
-  );
+  const record = indexes.adoption.get(site.site_id);
   if (!record) return null;
   return {
     operationId: record.operation_id,
@@ -162,18 +215,23 @@ function siteAdoption(observation: Observation, site: ObservedSite): SiteJournal
   };
 }
 
-function siteJournal(observation: Observation, site: ObservedSite): SiteJournal {
+function siteJournal(indexes: SiteIndexes, site: ObservedSite): SiteJournal {
   return {
-    pageCache: pageCacheText(observation, site),
+    pageCache: pageCacheText(indexes, site),
     quotaLimit: quotaLimitText(site.quota),
     quotaUsage: quotaUsageText,
-    adoption: siteAdoption(observation, site),
+    adoption: siteAdoption(indexes, site),
   };
 }
 
+function marksFromProbe(probe: Observation["probes"][number] | undefined): Mark[] {
+  return evidenceFields.map(([key]) => mark(probe?.fields?.[key]));
+}
+
 export function liveSites(observation: Observation): Site[] {
+  const indexes = buildSiteIndexes(observation);
   return observation.sites.map((site) => {
-    const [operation, operationDetail, operationId] = lastActivity(observation, site);
+    const [operation, operationDetail, operationId] = lastActivity(indexes, site);
     return {
       id: site.site_id,
       domain: site.hostname,
@@ -182,9 +240,9 @@ export function liveSites(observation: Observation): Site[] {
       operation,
       operationDetail,
       operationHref: `/operations/${operationId}`,
-      marks: latestMarks(observation, site.site_id),
+      marks: marksFromProbe(indexes.latestFieldedProbe.get(site.site_id)),
       ...httpFact(site),
-      journal: siteJournal(observation, site),
+      journal: siteJournal(indexes, site),
     };
   });
 }

@@ -1,4 +1,5 @@
 // W858 (item 83): the Apps list, an app's inspector, and the app detail tabs.
+import { useFillKnown } from "./known-facts";
 import { APP_TABS, type AppTab } from "./app-tabs";
 import { Link } from "@/components/console/link";
 import {
@@ -29,6 +30,7 @@ import {
   buildAppLifecycleCmd,
   buildAppPackCmd,
   shellQuote,
+  buildAppProvisionCmd,
 } from "./cli-commands";
 import {
   FilterChips,
@@ -137,8 +139,8 @@ function AppRow({
       <button
         type="button"
         className="btn quiet sm relative z-10"
-        aria-pressed={open}
-        aria-label={`Inspect ${app.hostname}`}
+        aria-expanded={open}
+        aria-label={`${open ? "Close" : "Inspect"} ${app.hostname}`}
         onClick={onInspect}
       >
         {open ? "Close" : "Inspect"}
@@ -315,6 +317,7 @@ export function AppsPage() {
   const apps = allApps;
   const [selectedId, setSelectedId] = useDrawerSelection<string>();
   const selected = apps.find((a) => a.id === selectedId) ?? null;
+  const fill = useFillKnown();
 
   return (
     <Page live>
@@ -333,7 +336,14 @@ export function AppsPage() {
           icon={Layers}
           title="No modern apps deployed on this host yet"
           description="Live mode never shows mock apps. Provision a Node.js 22, Bun 1.4, or EmDash 1.6.0 app with a signed plan and it will appear here automatically."
-          command="rustiron plan create app-provision --site app1 --hostname app.example.test --runtime node_22_v1 --port 3210 --out ./req"
+          command={fill(
+            buildAppProvisionCmd({
+              siteId: "app1",
+              hostname: "app.example.test",
+              runtime: "node_22_v1",
+              port: 3210,
+            }),
+          )}
           action={
             <>
               <Link className="btn primary sm" to="/plans/new">
@@ -488,6 +498,7 @@ function AppDeploymentsTab({ app }: { app: AppRecord }) {
 }
 
 function AppConfigTab({ app }: { app: AppRecord }) {
+  const fill = useFillKnown();
   const releaseId = "<release_id>";
   const packCommand = buildAppPackCmd({
     siteId: app.siteId,
@@ -526,8 +537,9 @@ function AppConfigTab({ app }: { app: AppRecord }) {
           <h2>CLI deploy and lifecycle workflow</h2>
         </div>
         <pre className="code signed-bytes" translate="no">
-          {app.kind === "EmDash CMS"
-            ? `# Choose a new release ID and package the EmDash release off-host
+          {fill(
+            app.kind === "EmDash CMS"
+              ? `# Choose a new release ID and package the EmDash release off-host
 target/product-staging/release/rustiron-host emdash-recipe package-release --src ./app --out ./out --release-id ${shellQuote(releaseId)} --entrypoint dist/server/entry.mjs
 # Draft a deployment plan with the digests, file count, and total bytes from release-meta.json
 # For an upgrade that runs a migration, follow the EmDash upgrade runbook
@@ -537,9 +549,10 @@ ${buildAppDeployCmd({
   runtime: app.runtimeProfile,
   healthPath: app.healthPath,
 })}`
-            : `# Fill in the placeholders and pack the release off-host
+              : `# Fill in the placeholders and pack the release off-host
 ${packCommand}
-# Use deploy_plan_command from release-meta.json and set the plan validity window`}
+# Use deploy_plan_command from release-meta.json and set the plan validity window`,
+          )}
         </pre>
       </article>
     </section>
@@ -559,7 +572,7 @@ export function AppDetailPage({ appId, tab }: { appId: string; tab: AppTab }) {
   const observedApps = data.observation ? liveApps(data.observation) : [];
   const app = isLive
     ? (observedApps.find((item) => item.id === appId) ?? null)
-    : (fixtureApps.find((item) => item.id === appId) ?? fixtureApps[0] ?? null);
+    : (fixtureApps.find((item) => item.id === appId) ?? null);
   if (!app) {
     return (
       <Page live>
@@ -573,7 +586,9 @@ export function AppDetailPage({ appId, tab }: { appId: string; tab: AppTab }) {
         <div className="page-head">
           <div>
             <h1 className="mono">{appId}</h1>
-            <p className="sub">This app ID is not present in the live host observation.</p>
+            <p className="sub">
+              This app ID is not present in the {isLive ? "live host observation" : "sample data"}.
+            </p>
           </div>
           <Link className="btn sm" to="/apps">
             <Glyph icon={ArrowLeft} />

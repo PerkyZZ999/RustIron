@@ -49,8 +49,10 @@ pub fn bind(path: &Path, owner: u32) -> Result<UnixListener, ExecutorError> {
     let parent = path.parent().ok_or(ExecutorError::AccessDenied)?;
     files::open_traversable_directory(parent, owner)?;
     let listener = UnixListener::bind(path).map_err(|_| ExecutorError::Unavailable)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))
-        .map_err(|_| ExecutorError::Unavailable)?;
+    if std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660)).is_err() {
+        let _ = std::fs::remove_file(path);
+        return Err(ExecutorError::Unavailable);
+    }
     Ok(listener)
 }
 
@@ -64,11 +66,16 @@ pub struct Limits {
 }
 
 /// Default limits: an idle peer can hold at most `per_peer` read slots for
-/// one deadline each; other peers and the processor are never blocked.
+/// one deadline each; `total` stays safely within systemd `TasksMax=16`
+/// alongside the accept, processor, and bounded reply threads.
 pub const LIMITS: Limits = Limits {
-    total: 32,
+    total: 8,
     per_peer: 4,
 };
+
+/// Maximum concurrent asynchronous reply threads; excess replies fall back to
+/// inline short-timeout writes so thread creation can never exceed `TasksMax`.
+const MAX_REPLY_THREADS: usize = 4;
 
 /// How long a refusal or reply written from the accept loop may take.
 const REFUSAL_DEADLINE: Duration = Duration::from_millis(100);
@@ -101,10 +108,24 @@ impl Slots {
     }
 }
 
+struct SlotGuard {
+    slots: Arc<Mutex<Slots>>,
+    uid: u32,
+}
+
+impl Drop for SlotGuard {
+    fn drop(&mut self) {
+        if let Ok(mut slots) = self.slots.lock() {
+            slots.release(self.uid);
+        }
+    }
+}
+
 struct Pending {
     stream: UnixStream,
     uid: u32,
     frame: Result<Vec<u8>, ErrorCode>,
+    slot: SlotGuard,
 }
 
 /// W464: how often the executor looks for due certificate renewals.
@@ -124,7 +145,17 @@ pub fn serve_with(
     listener: &UnixListener,
     limits: Limits,
 ) -> Result<(), ExecutorError> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct ReplyPermit(Arc<AtomicUsize>);
+    impl Drop for ReplyPermit {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
     let slots = Arc::new(Mutex::new(Slots::default()));
+    let replies = Arc::new(AtomicUsize::new(0));
     let (queue, frames) = mpsc::sync_channel::<Pending>(limits.total.max(1));
     std::thread::scope(|scope| {
         scope.spawn(move || {
@@ -137,9 +168,26 @@ pub fn serve_with(
                     Ok(pending) => {
                         let bytes = reply_bytes(executor, pending.uid, pending.frame);
                         let mut stream = pending.stream;
-                        std::thread::spawn(move || {
-                            send(&mut stream, bytes, Instant::now() + DEADLINE)
-                        });
+                        drop(pending.slot);
+                        let permit = replies
+                            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                                (n < MAX_REPLY_THREADS).then_some(n + 1)
+                            })
+                            .ok()
+                            .map(|_| ReplyPermit(Arc::clone(&replies)));
+                        if let Some(permit) = permit {
+                            let spawned = std::thread::Builder::new()
+                                .name("executor-reply".into())
+                                .spawn(move || {
+                                    let _permit = permit;
+                                    send(&mut stream, bytes, Instant::now() + DEADLINE)
+                                });
+                            if spawned.is_err() {
+                                // `permit` and `stream` were moved and dropped on spawn failure.
+                            }
+                        } else {
+                            let _ = send(&mut stream, bytes, Instant::now() + REFUSAL_DEADLINE);
+                        }
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -156,8 +204,30 @@ pub fn serve_with(
             }
         });
         let result = loop {
-            let Ok((stream, _)) = listener.accept() else {
-                break Err(ExecutorError::Unavailable);
+            let stream = match listener.accept() {
+                Ok((stream, _)) => stream,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::Interrupted
+                            | std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error)
+                    if matches!(
+                        error.raw_os_error(),
+                        Some(code)
+                            if code == rustix::io::Errno::MFILE.raw_os_error()
+                                || code == rustix::io::Errno::NFILE.raw_os_error()
+                    ) =>
+                {
+                    std::thread::sleep(Duration::from_millis(25));
+                    continue;
+                }
+                Err(_) => break Err(ExecutorError::Unavailable),
             };
             dispatch(stream, limits, &slots, &queue);
         };
@@ -182,20 +252,33 @@ fn dispatch(
         refuse(&mut stream, ExecutorError::Unavailable);
         return;
     }
-    let slots = Arc::clone(slots);
+    let slot = SlotGuard {
+        slots: Arc::clone(slots),
+        uid,
+    };
     let queue = queue.clone();
-    std::thread::spawn(move || {
-        let frame = local::read_frame(
-            &mut stream,
-            MAX_REQUEST_BYTES,
-            ErrorCode::RequestTooLarge,
-            Instant::now() + DEADLINE,
-        );
-        if let Ok(mut slots) = slots.lock() {
-            slots.release(uid);
-        }
-        let _ = queue.send(Pending { stream, uid, frame });
-    });
+    let spawned = std::thread::Builder::new()
+        .name("executor-read".into())
+        .spawn(move || {
+            let frame = local::read_frame(
+                &mut stream,
+                MAX_REQUEST_BYTES,
+                ErrorCode::RequestTooLarge,
+                Instant::now() + DEADLINE,
+            );
+            if let Err(mpsc::TrySendError::Full(mut pending)) = queue.try_send(Pending {
+                stream,
+                uid,
+                frame,
+                slot,
+            }) {
+                refuse(&mut pending.stream, ExecutorError::Unavailable);
+            }
+        });
+    if spawned.is_err() {
+        // `slot` was moved into the closure and dropped, freeing the slot;
+        // `stream` was also moved and closed cleanly.
+    }
 }
 
 fn refuse(stream: &mut UnixStream, error: ExecutorError) {
@@ -257,24 +340,37 @@ fn reply_bytes(
     peer_uid: u32,
     frame: Result<Vec<u8>, ErrorCode>,
 ) -> Option<Vec<u8>> {
-    match frame {
-        Ok(frame) => match decode_status_query(&frame) {
+    let Ok(frame) = frame else {
+        return serde_json::to_vec(&error_reply(None, ExecutorError::InvalidRequest)).ok();
+    };
+    match rustiron_contracts::draft::peek_method(&frame).as_deref() {
+        Some("operation_status") => match decode_status_query(&frame) {
             Ok(query) => serde_json::to_vec(&status_query(executor, peer_uid, query)),
             Err(error) => match status_query_request_id(&frame) {
                 Ok(request_id) => serde_json::to_vec(&serde_json::json!({
                     "schema_version": 1, "request_id": request_id, "status": "error",
                     "data": null, "error": error.api_error(),
                 })),
-                Err(_) => match decode_evidence_query(&frame) {
-                    Ok(query) => serde_json::to_vec(&evidence_query(executor, peer_uid, query)),
-                    Err(_) => match bare_query(executor, peer_uid, &frame) {
-                        Some(reply) => serde_json::to_vec(&reply),
-                        None => serde_json::to_vec(&process(executor, &frame, peer_uid)),
-                    },
-                },
+                Err(_) => serde_json::to_vec(&process(executor, &frame, peer_uid)),
             },
         },
-        Err(_) => serde_json::to_vec(&error_reply(None, ExecutorError::InvalidRequest)),
+        Some("evidence_export") => match decode_evidence_query(&frame) {
+            Ok(query) => serde_json::to_vec(&evidence_query(executor, peer_uid, query)),
+            Err(_) => serde_json::to_vec(&process(executor, &frame, peer_uid)),
+        },
+        Some("site_records") => {
+            match rustiron_contracts::execution::decode_site_records_query(&frame) {
+                Ok(query) => serde_json::to_vec(&site_records_query(executor, peer_uid, query)),
+                Err(_) => serde_json::to_vec(&process(executor, &frame, peer_uid)),
+            }
+        }
+        Some("host_summary") => {
+            match rustiron_contracts::summary::decode_host_summary_query(&frame) {
+                Ok(query) => return host_summary_reply_bytes(executor, peer_uid, query),
+                Err(_) => serde_json::to_vec(&process(executor, &frame, peer_uid)),
+            }
+        }
+        _ => serde_json::to_vec(&process(executor, &frame, peer_uid)),
     }
     .ok()
 }
@@ -661,24 +757,13 @@ fn evidence_query(
     }
 }
 
-/// D-103 (W778), D-104 (W779): the read queries without parameters; None
-/// when the frame is neither, so it is read as a submission.
-fn bare_query(executor: &Executor, peer_uid: u32, frame: &[u8]) -> Option<serde_json::Value> {
-    if let Ok(query) = rustiron_contracts::execution::decode_site_records_query(frame) {
-        return Some(site_records_query(executor, peer_uid, query));
-    }
-    rustiron_contracts::summary::decode_host_summary_query(frame)
-        .ok()
-        .map(|query| host_summary_query(executor, peer_uid, query))
-}
-
-/// D-104 (W779): the bounded host summary. Same peer check as status; an
-/// answer over the response limit is refused, never cut.
-fn host_summary_query(
+/// D-104 (W779): the bounded host summary serialized directly in one pass.
+/// Same peer check as status; an answer over the response limit is refused, never cut.
+fn host_summary_reply_bytes(
     executor: &Executor,
     peer_uid: u32,
     query: rustiron_contracts::summary::HostSummaryQuery,
-) -> serde_json::Value {
+) -> Option<Vec<u8>> {
     let result = (|| {
         executor
             .authorize_status_peer(peer_uid)
@@ -689,23 +774,47 @@ fn host_summary_query(
         let summary = executor
             .host_summary()
             .map_err(|_| ErrorCode::DependencyUnavailable)?;
-        let value = serde_json::to_value(&summary).map_err(|_| ErrorCode::DependencyUnavailable)?;
+        let encoded =
+            serde_json::to_string(&summary).map_err(|_| ErrorCode::DependencyUnavailable)?;
         // Leave room for the reply envelope around the value.
-        if value.to_string().len() > rustiron_contracts::MAX_RESPONSE_BYTES - 1024 {
+        if encoded.len() > rustiron_contracts::MAX_RESPONSE_BYTES - 1024 {
             return Err(ErrorCode::DependencyUnavailable);
         }
-        Ok(value)
+        serde_json::value::RawValue::from_string(encoded)
+            .map_err(|_| ErrorCode::DependencyUnavailable)
     })();
     match result {
-        Ok(value) => serde_json::json!({
-            "schema_version": 1, "request_id": query.request_id, "status": "ok",
-            "data": {"kind": "host_summary", "value": value},
-            "error": null,
-        }),
-        Err(error) => serde_json::json!({
+        Ok(raw_value) => {
+            #[derive(serde::Serialize)]
+            struct Data<'a> {
+                kind: &'static str,
+                value: &'a serde_json::value::RawValue,
+            }
+            #[derive(serde::Serialize)]
+            struct Envelope<'a> {
+                schema_version: u16,
+                request_id: &'a Id,
+                status: &'static str,
+                data: Data<'a>,
+                error: Option<()>,
+            }
+            serde_json::to_vec(&Envelope {
+                schema_version: 1,
+                request_id: &query.request_id,
+                status: "ok",
+                data: Data {
+                    kind: "host_summary",
+                    value: &raw_value,
+                },
+                error: None,
+            })
+            .ok()
+        }
+        Err(error) => serde_json::to_vec(&serde_json::json!({
             "schema_version": 1, "request_id": query.request_id, "status": "error",
             "data": null, "error": rustiron_contracts::ApiError::new(error),
-        }),
+        }))
+        .ok(),
     }
 }
 
@@ -783,7 +892,7 @@ fn status_query(executor: &Executor, peer_uid: u32, query: StatusQuery) -> serde
             stored_outcome::<AppLifecycle>(executor, id),
             stored_outcome::<Renewal>(executor, id),
         ];
-        let readopted = matches!(executor.readoption_status(id), Ok(Some(_)));
+        let readopted = matches!(candidates[4], Ok(Some(_)));
         let mut found = None;
         for (index, candidate) in candidates.into_iter().enumerate() {
             if readopted && index == 1 {

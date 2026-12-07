@@ -27,27 +27,30 @@ export function createAliasRoutes(core: MailCore) {
         message: "A forwarder cannot point to its own address. Choose another destination.",
       });
     }
-    if (db.query("SELECT id FROM mailboxes WHERE email = ?").get(source)) {
-      return jsonReply(409, {
-        error: "ADDRESS_IS_MAILBOX",
-        message: `${source} is a mailbox. A forwarder with this address would take its mail; choose another source.`,
-      });
-    }
-    if (db.query("SELECT id FROM mail_aliases WHERE source = ?").get(source)) {
-      return jsonReply(409, {
-        error: "ALIAS_EXISTS",
-        message: `Forwarder for ${source} already exists.`,
-      });
-    }
     const domain = source.split("@")[1] ?? "";
     const now = new Date().toISOString();
     const id = `al_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    db.transaction(() => {
+    const insertAlias = db.transaction((): Response | null => {
+      if (db.query("SELECT id FROM mailboxes WHERE email = ?").get(source)) {
+        return jsonReply(409, {
+          error: "ADDRESS_IS_MAILBOX",
+          message: `${source} is a mailbox. A forwarder with this address would take its mail; choose another source.`,
+        });
+      }
+      if (db.query("SELECT id FROM mail_aliases WHERE source = ?").get(source)) {
+        return jsonReply(409, {
+          error: "ALIAS_EXISTS",
+          message: `Forwarder for ${source} already exists.`,
+        });
+      }
       ensureDomain(domain, now);
       db.query(
         "INSERT INTO mail_aliases (id, source, domain, destination, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
       ).run(id, source, domain, destination, now);
-    })();
+      return null;
+    });
+    const conflict = insertAlias.immediate();
+    if (conflict) return conflict;
     return jsonReply(201, {
       ok: true,
       alias: {
@@ -67,10 +70,10 @@ export function createAliasRoutes(core: MailCore) {
     if (guard) return guard;
     const id = extractTailId(req.url, "/api/mail/aliases/");
     if (!id) return jsonReply(400, { error: "INVALID_ID" });
-    if (!db.query("SELECT id FROM mail_aliases WHERE id = ?").get(id)) {
+    const deleted = db.query("DELETE FROM mail_aliases WHERE id = ?").run(id);
+    if (deleted.changes === 0) {
       return jsonReply(404, { error: "NOT_FOUND" });
     }
-    db.query("DELETE FROM mail_aliases WHERE id = ?").run(id);
     return jsonReply(200, { ok: true, deleted: id });
   }
 

@@ -1,10 +1,15 @@
 use std::{
-    os::unix::fs::MetadataExt,
+    fs::OpenOptions,
+    io::Read,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
+
+use rustiron_contracts::approval::Sha256Digest;
+use sha2::{Digest, Sha256};
 
 use super::{Failure, Policy, files, hash};
 
@@ -14,6 +19,37 @@ const MAX_VERIFIER_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SIGNATURE_BYTES: usize = 16 * 1024;
 const MAX_KEY_POLICY_BYTES: usize = 64 * 1024;
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn verifier_sha256(binary: &Path) -> Result<Sha256Digest, Failure> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+        .open(binary)
+        .map_err(|_| Failure::dependency())?;
+    let metadata = file.metadata().map_err(|_| Failure::dependency())?;
+    if !metadata.is_file()
+        || metadata.uid() != 0
+        || metadata.mode() & 0o022 != 0
+        || metadata.len() > MAX_VERIFIER_BYTES as u64
+    {
+        return Err(Failure::dependency());
+    }
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 16 * 1024];
+    let mut total = 0_usize;
+    loop {
+        let count = file.read(&mut buffer).map_err(|_| Failure::dependency())?;
+        if count == 0 {
+            break;
+        }
+        total = total.saturating_add(count);
+        if total > MAX_VERIFIER_BYTES {
+            return Err(Failure::dependency());
+        }
+        hasher.update(&buffer[..count]);
+    }
+    Ok(Sha256Digest::from_bytes(hasher.finalize().into()))
+}
 
 pub(super) struct SignatureFiles {
     pub signature: PathBuf,
@@ -32,12 +68,7 @@ pub(super) fn verify(
     paths: &SignatureFiles,
 ) -> Result<SignatureEvidence, Failure> {
     let binary = Path::new(VERIFIER);
-    let metadata = std::fs::symlink_metadata(binary).map_err(|_| Failure::dependency())?;
-    if !metadata.is_file()
-        || metadata.uid() != 0
-        || metadata.mode() & 0o022 != 0
-        || hash(&files::read(binary, MAX_VERIFIER_BYTES)?) != policy.verifier_sha256.as_str()
-    {
+    if verifier_sha256(binary)? != policy.verifier_sha256 {
         return Err(Failure::dependency());
     }
     let signature = files::read(&paths.signature, MAX_SIGNATURE_BYTES)?;

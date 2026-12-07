@@ -9,9 +9,8 @@
 
 use std::{
     collections::BTreeMap,
-    fs::OpenOptions,
+    fs::File,
     io::{self, Write as _},
-    os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -167,24 +166,60 @@ fn convert(zip: &[u8], list: &[u8], pins: &Pins<'_>) -> io::Result<Vec<u8>> {
 }
 
 fn write_new(path: &Path, data: &[u8]) -> io::Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o644)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(path)
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::AlreadyExists => io::Error::other("output file exists"),
-            _ => error,
-        })?;
-    file.write_all(data)?;
-    file.set_permissions(std::fs::Permissions::from_mode(0o644))?;
-    file.sync_all()
+    use rustix::{
+        fs::{self, AtFlags, Mode, OFlags, RenameFlags},
+        io::Errno,
+    };
+
+    let parent_path = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let final_name = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("output path has no file name"))?;
+    let parent = fs::open(
+        parent_path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    if fs::statat(&parent, final_name, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
+        return Err(io::Error::other("output file exists"));
+    }
+    let staged = crate::workspace::unique_name(".rustiron-pagecache-")?;
+    let fd = fs::openat(
+        &parent,
+        staged.as_str(),
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    )?;
+    let result = (|| -> io::Result<()> {
+        let mut file = File::from(fd);
+        file.write_all(data)?;
+        fs::fchmod(&file, Mode::from_raw_mode(0o644))?;
+        file.sync_all()?;
+        match fs::renameat_with(
+            &parent,
+            staged.as_str(),
+            &parent,
+            final_name,
+            RenameFlags::NOREPLACE,
+        ) {
+            Ok(()) => fs::fsync(&parent).map_err(Into::into),
+            Err(Errno::EXIST) => Err(io::Error::other("output file exists")),
+            Err(error) => Err(error.into()),
+        }
+    })();
+    if result.is_err() {
+        let _ = fs::unlinkat(&parent, staged.as_str(), AtFlags::empty());
+    }
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::{Cursor, Read as _};
+    use std::os::unix::fs::PermissionsExt as _;
 
     use serde_json::json;
     use zip::{ZipWriter, write::SimpleFileOptions};

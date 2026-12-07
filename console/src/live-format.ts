@@ -9,7 +9,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Mark, OperationRow } from "./fixture";
-import { type Field, type Observation, type Readoption, evidenceFields } from "./live-model";
+import { type Field, type Observation, type Readoption } from "./live-model";
 import { type ObservedSite } from "./live-sites";
 
 const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -31,14 +31,6 @@ export function mark(field: Field | undefined): Mark {
   if (field?.status === "fail") return "fail";
   if (field?.status === "unknown") return "unknown";
   return "not_run";
-}
-
-/** The newest finished probe's fields; a running or fieldless probe proves nothing. */
-export function latestMarks(observation: Observation, siteId: string): Mark[] {
-  const probe = observation.probes
-    .filter((item) => item.site_id === siteId && item.fields && Object.keys(item.fields).length)
-    .at(-1);
-  return evidenceFields.map(([key]) => mark(probe?.fields?.[key]));
 }
 
 export type Outcome = { outcome: string; kind: OperationRow["kind"]; icon: LucideIcon };

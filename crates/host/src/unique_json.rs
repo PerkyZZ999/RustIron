@@ -5,7 +5,7 @@ use std::fmt;
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
-pub(crate) fn parse(bytes: &[u8]) -> serde_json::Result<Value> {
+pub fn parse(bytes: &[u8]) -> serde_json::Result<Value> {
     let mut source = serde_json::Deserializer::from_slice(bytes);
     let value = Unique.deserialize(&mut source)?;
     source.end()?;
@@ -49,6 +49,10 @@ impl<'de> Visitor<'de> for Unique {
 
     fn visit_str<E: de::Error>(self, value: &str) -> Result<Value, E> {
         Ok(Value::String(value.to_owned()))
+    }
+
+    fn visit_string<E: de::Error>(self, value: String) -> Result<Value, E> {
+        Ok(Value::String(value))
     }
 
     fn visit_unit<E: de::Error>(self) -> Result<Value, E> {

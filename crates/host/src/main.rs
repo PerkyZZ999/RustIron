@@ -4,8 +4,8 @@ mod advisory_watch;
 mod app_pack;
 mod assemble;
 mod check_docs;
-mod command;
 mod conflicts;
+mod console_backup;
 mod dns_zone_sets;
 mod emdash_migration;
 mod emdash_recipe;
@@ -21,18 +21,14 @@ mod offline;
 mod packaging_tests;
 mod prerequisites;
 mod public_export;
-mod receipt_check;
 mod release;
 mod sbom;
-mod sshsig;
 mod target;
 mod uninstall;
-mod unique_json;
 mod update;
 mod updater;
 mod wizard;
 mod wordpress_recipe;
-mod workspace;
 
 use std::{
     ffi::OsStr,
@@ -42,7 +38,9 @@ use std::{
 };
 
 use clap::{Args, CommandFactory, Parser, Subcommand, error::ErrorKind};
-use rustiron_host::staged_payload::StagedPayload;
+use rustiron_host::{
+    command, receipt_check, sshsig, staged_payload::StagedPayload, unique_json, workspace,
+};
 
 #[derive(Parser)]
 #[command(about = "Rustiron host tools")]
@@ -101,6 +99,8 @@ enum HostCommand {
     UninstallProduct(uninstall::Removal),
     /// Inspect the installed release and check signed release channels.
     Updater(updater::Updater),
+    /// Copy, check, or restore the Console's own SQLite state (item 170).
+    ConsoleBackup(console_backup::ConsoleBackup),
     /// Pack, sign, verify, or index release artifacts off-host.
     ReleaseBundle(updater::ReleaseBundle),
     /// Build or audit an offline public repository snapshot.
@@ -185,6 +185,7 @@ fn main() -> ExitCode {
             args.run()
         }
         HostCommand::Updater(args) => args.run(),
+        HostCommand::ConsoleBackup(args) => args.run(),
         HostCommand::StageJobTools(args) => args.run(),
         HostCommand::ReleaseBundle(args) => args.run(),
         HostCommand::ExportPublic(args) => args.run(),

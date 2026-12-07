@@ -9,10 +9,7 @@ use std::{
 
 use rustix::rand::{GetRandomFlags, getrandom};
 
-pub(crate) fn run<T>(
-    parent: &Path,
-    use_workspace: impl FnOnce(&Path) -> io::Result<T>,
-) -> io::Result<T> {
+pub fn run<T>(parent: &Path, use_workspace: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
     let path = create(parent)?;
     let result = use_workspace(&path);
     match (result, fs::remove_dir_all(&path)) {
@@ -24,14 +21,14 @@ pub(crate) fn run<T>(
     }
 }
 
-pub(crate) fn create(parent: &Path) -> io::Result<std::path::PathBuf> {
+pub fn create(parent: &Path) -> io::Result<std::path::PathBuf> {
     let path = parent.join(unique_name("rustiron-updater-work-")?);
     DirBuilder::new().mode(0o700).create(&path)?;
     Ok(path)
 }
 
 /// Return `prefix` followed by 128 random bits in hex, for a new private name.
-pub(crate) fn unique_name(prefix: &str) -> io::Result<String> {
+pub fn unique_name(prefix: &str) -> io::Result<String> {
     let mut nonce = [0; 16];
     if getrandom(&mut nonce, GetRandomFlags::empty())? != nonce.len() {
         return Err(io::Error::other(format!("short random read for {prefix}")));

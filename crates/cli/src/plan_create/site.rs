@@ -135,6 +135,62 @@ pub(crate) struct ConfigActivate {
     pub expires_at: u64,
     pub compensation_until: u64,
     pub limitations: Vec<String>,
+    pub page_cache: Option<PageCacheChange>,
+}
+
+/// Item 181: the page-cache change a `config_activate` plan may carry
+/// (schema 2 opt-in, schema 3 opt-out), as in the page-cache runbook.
+#[derive(clap::Args)]
+pub(crate) struct PageCacheArgs {
+    /// Turn the page cache on for this served site (plan schema 2).
+    #[arg(
+        long,
+        conflicts_with = "page_cache_off",
+        requires = "page_cache_recipe_digest"
+    )]
+    page_cache_on: Option<String>,
+    /// Turn the page cache off for this served site (plan schema 3).
+    #[arg(long)]
+    page_cache_off: Option<String>,
+    /// The recipe of the opt-in.
+    #[arg(long, default_value = "litespeed_cache_793_cache_on_v1")]
+    page_cache_recipe: String,
+    /// SHA-256 of the executor's recipe manifest; needed to turn the cache on.
+    #[arg(long, requires = "page_cache_on")]
+    page_cache_recipe_digest: Option<String>,
+}
+
+pub(crate) enum PageCacheChange {
+    On {
+        site_id: String,
+        recipe_id: String,
+        recipe_digest: String,
+    },
+    Off {
+        site_id: String,
+        recipe_id: String,
+    },
+}
+
+impl PageCacheArgs {
+    pub(crate) fn change(self) -> Option<PageCacheChange> {
+        match (
+            self.page_cache_on,
+            self.page_cache_off,
+            self.page_cache_recipe_digest,
+        ) {
+            (Some(site_id), None, Some(recipe_digest)) => Some(PageCacheChange::On {
+                site_id,
+                recipe_id: self.page_cache_recipe,
+                recipe_digest,
+            }),
+            (None, Some(site_id), None) => Some(PageCacheChange::Off {
+                site_id,
+                recipe_id: self.page_cache_recipe,
+            }),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn config_activate(request: ConfigActivate) -> ExitCode {
@@ -171,6 +227,29 @@ pub(crate) fn config_activate(request: ConfigActivate) -> ExitCode {
             "limitations": limitations,
         }),
     );
+    let mut draft = draft;
+    match request.page_cache {
+        Some(PageCacheChange::On {
+            site_id,
+            recipe_id,
+            recipe_digest,
+        }) => {
+            draft["schema_version"] = 2.into();
+            draft["page_cache"] = serde_json::json!({
+                "site_id": site_id,
+                "recipe_id": recipe_id,
+                "recipe_digest": recipe_digest,
+            });
+        }
+        Some(PageCacheChange::Off { site_id, recipe_id }) => {
+            draft["schema_version"] = 3.into();
+            draft["page_cache_opt_out"] = serde_json::json!({
+                "site_id": site_id,
+                "recipe_id": recipe_id,
+            });
+        }
+        None => {}
+    }
     emit_canonical(&draft)
 }
 

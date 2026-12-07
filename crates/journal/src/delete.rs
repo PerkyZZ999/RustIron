@@ -249,8 +249,11 @@ fn basis_holds(
     Ok(capture_site == site
         && state == "succeeded"
         && !newer
+        && finished >= 0
         && finished <= now
-        && now - finished <= DELETE_CAPTURE_MAX_AGE_SECONDS as i64)
+        && now
+            .checked_sub(finished)
+            .is_some_and(|age| age <= DELETE_CAPTURE_MAX_AGE_SECONDS as i64))
 }
 
 /// Every deletion belongs to a `deleted` provision and names a capture of

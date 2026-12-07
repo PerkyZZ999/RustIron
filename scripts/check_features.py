@@ -33,9 +33,8 @@ def main() -> None:
         for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
             shutil.copy2(ROOT / name, isolated / name)
         shutil.copytree(ROOT / "crates", isolated / "crates", symlinks=True)
-        observer = Path("packaging/console/rustiron-console-observe")
-        (isolated / observer.parent).mkdir(parents=True)
-        shutil.copy2(ROOT / observer, isolated / observer)
+        # The install wizard embeds these packaged scripts with include_str!.
+        shutil.copytree(ROOT / "packaging/console", isolated / "packaging/console")
         if (ROOT / ".cargo").exists():
             shutil.copytree(ROOT / ".cargo", isolated / ".cargo", symlinks=True)
         (isolated / "target").mkdir(exist_ok=True)

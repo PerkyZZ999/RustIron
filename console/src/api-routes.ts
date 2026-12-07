@@ -2,11 +2,13 @@
 // table. The server and the browser gate both serve this table, so the gate
 // runs the same route policy as production.
 import type { ConsoleRole, createConsoleAuthBackend } from "./auth-backend";
-import type { createReadOnlyBackendHandlers } from "./backend-server";
+import type { PeerSource } from "./auth-shared";
+import { type createReadOnlyBackendHandlers, HSTS_HEADER } from "./backend-server";
 import type { createMailBackend } from "./mail-backend";
 import type { createWriteBackendHandlers } from "./write-backend";
 
 type Handler = (req: Request) => Response | Promise<Response>;
+type RouteHandler = (req: Request, server?: PeerSource) => Response | Promise<Response>;
 
 /** The backends the route table serves. */
 export type ApiBackends = {
@@ -35,32 +37,55 @@ const WRITERS: ConsoleRole[] = ["admin", "operator"];
  * route needs a session once an Admin exists; writes need an Admin or Operator.
  * In production the observation and mail state also need the first Admin.
  */
-export function consoleApiRoutes(backends: ApiBackends, options: { production: boolean }) {
+export function consoleApiRoutes(
+  backends: ApiBackends,
+  options: { production: boolean; hsts?: boolean },
+) {
   const { auth, readOnly, write, mail, hostLogs, agentSessions } = backends;
+  const hsts = Boolean(options.hsts);
 
-  function protect(handler: Handler, roles?: ConsoleRole[], requireInitialized = true): Handler {
-    return async (req) => {
+  function wrap(handler: RouteHandler): RouteHandler {
+    if (!hsts) return handler;
+    return async (req, server) => {
+      const res = await handler(req, server);
+      if (res.headers.has("strict-transport-security")) return res;
+      const headers = new Headers(res.headers);
+      headers.set("strict-transport-security", HSTS_HEADER);
+      return new Response(res.body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      });
+    };
+  }
+
+  function protect(
+    handler: Handler,
+    roles?: ConsoleRole[],
+    requireInitialized = true,
+  ): RouteHandler {
+    return wrap(async (req) => {
       const check = await auth.requireSession(req, roles, { requireInitialized });
       if ("error" in check) return check.error;
       return handler(req);
-    };
+    });
   }
 
   // W635 (M-17): unauthenticated /api/backend/status returns capability flags only,
   // withholding Coordinator Doctor OS/kernel/profile metadata until authenticated.
-  async function backendStatus(req: Request): Promise<Response> {
+  const backendStatus: RouteHandler = wrap(async (req) => {
     const check = await auth.requireSession(req, undefined, { requireInitialized: true });
     if ("error" in check) return readOnly.publicStatus(req);
     return readOnly.status(req);
-  }
+  });
 
   return {
-    "/api/auth/*": auth.handleAuth,
-    "/api/accounts/status": auth.status,
-    "/api/accounts/setup": auth.setupAdmin,
-    "/api/accounts/users": auth.usersCollection,
-    "/api/accounts/users/:userId": auth.mutateUser,
-    "/api/accounts/sessions/revoke-others": auth.revokeOtherSessions,
+    "/api/auth/*": wrap(auth.handleAuth),
+    "/api/accounts/status": wrap(auth.status),
+    "/api/accounts/setup": wrap(auth.setupAdmin),
+    "/api/accounts/users": wrap(auth.usersCollection),
+    "/api/accounts/users/:userId": wrap(auth.mutateUser),
+    "/api/accounts/sessions/revoke-others": wrap(auth.revokeOtherSessions),
     // v0.4 item 96 (owner): sign-ins carry emails and addresses, so Viewers do not see them.
     "/api/activity/sign-ins": protect(auth.signInEvents, WRITERS),
     "/api/activity/agent-sessions": protect(agentSessions, WRITERS),
@@ -73,6 +98,7 @@ export function consoleApiRoutes(backends: ApiBackends, options: { production: b
     "/api/host/logs": protect(hostLogs),
     // W663-C3: in production no host data is readable before the first Admin exists.
     "/api/observation": protect(readOnly.observation, undefined, options.production),
+    "/api/host/update-check": protect(readOnly.updateCheck, undefined, options.production),
     "/api/backend/status": backendStatus,
     "/api/coordinator/live": protect(readOnly.coordinatorLive),
     "/api/coordinator/doctor": protect(readOnly.coordinatorDoctor),

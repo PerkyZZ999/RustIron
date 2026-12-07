@@ -109,10 +109,10 @@ impl Pack {
                 if output_file.metadata()?.len() > MAX_BYTES as u64 {
                     return Err(io::Error::other("bundle exceeds compressed byte limit"));
                 }
-                let hash = digest(output_file)?;
-                output::write_result(&sha_path, format!("{hash}  {name}\n").as_bytes())?;
-                Ok(hash)
+                digest(output_file)
             })?;
+            // Publish .sha256 only after the bundle itself has atomically committed.
+            output::write_result(&sha_path, format!("{bundle_sha256}  {name}\n").as_bytes())?;
             Ok(json!({
                 "bundle_path": path, "sha256_path": sha_path,
                 "bundle_sha256": bundle_sha256, "metadata": metadata,
@@ -164,7 +164,7 @@ impl Pack {
 }
 
 struct Archive<'a> {
-    tar: tar::Builder<GzEncoder<&'a mut File>>,
+    tar: tar::Builder<GzEncoder<io::BufWriter<&'a mut File>>>,
     members: usize,
     bytes: u64,
 }
@@ -172,11 +172,10 @@ struct Archive<'a> {
 impl<'a> Archive<'a> {
     fn new(file: &'a mut File) -> Self {
         Self {
-            tar: tar::Builder::new(
-                GzBuilder::new()
-                    .mtime(0)
-                    .write(file, Compression::default()),
-            ),
+            tar: tar::Builder::new(GzBuilder::new().mtime(0).write(
+                io::BufWriter::with_capacity(64 * 1024, file),
+                Compression::default(),
+            )),
             members: 0,
             bytes: 0,
         }
@@ -263,4 +262,35 @@ fn digest(file: &mut File) -> io::Result<String> {
     let digest = sha256(file.try_clone()?)?;
     file.rewind()?;
     Ok(digest)
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::{Args as _, Command};
+
+    use super::Pack;
+
+    /// W836: the bundle's default journal schema is the journal's own `SCHEMA_VERSION`.
+    #[test]
+    fn the_default_journal_schema_matches_the_journal_crate() {
+        let command = Pack::augment_args(Command::new("pack"));
+        let default = command
+            .get_arguments()
+            .find(|argument| argument.get_id() == "journal_schema_version")
+            .unwrap()
+            .get_default_values()[0]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let storage = include_str!("../../../../journal/src/storage.rs");
+        let line = storage
+            .lines()
+            .find(|line| line.starts_with("const SCHEMA_VERSION: i64 = "))
+            .unwrap();
+        assert_eq!(
+            line.trim_start_matches("const SCHEMA_VERSION: i64 = ")
+                .trim_end_matches(';'),
+            default
+        );
+    }
 }

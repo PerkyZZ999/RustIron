@@ -1,6 +1,6 @@
 //! `plan create` emits a closed plan and does not observe or sign.
 
-use rustiron_contracts::approval::PreparedPlan;
+use rustiron_contracts::approval::{OlsPlan, PageCacheRecipe, PreparedPlan};
 use std::{fs, process::Command};
 
 const FIXTURE: &str = concat!(
@@ -336,6 +336,10 @@ fn a_stale_or_malformed_create_is_refused_without_a_plan() {
 }
 
 fn activate(sites: &[&str], observed_at: &str) -> std::process::Output {
+    activate_with(sites, observed_at, &[])
+}
+
+fn activate_with(sites: &[&str], observed_at: &str, extra: &[&str]) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rustiron"));
     command.args([
         "plan",
@@ -369,6 +373,7 @@ fn activate(sites: &[&str], observed_at: &str) -> std::process::Output {
     for site in sites {
         command.args(["--site-id", site]);
     }
+    command.args(extra);
     command.output().unwrap()
 }
 
@@ -645,4 +650,67 @@ fn a_wide_or_malformed_probe_is_refused_without_a_plan() {
     let bad = probe("NOT-A-SNAPSHOT", "2000");
     assert_eq!(bad.status.code(), Some(2));
     assert!(bad.stdout.is_empty());
+}
+
+const CACHE_ON_DIGEST: &str = "3665c57f288174dddba0be23a5b43a554c11a226ec681171f79334e5c1dad767";
+
+/// Item 181: the page cache is turned on and off through the CLI, not a lab script.
+#[test]
+fn config_activate_turns_the_page_cache_on_and_off_for_a_served_site() {
+    let on = activate_with(
+        &["blog5", "blog6"],
+        "990",
+        &[
+            "--page-cache-on",
+            "blog6",
+            "--page-cache-recipe-digest",
+            CACHE_ON_DIGEST,
+        ],
+    );
+    assert!(
+        on.status.success(),
+        "{}",
+        String::from_utf8_lossy(&on.stderr)
+    );
+    let plan = OlsPlan::decode(&on.stdout).unwrap();
+    assert_eq!(plan.schema_version(), 2);
+    let opt_in = plan.page_cache().unwrap();
+    assert_eq!(opt_in.site_id().as_str(), "blog6");
+    assert_eq!(opt_in.recipe(), PageCacheRecipe::LitespeedCache793CacheOnV1);
+
+    let off = activate_with(&["blog5", "blog6"], "990", &["--page-cache-off", "blog5"]);
+    assert!(
+        off.status.success(),
+        "{}",
+        String::from_utf8_lossy(&off.stderr)
+    );
+    let plan = OlsPlan::decode(&off.stdout).unwrap();
+    assert_eq!(plan.schema_version(), 3);
+    assert_eq!(
+        plan.page_cache_opt_out().unwrap().site_id().as_str(),
+        "blog5"
+    );
+}
+
+#[test]
+fn a_page_cache_change_without_its_digest_or_for_an_unserved_site_is_refused() {
+    let no_digest = activate_with(&["blog5"], "990", &["--page-cache-on", "blog5"]);
+    assert_eq!(no_digest.status.code(), Some(2));
+    assert!(OlsPlan::decode(&no_digest.stdout).is_err());
+    let both = activate_with(
+        &["blog5"],
+        "990",
+        &[
+            "--page-cache-on",
+            "blog5",
+            "--page-cache-recipe-digest",
+            CACHE_ON_DIGEST,
+            "--page-cache-off",
+            "blog5",
+        ],
+    );
+    assert_eq!(both.status.code(), Some(2));
+    let unserved = activate_with(&["blog5"], "990", &["--page-cache-off", "blog7"]);
+    assert_eq!(unserved.status.code(), Some(2));
+    assert!(OlsPlan::decode(&unserved.stdout).is_err());
 }

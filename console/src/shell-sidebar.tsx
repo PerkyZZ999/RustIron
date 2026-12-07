@@ -1,16 +1,22 @@
 // W890 (item 129): split from shell.tsx. The sidebar.
 import { Link } from "@/components/console/link";
 import { CircleCheck, ClockAlert, ServerOff, UserRound, X } from "lucide-react";
-import { type ReactNode } from "react";
+import { type ReactNode, Suspense, lazy } from "react";
 import { BrandLockup, BrandMark } from "@/components/console/brand-logo";
 import { cn } from "@/lib/utils";
-import { StandaloneAuthGate } from "./accounts-pages";
 import { useAuth } from "./auth-context";
-import { SecondFactorSetupGate } from "./second-factor-setup";
 import { hostLabel, useData } from "./data";
 import { ageText } from "./page-parts";
 import { NavLink, current, navGroups, utilities } from "./shell-nav";
 import { SourceBadge } from "./shell-theme";
+
+// Lazy-loaded gates keep sign-in/setup forms and `uqr` out of the signed-in entry bundle.
+const LazyAuthGate = lazy(() =>
+  import("./auth-gate").then((mod) => ({ default: mod.StandaloneAuthGate })),
+);
+const LazySecondFactorSetupGate = lazy(() =>
+  import("./second-factor-setup").then((mod) => ({ default: mod.SecondFactorSetupGate })),
+);
 
 function userInitials(name: string): string {
   const letters = name
@@ -143,6 +149,20 @@ function isUnitTestDom(): boolean {
   return typeof navigator !== "undefined" && /HappyDOM/i.test(navigator.userAgent);
 }
 
+function SessionCheckingScreen() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background text-foreground">
+      <main id="main" className="flex flex-col items-center gap-3 text-center">
+        <BrandMark className="size-10" />
+        <h1 className="sr-only">Loading RustIron Console</h1>
+        <span className="text-sm text-muted-foreground" role="status">
+          Checking session…
+        </span>
+      </main>
+    </div>
+  );
+}
+
 /**
  * The full screen shown instead of the Console, or null: the session check, the
  * sign-in gate, or (W729) the second-factor setup of an Admin without one.
@@ -154,24 +174,22 @@ export function authGateScreen(
 ): ReactNode | null {
   // W648: Do not flash the Console sidebar/topbar while initial auth status resolves in a browser.
   if (!resolved && !isUnitTestDom()) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-foreground">
-        <main id="main" className="flex flex-col items-center gap-3 text-center">
-          <BrandMark className="size-10" />
-          <h1 className="sr-only">Loading RustIron Console</h1>
-          <span className="text-sm text-muted-foreground" role="status">
-            Checking session…
-          </span>
-        </main>
-      </div>
-    );
+    return <SessionCheckingScreen />;
   }
   // W648: Full-screen standalone auth gate — zero sidebar, topbar, search, or host data when signed out.
   if (status?.auth_required && !status.session) {
-    return <StandaloneAuthGate themeControl={themeControl} />;
+    return (
+      <Suspense fallback={<SessionCheckingScreen />}>
+        <LazyAuthGate themeControl={themeControl} />
+      </Suspense>
+    );
   }
   if (status?.session?.user.role === "admin" && !status.session.user.twoFactorEnabled) {
-    return <SecondFactorSetupGate themeControl={themeControl} />;
+    return (
+      <Suspense fallback={<SessionCheckingScreen />}>
+        <LazySecondFactorSetupGate themeControl={themeControl} />
+      </Suspense>
+    );
   }
   return null;
 }

@@ -265,7 +265,7 @@ fn install_recipe_uses_the_same_enrolled_artifact_and_is_signed_distinctly() {
 
 // ---- W341: schema v2 carries per-site quota limits (D-028 item 3) ----
 
-/// Encoded independently with Python's json/hashlib; see check_canonical_vectors.py.
+/// Encoded independently with Python's json/hashlib; `rustiron-host check-canonical-vectors` rechecks them.
 #[derive(Deserialize)]
 struct Vector {
     name: String,
