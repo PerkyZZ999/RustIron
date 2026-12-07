@@ -66,6 +66,16 @@ systemd-run --wait --pipe --quiet /usr/libexec/rustiron/rustiron-executor observ
 
 The admission mark is unchanged. `observe` reads the same host, epoch, sites, and operations.
 
+## Console files the bundle does not change
+
+The bundle replaces the management payload and the Console source. It does not change the files the install wizard writes for the Console: the observation script, the Console backup script, their systemd units, and `/etc/rustiron/release-allowed-signers`. On a host installed before 0.6, install them as the 0.6 wizard writes them, so the Host updates page can run the signed check and the Console data is backed up daily:
+
+- `/usr/local/libexec/rustiron-console/rustiron-console-observe` and `rustiron-console-backup` from `packaging/console/`, mode 0755;
+- `rustiron-console-backup.service` and `.timer` in `/etc/systemd/system/`, then `systemctl enable --now rustiron-console-backup.timer`;
+- the release signers at `/etc/rustiron/release-allowed-signers`, mode 0644.
+
+Do not change the mode of `/etc/rustiron` itself: it stays 0700, and the executor refuses its commands while the folder is open to other users. Run `restorecon` on the new files.
+
 ## Journal schema change
 
 The updater does not change the journal ([D-049](../decisions/D-049-product-update.md)). A build that raises the journal schema needs its own migration step after the update.

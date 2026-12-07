@@ -17,12 +17,12 @@ Rather than guessing or faking a green badge, RustIron reports those two policy 
 
 ```sh title="Verify SSH policy and rustiron firewalld zone directly on the server" where="Server (root)"
 sudo sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin)'
-sudo target/product-staging/release/rustiron-host firewall-zone --check
+sudo /usr/libexec/rustiron/rustiron-host firewall-zone --check
 ```
 
 ## SELinux confinement, server logs & alert check-ins {#selinux-and-logs}
 
-Server Logs (/host/logs) exposes bounded, secret-redacted journalctl output for a closed allowlist of services (executor, control, OLS, MariaDB, PowerDNS, Postfix, Dovecot). Alerts (/host/alerts) pairs with rustiron-alert-checkin.timer to push redacted dead-man heartbeats to Uptime Kuma.
+Server Logs (/host/logs) exposes bounded, secret-redacted journalctl output for a closed allowlist of services (RustIron's executor, coordinator, admin helper, Console, Caddy, and site cron, plus OLS, MariaDB, PostgreSQL, PowerDNS, Postfix, and Dovecot). Alerts (/host/alerts) pairs with rustiron-alert-checkin.timer to push redacted dead-man heartbeats to Uptime Kuma.
 
 ```sh title="Run CLI host diagnosis and print the redacted alert check-in line" where="Server (unprivileged)"
 rustiron-control --diagnose --alert-line

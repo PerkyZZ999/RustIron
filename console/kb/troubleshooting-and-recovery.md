@@ -26,8 +26,8 @@ rustiron-control --explain-drift /path/to/observation.json --human
 
 ## Cleanly uninstalling RustIron while keeping sites alive {#clean-uninstall}
 
-In a built v0.5 source tree, `rustiron-host uninstall-product` removes the control plane and keeps site data and MariaDB databases. The `keep` choice leaves hosted sites serving and saves a root-only archive.
+On an installed host, `rustiron-host uninstall-product` removes the control plane and keeps site data and MariaDB databases. The `keep` choice leaves hosted sites serving and saves a root-only archive.
 
 ```sh title="Preview removal while keeping sites online" where="Server (root)"
-target/product-staging/release/rustiron-host uninstall-product --ols-parent keep --leave-managed-sites
+sudo /usr/libexec/rustiron/rustiron-host uninstall-product --ols-parent keep --leave-managed-sites
 ```

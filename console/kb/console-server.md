@@ -27,7 +27,7 @@ Cron jobs lists the server's timers and each website's scheduled jobs, such as W
 
 ## Logs {#logs}
 
-Logs shows the recent log lines of one service at a time. Choose the service and how many lines to show, filter by severity, turn on auto-refresh, or download the lines as a file. Passwords, keys, tokens, and cookies are removed before you see them.
+Logs shows the recent log lines of one service at a time: RustIron's executor, coordinator, admin helper, Console, Caddy, and site cron, and OpenLiteSpeed, MariaDB, PostgreSQL, PowerDNS, Postfix, and Dovecot. Choose the service and how many lines to show, filter by severity, turn on auto-refresh, or download the lines as a file. Passwords, keys, tokens, and cookies are removed before you see them.
 
 ## Diagnoses and alerts {#diagnoses}
 
@@ -37,4 +37,4 @@ Alerts shows the server's heartbeat to your monitoring service. If the server st
 
 ## Updates {#updates}
 
-Updates lists the versions of the server software, how long each is supported, and security notices. Updates themselves run from the server's command line, with automatic rollback. "Update RustIron" explains how.
+Updates shows the installed RustIron version, the latest signed release, and whether an update is available; the server checks the signed release channel every 6 hours. It also lists the versions of the server software, how long each is supported, and security notices. Updates themselves run from the server's command line, with automatic rollback. "Update RustIron" explains how.

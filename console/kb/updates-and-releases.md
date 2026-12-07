@@ -19,6 +19,10 @@ The Host updates page shows the installed version, the latest signed version, an
 - Anti-downgrade protection refuses older versions by default; journal schema changes require explicit --migrate-journal.
 - If anything fails or misbehaves, rollback restores both the previous control plane and previous Console directory cleanly.
 
+:::note[Hosts installed before 0.6]
+The bundle does not change the Console's observation script, its backup timer, or the release signers. On a host installed with an earlier wizard, copy the release signers to /etc/rustiron/release-allowed-signers (mode 0644), and install `packaging/console/rustiron-console-observe`, `rustiron-console-backup`, and the `rustiron-console-backup` service and timer as the 0.6 wizard writes them. Keep the /etc/rustiron folder itself at mode 0700: the executor refuses its commands while that folder is open to other users.
+:::
+
 ```sh title="Check current version, preview update plan, apply, or roll back" where="Server (root)"
 sudo /usr/libexec/rustiron/rustiron-host updater status
 sudo /usr/libexec/rustiron/rustiron-host updater plan --bundle ./rustiron-X.Y.Z-almalinux10-x86_64.tar.gz --release-signers /etc/rustiron/release-allowed-signers --release-signer-id release

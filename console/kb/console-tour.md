@@ -36,22 +36,26 @@ The menu on the left groups the pages by what they are about:
 - Overview: the health of the whole server on one page.
 - Hosting: Websites, Apps, Databases, and Migration.
 - Domains & mail: Domains and Email.
-- Safety: Backups and Operations (the history of changes).
+- Safety: Backups, Operations (the history of changes), and Activity (who did what).
 - Host: Metrics, Services, Firewall, Cron jobs, Logs, Diagnoses, Alerts, and Updates.
 - At the bottom: Users, Settings, and Docs & KB.
 
 ## Lists, long and short {#lists}
 
-Websites, Domains, Apps, Databases, Backups, and Operations are lists, with what needs a look first. Each page starts with one sentence that says how things are.
+Websites, Domains, Apps, Databases, Backups, Operations, and Activity are lists, with what needs a look first. Each page starts with one sentence that says how things are.
 
 - A short list shows only its rows.
 - Once a list has more than 8 entries, a search box and a Sort menu appear.
-- Once it is longer than one page, page buttons appear. Choose how many rows a page shows in Settings, under Rows per page (50 by default).
-- On Websites, Backups, and Apps, tick several entries to act on them together. "Make changes from the Console" explains what happens next.
+- Once it is longer than one page, page buttons appear. Choose how many rows a page shows in Settings, under Table rows per page (50 by default).
+- On Websites, Backups, Domains, and Apps, tick several entries to act on them together. "Make changes from the Console" explains what happens next.
 
 ## The top bar {#top-bar}
 
 The bar at the top has a search box (press Ctrl K to open it from anywhere), a light and dark theme switch, a button to refresh the data, notifications for anything that needs attention, and the name of the server with the time of its last reading.
+
+## Settings {#settings}
+
+Settings holds your own preferences, stored in your browser: the theme, how times are shown, the default metrics range, transparency, table rows per page, and reduced motion. With reduced motion on, or when your system asks for it, the Console does not animate. Settings also shows, read-only, the RustIron version and the server's profile.
 
 ## Read-only until you choose otherwise {#read-only}
 

@@ -26,13 +26,13 @@ Click a website in the list to open it, or Inspect to see its details beside the
 
 - Overview: whether it answers on the web, how ready its backups are, its runtime and account, its resource use, and its recent changes.
 - Configuration: the settings RustIron manages for the site, their history, and any difference RustIron found on the server (drift).
-- Maintenance: database password changes, scheduled WordPress jobs, and approved maintenance tasks.
+- Maintenance: database password changes, scheduled WordPress jobs, and site tasks: the page cache, WordPress updates, the disk quota, a staging copy, a restore from a backup, stopping management (eject), and deletion. Each task gives you a plan command to sign.
 - Operations: every change made to this site.
 - Backups: the site's backups and restore tests.
 
-## Back up several websites at once {#bulk}
+## Act on several websites at once {#bulk}
 
-On Websites, tick the websites you want, or Choose all, and pick Back up now or Test a restore. The Console shows one plan command per website. Run them on your computer, review and sign each plan, and submit it on the Plans page. Nothing changes until you do, and websites are never removed in bulk.
+On Websites, tick the websites you want, or Choose all, and pick Back up now, Test a restore, or Update WordPress. The Console shows one plan command per website. Run them on your computer, review and sign each plan, and submit it on the "Submit a signed plan" page. Nothing changes until you do, and websites are never removed in bulk.
 
 ## Apps {#apps}
 

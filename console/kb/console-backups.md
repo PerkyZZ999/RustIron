@@ -35,6 +35,17 @@ Click a backup (a snapshot) to see its parts and its checks. Click a restore tes
 
 Scheduled capture lists the backups that run on their own and lets you prepare a new schedule. Each schedule has a fixed time window and stores its backups encrypted, away from the server.
 
+## The Console's own data {#console-data}
+
+The Console keeps its accounts and email list in two small databases on the server. The `rustiron-console-backup.timer` saves them every day to /var/lib/rustiron-console-backups and keeps 14 days. Check or restore a saved copy on the server; stop the Console before a restore. These copies stay on the server. Website backups are separate, and go to your backup store.
+
+```sh title="Check and restore the Console's own data" where="Server (root)"
+sudo /usr/libexec/rustiron/rustiron-host console-backup check /var/lib/rustiron-console-backups/<stamp>
+sudo systemctl stop rustiron-console
+sudo /usr/libexec/rustiron/rustiron-host console-backup restore /var/lib/rustiron-console-backups/<stamp>
+sudo systemctl start rustiron-console
+```
+
 ## Backup store {#store}
 
 Backup store shows where your backups go: the S3-compatible storage, its retention lock, and how much space the backups use. The storage keys stay on the server and never appear in the Console.

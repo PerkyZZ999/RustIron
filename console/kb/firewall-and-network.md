@@ -14,8 +14,8 @@ consoleLinks: [{"to":"/host/firewall","label":"Firewall"},{"to":"/host/cron","la
 `rustiron-host firewall-zone` verifies a dedicated zone for HTTP, HTTPS, and the enrolled SSH port. It includes DNS and DHCPv6 when enrolled, and UDP 443 when the policy includes Caddy.
 
 ```sh title="Check or apply the rustiron firewalld zone safely (verifies sshd first)" where="Server (root)"
-sudo target/product-staging/release/rustiron-host firewall-zone --check
-sudo target/product-staging/release/rustiron-host firewall-zone --apply
+sudo /usr/libexec/rustiron/rustiron-host firewall-zone --check
+sudo /usr/libexec/rustiron/rustiron-host firewall-zone --apply
 ```
 
 ## Managed systemd timers & traffic-budget deferral {#cron-and-budget}
